@@ -112,10 +112,21 @@ async function ensureAssigneeInOrg(organizationId: string, assigneeId: string) {
   return !!assignee;
 }
 
+function canReadLeads(user: { role: string; userId: string; organizationId: string | null }) {
+  return canPerform(user, Action.LEAD_READ_ALL) || canPerform(user, Action.LEAD_READ_OWN);
+}
+
+function canUpdateLead(user: { role: string; userId: string; organizationId: string | null }) {
+  return canPerform(user, Action.LEAD_UPDATE_ALL) || canPerform(user, Action.LEAD_UPDATE_OWN);
+}
+
 // POST /leads/create-leads
 leadsRouter.post("/create-leads", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!canPerform(user, Action.LEAD_CREATE)) {
+      return res.status(403).json({ error: "Insufficient role to create leads" });
+    }
     const organizationId = user.organizationId!;
     const input = createLeadSchema.parse(req.body);
     const finalAssignedToId = resolveAssignedToId(user, input.assignedToId);
@@ -222,6 +233,9 @@ leadsRouter.post("/create-leads", async (req, res, next) => {
 leadsRouter.get("/get-leads", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!canReadLeads(user)) {
+      return res.status(403).json({ error: "Insufficient role to read leads" });
+    }
     const organizationId = user.organizationId!;
     const input = listSchema.parse(req.query);
 
@@ -270,6 +284,9 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
 leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!canReadLeads(user)) {
+      return res.status(403).json({ error: "Insufficient role to read leads" });
+    }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
 
@@ -301,6 +318,9 @@ leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
 leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!canUpdateLead(user)) {
+      return res.status(403).json({ error: "Insufficient role to update leads" });
+    }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
     const input = updateLeadSchema.parse(req.body);
@@ -469,6 +489,9 @@ leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
 leadsRouter.post("/add-note/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!canPerform(user, Action.LEAD_ADD_NOTE)) {
+      return res.status(403).json({ error: "Insufficient role to add notes" });
+    }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
     const { note } = noteSchema.parse(req.body);
