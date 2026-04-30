@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { signAccessToken, signRefreshToken } from "../middleware/auth";
+import { signAccessToken, signRefreshToken, requireRole } from "../middleware/auth";
 
 export const organizationsRouter = Router();
 
@@ -24,7 +24,7 @@ function slugify(value: string) {
     .slice(0, 80);
 }
 
-organizationsRouter.post("/create-org", async (req, res, next) => {
+organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res, next) => {
   try {
     const { name, slug } = createOrganizationSchema.parse(req.body);
     const userId = req.user!.userId;
