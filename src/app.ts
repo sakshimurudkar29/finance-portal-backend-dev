@@ -52,14 +52,17 @@ app.use("/docs", (_req, res, next) => {
 app.use(
   cors({
     origin: (origin, cb) => {
-      // Allow non-browser clients (no Origin header)
       if (!origin) return cb(null, true);
-      // Allow requests originating from this backend host (e.g., Swagger UI Try it out)
       if (selfOrigins.has(origin)) return cb(null, true);
-      // If no allow-list configured, allow all origins (MVP-friendly).
+
       const allowList = config.frontendUrls ?? [];
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return cb(null, true);
+      }
+
       if (allowList.length === 0) return cb(null, true);
       if (allowList.includes(origin)) return cb(null, true);
+
       return cb(new Error(`CORS blocked for origin: ${origin}`), false);
     },
     credentials: false,
