@@ -70,6 +70,32 @@ function buildAuthResponse(user: {
   };
 }
 
+/**
+ * @openapi
+ * /auth/login:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Authenticate user and issue access/refresh tokens
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, password]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               password:
+ *                 type: string
+ *                 minLength: 6
+ *     responses:
+ *       200:
+ *         description: Authenticated successfully
+ *       401:
+ *         description: Invalid credentials
+ */
 authRouter.post("/login", authRateLimiter, async (req, res, next) => {
   try {
     const { email, password } = loginSchema.parse(req.body);
@@ -108,6 +134,47 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /auth/register:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Register a user account
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name, email, password]
+ *             properties:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               password:
+ *                 type: string
+ *                 minLength: 8
+ *               role:
+ *                 type: string
+ *                 enum: [ADMIN, CEO, CFO, SALES_HEAD, OPERATIONS_HEAD, USER, MANAGER, SALES_USER]
+ *               organizationId:
+ *                 type: string
+ *               designation:
+ *                 type: string
+ *               companyName:
+ *                 type: string
+ *               companyAbout:
+ *                 type: string
+ *               businessType:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: User created
+ *       409:
+ *         description: Email already exists
+ */
 authRouter.post("/register", async (req, res, next) => {
   try {
     const parsed = registerSchema.parse(req.body);
@@ -188,6 +255,28 @@ authRouter.post("/register", async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /auth/refresh:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Rotate refresh token and issue new access token
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Token refreshed
+ *       401:
+ *         description: Invalid or expired refresh token
+ */
 authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
   try {
     const { refreshToken } = refreshSchema.parse(req.body);
@@ -245,6 +334,26 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /auth/logout:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Revoke refresh token
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Logged out
+ */
 authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
   try {
     const { refreshToken } = refreshSchema.parse(req.body);
@@ -265,6 +374,20 @@ authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /auth/me:
+ *   get:
+ *     tags: [Auth]
+ *     summary: Get current authenticated user
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Current user profile
+ *       401:
+ *         description: Unauthorized
+ */
 authRouter.get("/me", requireAuth, async (req, res, next) => {
   try {
     if (!req.user) {

@@ -120,7 +120,58 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
   return canPerform(user, Action.LEAD_UPDATE_ALL) || canPerform(user, Action.LEAD_UPDATE_OWN);
 }
 
-// POST /leads/create-leads
+/**
+ * @openapi
+ * /leads/create-leads:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Create a new lead
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               name:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *                 nullable: true
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 nullable: true
+ *               company:
+ *                 type: string
+ *                 nullable: true
+ *               city:
+ *                 type: string
+ *                 nullable: true
+ *               source:
+ *                 type: string
+ *                 nullable: true
+ *               status:
+ *                 type: string
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *               tags:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               note:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       201:
+ *         description: Lead created
+ *       403:
+ *         description: Insufficient role
+ */
 leadsRouter.post("/create-leads", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -229,7 +280,61 @@ leadsRouter.post("/create-leads", async (req, res, next) => {
   }
 });
 
-// GET /leads/get-leads
+/**
+ * @openapi
+ * /leads/get-leads:
+ *   get:
+ *     tags: [Leads]
+ *     summary: List leads with filters and pagination
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: city
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: source
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: tags
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: createdFrom
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: createdTo
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Paginated leads
+ *       403:
+ *         description: Insufficient role
+ */
 leadsRouter.get("/get-leads", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -280,7 +385,26 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
   }
 });
 
-// GET /leads/get-lead/:leadId
+/**
+ * @openapi
+ * /leads/get-lead/{leadId}:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get lead details by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead details
+ *       404:
+ *         description: Lead not found
+ */
 leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -314,7 +438,60 @@ leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   }
 });
 
-// PATCH /leads/update-lead/:leadId
+/**
+ * @openapi
+ * /leads/update-lead/{leadId}:
+ *   patch:
+ *     tags: [Leads]
+ *     summary: Update lead fields
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *                 nullable: true
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 nullable: true
+ *               company:
+ *                 type: string
+ *                 nullable: true
+ *               city:
+ *                 type: string
+ *                 nullable: true
+ *               source:
+ *                 type: string
+ *                 nullable: true
+ *               status:
+ *                 type: string
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *               tags:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Lead updated
+ *       404:
+ *         description: Lead not found
+ */
 leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -435,7 +612,36 @@ leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
   }
 });
 
-// POST /leads/assign-lead/:leadId
+/**
+ * @openapi
+ * /leads/assign-lead/{leadId}:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Assign or reassign lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [assignedToId]
+ *             properties:
+ *               assignedToId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Lead assigned
+ *       404:
+ *         description: Lead not found
+ */
 leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -485,7 +691,36 @@ leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
   }
 });
 
-// POST /leads/add-note/:leadId
+/**
+ * @openapi
+ * /leads/add-note/{leadId}:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Add note to lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [note]
+ *             properties:
+ *               note:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Note created
+ *       404:
+ *         description: Lead not found
+ */
 leadsRouter.post("/add-note/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;

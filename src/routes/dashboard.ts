@@ -10,6 +10,20 @@ import { requireRole } from "../middleware/auth";
 
 export const dashboardRouter = Router();
 
+/**
+ * @openapi
+ * /dashboard/ceo:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: CEO dashboard view
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CEO dashboard data
+ *       403:
+ *         description: Insufficient role
+ */
 dashboardRouter.get(
   "/ceo",
   requireRole(["CEO", "ADMIN"]),
@@ -42,6 +56,20 @@ dashboardRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /dashboard/cfo:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: CFO dashboard view
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CFO dashboard data
+ *       403:
+ *         description: Insufficient role
+ */
 dashboardRouter.get(
   "/cfo",
   requireRole(["CFO", "ADMIN"]),
@@ -70,6 +98,20 @@ dashboardRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /dashboard/sales:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Sales head dashboard view
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Sales dashboard data
+ *       403:
+ *         description: Insufficient role
+ */
 dashboardRouter.get(
   "/sales",
   requireRole(["SALES_HEAD", "ADMIN"]),
@@ -89,6 +131,20 @@ dashboardRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /dashboard/operations:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Operations head dashboard view
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Operations dashboard data
+ *       403:
+ *         description: Insufficient role
+ */
 dashboardRouter.get(
   "/operations",
   requireRole(["OPERATIONS_HEAD", "ADMIN"]),

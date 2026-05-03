@@ -4,6 +4,18 @@ import { generateRecommendations } from "../services/recommendationService";
 
 export const recommendationRouter = Router();
 
+/**
+ * @openapi
+ * /recommendations:
+ *   get:
+ *     tags: [Recommendations]
+ *     summary: Generate strategic recommendations from organization data
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Recommendation list
+ */
 recommendationRouter.get("/", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const [revenue, deals, marketing, expenses, inventory] = await Promise.all([

@@ -24,6 +24,32 @@ function slugify(value: string) {
     .slice(0, 80);
 }
 
+  /**
+   * @openapi
+   * /organizations/create-org:
+   *   post:
+   *     tags: [Organizations]
+   *     summary: Create an organization and switch current user to org admin
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [name]
+   *             properties:
+   *               name:
+   *                 type: string
+   *               slug:
+   *                 type: string
+   *     responses:
+   *       201:
+   *         description: Organization created
+   *       403:
+   *         description: Insufficient role
+   */
 organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res, next) => {
   try {
     const { name, slug } = createOrganizationSchema.parse(req.body);
@@ -121,6 +147,18 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
   }
 });
 
+/**
+ * @openapi
+ * /organizations/get-orgs:
+ *   get:
+ *     tags: [Organizations]
+ *     summary: List active organizations for authenticated user
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Organization membership list
+ */
 organizationsRouter.get("/get-orgs", async (req, res, next) => {
   try {
     const memberships = await prisma.organizationMembership.findMany({
