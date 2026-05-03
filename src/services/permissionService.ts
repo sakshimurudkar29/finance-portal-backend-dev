@@ -17,7 +17,7 @@ export function canPerform(user: PermissionUser, action: Action): boolean {
 }
 
 /**
- * Returns true if the user's role grants visibility over ALL org leads
+ * Returns true if the user's role grants the visibility over ALL org leads
  * (vs. only their own assigned leads).
  */
 export function canViewAllLeads(user: PermissionUser): boolean {
