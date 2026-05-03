@@ -10,6 +10,18 @@ import {
 
 export const analyticsRouter = Router();
 
+/**
+ * @openapi
+ * /analytics/revenue/forecast:
+ *   get:
+ *     tags: [Analytics]
+ *     summary: Revenue forecast for the next 90 days
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Forecast points
+ */
 analyticsRouter.get("/revenue/forecast", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const revenue = await prisma.revenue.findMany({
@@ -20,6 +32,18 @@ analyticsRouter.get("/revenue/forecast", async (req, res) => {
   res.json(forecast);
 });
 
+/**
+ * @openapi
+ * /analytics/demand/trends:
+ *   get:
+ *     tags: [Analytics]
+ *     summary: Demand and inventory trend analysis
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Demand trend output
+ */
 analyticsRouter.get("/demand/trends", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const inventory = await prisma.inventory.findMany({ where: { organizationId } });
@@ -28,6 +52,18 @@ analyticsRouter.get("/demand/trends", async (req, res) => {
   res.json(trends);
 });
 
+/**
+ * @openapi
+ * /analytics/segments:
+ *   get:
+ *     tags: [Analytics]
+ *     summary: Segment clustering output
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Segment list
+ */
 analyticsRouter.get("/segments", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const revenue = await prisma.revenue.findMany({ where: { organizationId } });
@@ -35,6 +71,18 @@ analyticsRouter.get("/segments", async (req, res) => {
   res.json(segments);
 });
 
+/**
+ * @openapi
+ * /analytics/conversion/scores:
+ *   get:
+ *     tags: [Analytics]
+ *     summary: Conversion probability scores for deals
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Conversion scores
+ */
 analyticsRouter.get("/conversion/scores", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const deals = await prisma.deal.findMany({ where: { organizationId } });
@@ -42,6 +90,18 @@ analyticsRouter.get("/conversion/scores", async (req, res) => {
   res.json(scores);
 });
 
+/**
+ * @openapi
+ * /analytics/revenue/drivers:
+ *   get:
+ *     tags: [Analytics]
+ *     summary: Revenue driver and ROI analysis
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Revenue driver output
+ */
 analyticsRouter.get("/revenue/drivers", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const [revenue, marketing, expenses] = await Promise.all([

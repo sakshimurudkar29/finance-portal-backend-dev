@@ -6,6 +6,27 @@ import type { ChatMessage } from "../services/aiProviderService";
 
 export const chatRouter = Router();
 
+/**
+ * @openapi
+ * /chat/session:
+ *   post:
+ *     tags: [Chat]
+ *     summary: Create a new chat session
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Session created
+ */
 chatRouter.post("/session", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
@@ -26,6 +47,18 @@ chatRouter.post("/session", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /chat/sessions:
+ *   get:
+ *     tags: [Chat]
+ *     summary: List current user's chat sessions
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Session list
+ */
 chatRouter.get("/sessions", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
@@ -48,6 +81,26 @@ chatRouter.get("/sessions", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /chat/session/{sessionId}:
+ *   get:
+ *     tags: [Chat]
+ *     summary: Get one chat session with messages
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: sessionId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Session details
+ *       404:
+ *         description: Session not found
+ */
 chatRouter.get("/session/:sessionId", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
@@ -71,6 +124,34 @@ chatRouter.get("/session/:sessionId", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /chat/message:
+ *   post:
+ *     tags: [Chat]
+ *     summary: Send user message and receive assistant response
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sessionId, message]
+ *             properties:
+ *               sessionId:
+ *                 type: string
+ *               message:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Assistant response
+ *       400:
+ *         description: Invalid request payload
+ *       404:
+ *         description: Session not found
+ */
 chatRouter.post("/message", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.userId;
@@ -147,6 +228,26 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /chat/session/{sessionId}:
+ *   delete:
+ *     tags: [Chat]
+ *     summary: Delete a chat session and its messages
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: sessionId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Session deleted
+ *       404:
+ *         description: Session not found
+ */
 chatRouter.delete("/session/:sessionId", requireAuth, async (req, res, next) => {
   try {
     const userId = req.user!.userId;

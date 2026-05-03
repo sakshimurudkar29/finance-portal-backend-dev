@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cron from "node-cron";
+import swaggerUi from "swagger-ui-express";
 
 import { authRouter } from "./routes/auth";
 import { ingestionRouter } from "./routes/ingestion";
@@ -20,15 +21,41 @@ import { leadsRouter } from "./routes/lead";
 import { config } from "./shared/config";
 import { httpLogger, logger } from "./shared/logger";
 import { prisma } from "./lib/prisma";
+import { openApiSpec } from "./docs/swagger";
 
 const app = express();
+const selfOrigins = new Set([
+  `http://localhost:${config.port}`,
+  `http://127.0.0.1:${config.port}`,
+  `https://localhost:${config.port}`,
+  `https://127.0.0.1:${config.port}`,
+]);
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        "img-src": ["'self'", "data:", "https:"],
+      },
+    },
+  })
+);
+// Relax CSP for the Swagger UI so scripts/styles load correctly
+app.use("/docs", (_req, res, next) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'"
+  );
+  next();
+});
 app.use(
   cors({
     origin: (origin, cb) => {
       // Allow non-browser clients (no Origin header)
       if (!origin) return cb(null, true);
+      // Allow requests originating from this backend host (e.g., Swagger UI Try it out)
+      if (selfOrigins.has(origin)) return cb(null, true);
       // If no allow-list configured, allow all origins (MVP-friendly).
       const allowList = config.frontendUrls ?? [];
       if (allowList.length === 0) return cb(null, true);
@@ -43,6 +70,38 @@ app.use(httpLogger);
 app.use(auditMiddleware);
 app.use(apiRateLimiter);
 
+/**
+ * @openapi
+ * /docs.json:
+ *   get:
+ *     tags: [Health]
+ *     summary: OpenAPI JSON specification
+ *     responses:
+ *       200:
+ *         description: OpenAPI document
+ */
+app.get("/docs.json", (_req, res) => {
+  res.json(openApiSpec);
+});
+
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
+/**
+ * @openapi
+ * /health:
+ *   get:
+ *     tags: [Health]
+ *     summary: Health check
+ *     responses:
+ *       200:
+ *         description: Service and database are reachable
+ *       503:
+ *         description: Database unreachable
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 app.get("/health", async (_req, res, next) => {
   try {
     await prisma.$queryRaw`SELECT 1`;

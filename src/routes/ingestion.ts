@@ -14,13 +14,68 @@ const upload = multer({ storage: multer.memoryStorage() });
 export type LastUploadResult = UploadAnalysis & { dataSenseReport?: DataSenseReport };
 const lastUploadAnalysisByOrganization = new Map<string, LastUploadResult>();
 
-// Trigger full ingestion (e.g., scheduled or manual)
+/**
+ * @openapi
+ * /ingestion/run:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Trigger ingestion run for current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Ingestion result
+ */
 ingestionRouter.post("/run", async (req, res) => {
   const result = await simulateIngestionRun(req.user!.organizationId!);
   res.json(result);
 });
 
-// Example webhook endpoint for CRM events
+/**
+ * @openapi
+ * /ingestion/webhook/crm:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Receive CRM webhook event
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: x-zyoris-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [externalId, name, stage, amount, currency]
+ *             properties:
+ *               externalId:
+ *                 type: string
+ *               name:
+ *                 type: string
+ *               stage:
+ *                 type: string
+ *               amount:
+ *                 type: number
+ *               currency:
+ *                 type: string
+ *               closeDate:
+ *                 type: string
+ *                 format: date-time
+ *               owner:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Webhook processed
+ *       400:
+ *         description: Missing signature
+ *       401:
+ *         description: Invalid signature
+ */
 ingestionRouter.post("/webhook/crm", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const signature = req.headers["x-zyoris-signature"];
@@ -69,7 +124,31 @@ ingestionRouter.post("/webhook/crm", async (req, res) => {
   res.json({ status: "ok" });
 });
 
-// CSV / Excel upload endpoint
+/**
+ * @openapi
+ * /ingestion/upload:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Upload CSV/Excel file and ingest rows
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [file]
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       200:
+ *         description: File ingested successfully
+ *       400:
+ *         description: Missing file or invalid format
+ */
 ingestionRouter.post("/upload", upload.single("file"), async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const anyReq = req as any;
@@ -183,14 +262,38 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res) => {
   }
 });
 
-// Last upload analysis (for dashboard charts and summary)
+/**
+ * @openapi
+ * /ingestion/last-analysis:
+ *   get:
+ *     tags: [Ingestion]
+ *     summary: Get latest upload analysis for current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Analysis payload
+ *       404:
+ *         description: No analysis found
+ */
 ingestionRouter.get("/last-analysis", (req, res) => {
   const analysis = lastUploadAnalysisByOrganization.get(req.user!.organizationId!);
   if (!analysis) return res.status(404).json({ error: "No upload analysis yet" });
   res.json(analysis);
 });
 
-// Simple log query endpoint
+/**
+ * @openapi
+ * /ingestion/summary:
+ *   get:
+ *     tags: [Ingestion]
+ *     summary: Get ingested entity counts for organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Summary counters
+ */
 ingestionRouter.get("/summary", async (req, res) => {
   const organizationId = req.user!.organizationId!;
   const [dealCount, revenueCount, expenseCount, marketingCount, inventoryCount] =

@@ -10,6 +10,32 @@ const paginationSchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(10),
 });
 
+/**
+ * @openapi
+ * /roles/get-roles:
+ *   get:
+ *     tags: [Roles]
+ *     summary: List roles with pagination
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *         required: false
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *         required: false
+ *     responses:
+ *       200:
+ *         description: Paginated role list
+ */
 rolesRouter.get("/get-roles", requireAuth, async (req, res, next) => {
   try {
     const { page, limit } = paginationSchema.parse(req.query);
