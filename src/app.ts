@@ -29,6 +29,7 @@ const selfOrigins = new Set([
   `http://127.0.0.1:${config.port}`,
   `https://localhost:${config.port}`,
   `https://127.0.0.1:${config.port}`,
+  process.env.PUBLIC_API_URL ?? "https://zyoris.onrender.com"
 ]);
 
 app.use(
