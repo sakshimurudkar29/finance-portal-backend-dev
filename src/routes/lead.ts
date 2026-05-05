@@ -10,6 +10,7 @@ import {
 } from "../services/permissionService";
 import { Action } from "../types/permissions";
 import { canPerform } from "../services/permissionService";
+import { AppError, ErrorCode } from "../shared/error";
 
 export const leadsRouter = Router();
 
@@ -176,7 +177,7 @@ leadsRouter.post("/create-leads", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canPerform(user, Action.LEAD_CREATE)) {
-      return res.status(403).json({ error: "Insufficient role to create leads" });
+      return next(AppError.forbidden("You do not have permission to create leads."));
     }
     const organizationId = user.organizationId!;
     const input = createLeadSchema.parse(req.body);
@@ -184,7 +185,7 @@ leadsRouter.post("/create-leads", async (req, res, next) => {
 
     if (finalAssignedToId) {
       const exists = await ensureAssigneeInOrg(organizationId, finalAssignedToId);
-      if (!exists) return res.status(400).json({ error: "Assignee not in organization" });
+      if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
     }
 
     const created = await prisma.$transaction(async (tx) => {
@@ -339,7 +340,7 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canReadLeads(user)) {
-      return res.status(403).json({ error: "Insufficient role to read leads" });
+      return next(AppError.forbidden("You do not have permission to read leads."));
     }
     const organizationId = user.organizationId!;
     const input = listSchema.parse(req.query);
@@ -409,7 +410,7 @@ leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canReadLeads(user)) {
-      return res.status(403).json({ error: "Insufficient role to read leads" });
+      return next(AppError.forbidden("You do not have permission to read leads."));
     }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
@@ -431,7 +432,7 @@ leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
       },
     });
 
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
     return res.json(lead);
   } catch (err) {
     return next(err);
@@ -496,7 +497,7 @@ leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canUpdateLead(user)) {
-      return res.status(403).json({ error: "Insufficient role to update leads" });
+      return next(AppError.forbidden("You do not have permission to update leads."));
     }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
@@ -508,16 +509,16 @@ leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
     };
 
     const current = await prisma.lead.findFirst({ where });
-    if (!current) return res.status(404).json({ error: "Lead not found" });
+    if (!current) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
     if (!canChangeLeadPrivilegedFields(user)) {
       if (input.assignedToId !== undefined || input.status !== undefined) {
-        return res.status(403).json({ error: "Insufficient role to reassign or change status" });
+        return next(AppError.forbidden("You do not have permission to reassign or change lead status."));
       }
     }
 
     if (input.assignedToId) {
       const exists = await ensureAssigneeInOrg(organizationId, input.assignedToId);
-      if (!exists) return res.status(400).json({ error: "Assignee not in organization" });
+      if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -647,7 +648,7 @@ leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
     const user = req.user!;
     const organizationId = user.organizationId!;
     if (!canPerform(user, Action.LEAD_ASSIGN)) {
-      return res.status(403).json({ error: "Only manager roles can assign leads" });
+      return next(AppError.forbidden("Only manager roles can assign leads."));
     }
 
     const { leadId } = req.params;
@@ -657,10 +658,10 @@ leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
       where: { id: leadId, organizationId },
       select: { id: true },
     });
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
 
     const exists = await ensureAssigneeInOrg(organizationId, assignedToId);
-    if (!exists) return res.status(400).json({ error: "Assignee not in organization" });
+    if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
 
     await prisma.$transaction([
       prisma.lead.update({
@@ -725,7 +726,7 @@ leadsRouter.post("/add-note/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canPerform(user, Action.LEAD_ADD_NOTE)) {
-      return res.status(403).json({ error: "Insufficient role to add notes" });
+      return next(AppError.forbidden("You do not have permission to add notes to leads."));
     }
     const organizationId = user.organizationId!;
     const { leadId } = req.params;
@@ -740,7 +741,7 @@ leadsRouter.post("/add-note/:leadId", async (req, res, next) => {
       where,
       select: { id: true },
     });
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
 
     const created = await prisma.$transaction(async (tx) => {
       const noteRow = await tx.leadNote.create({

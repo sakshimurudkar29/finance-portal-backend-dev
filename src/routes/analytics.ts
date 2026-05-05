@@ -22,14 +22,18 @@ export const analyticsRouter = Router();
  *       200:
  *         description: Forecast points
  */
-analyticsRouter.get("/revenue/forecast", async (req, res) => {
-  const organizationId = req.user!.organizationId!;
-  const revenue = await prisma.revenue.findMany({
-    where: { organizationId },
-    orderBy: { date: "asc" },
-  });
-  const forecast = buildRevenueForecast(revenue, 90);
-  res.json(forecast);
+analyticsRouter.get("/revenue/forecast", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const revenue = await prisma.revenue.findMany({
+      where: { organizationId },
+      orderBy: { date: "asc" },
+    });
+    const forecast = buildRevenueForecast(revenue, 90);
+    return res.json(forecast);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 /**
@@ -44,12 +48,16 @@ analyticsRouter.get("/revenue/forecast", async (req, res) => {
  *       200:
  *         description: Demand trend output
  */
-analyticsRouter.get("/demand/trends", async (req, res) => {
-  const organizationId = req.user!.organizationId!;
-  const inventory = await prisma.inventory.findMany({ where: { organizationId } });
-  const revenue = await prisma.revenue.findMany({ where: { organizationId } });
-  const trends = computeDemandTrends(inventory, revenue);
-  res.json(trends);
+analyticsRouter.get("/demand/trends", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const inventory = await prisma.inventory.findMany({ where: { organizationId } });
+    const revenue = await prisma.revenue.findMany({ where: { organizationId } });
+    const trends = computeDemandTrends(inventory, revenue);
+    return res.json(trends);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 /**
@@ -64,11 +72,15 @@ analyticsRouter.get("/demand/trends", async (req, res) => {
  *       200:
  *         description: Segment list
  */
-analyticsRouter.get("/segments", async (req, res) => {
-  const organizationId = req.user!.organizationId!;
-  const revenue = await prisma.revenue.findMany({ where: { organizationId } });
-  const segments = clusterSegments(revenue);
-  res.json(segments);
+analyticsRouter.get("/segments", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const revenue = await prisma.revenue.findMany({ where: { organizationId } });
+    const segments = clusterSegments(revenue);
+    return res.json(segments);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 /**
@@ -83,11 +95,15 @@ analyticsRouter.get("/segments", async (req, res) => {
  *       200:
  *         description: Conversion scores
  */
-analyticsRouter.get("/conversion/scores", async (req, res) => {
-  const organizationId = req.user!.organizationId!;
-  const deals = await prisma.deal.findMany({ where: { organizationId } });
-  const scores = computeConversionScores(deals);
-  res.json(scores);
+analyticsRouter.get("/conversion/scores", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const deals = await prisma.deal.findMany({ where: { organizationId } });
+    const scores = computeConversionScores(deals);
+    return res.json(scores);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 /**
@@ -102,14 +118,17 @@ analyticsRouter.get("/conversion/scores", async (req, res) => {
  *       200:
  *         description: Revenue driver output
  */
-analyticsRouter.get("/revenue/drivers", async (req, res) => {
-  const organizationId = req.user!.organizationId!;
-  const [revenue, marketing, expenses] = await Promise.all([
-    prisma.revenue.findMany({ where: { organizationId } }),
-    prisma.marketingSpend.findMany({ where: { organizationId } }),
-    prisma.expense.findMany({ where: { organizationId } }),
-  ]);
-  const drivers = computeRevenueDrivers(revenue, marketing, expenses);
-  res.json(drivers);
+analyticsRouter.get("/revenue/drivers", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const [revenue, marketing, expenses] = await Promise.all([
+      prisma.revenue.findMany({ where: { organizationId } }),
+      prisma.marketingSpend.findMany({ where: { organizationId } }),
+      prisma.expense.findMany({ where: { organizationId } }),
+    ]);
+    const drivers = computeRevenueDrivers(revenue, marketing, expenses);
+    return res.json(drivers);
+  } catch (err) {
+    return next(err);
+  }
 });
-

@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { requireAuth } from "../middleware/auth";
 
 export const rolesRouter = Router();
 
@@ -36,7 +35,7 @@ const paginationSchema = z.object({
  *       200:
  *         description: Paginated role list
  */
-rolesRouter.get("/get-roles", requireAuth, async (req, res, next) => {
+rolesRouter.get("/get-roles", async (req, res, next) => {
   try {
     const { page, limit } = paginationSchema.parse(req.query);
     const skip = (page - 1) * limit;

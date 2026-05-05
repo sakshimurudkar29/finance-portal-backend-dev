@@ -22,6 +22,7 @@ import { config } from "./shared/config";
 import { httpLogger, logger } from "./shared/logger";
 import { prisma } from "./lib/prisma";
 import { openApiSpec } from "./docs/swagger";
+import { requestIdMiddleware } from "./middleware/requestId";
 
 const app = express();
 const selfOrigins = new Set([
@@ -42,7 +43,7 @@ app.use(
     },
   })
 );
-// Relax CSP for the Swagger UI so scripts/styles load correctly
+
 app.use("/docs", (_req, res, next) => {
   res.setHeader(
     "Content-Security-Policy",
@@ -69,6 +70,7 @@ app.use(
     credentials: false,
   })
 );
+app.use(requestIdMiddleware);
 app.use(express.json());
 app.use(httpLogger);
 app.use(auditMiddleware);

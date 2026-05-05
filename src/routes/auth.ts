@@ -10,6 +10,7 @@ import {
   verifyRefreshToken,
 } from "../middleware/auth";
 import { authRateLimiter } from "../middleware/rateLimit";
+import { AppError, ErrorCode } from "../shared/error";
 
 export const authRouter = Router();
 
@@ -105,12 +106,12 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       include: { role: true, organization: true },
     });
     if (!user) {
-      return res.status(401).json({ error: "Invalid credentials" });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
 
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) {
-      return res.status(401).json({ error: "Invalid credentials" });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
 
     const response = buildAuthResponse(user);
@@ -181,13 +182,13 @@ authRouter.post("/register", async (req, res, next) => {
 
     const existing = await prisma.user.findUnique({ where: { email: parsed.email } });
     if (existing) {
-      return res.status(409).json({ error: "User with this email already exists" });
+      return next(new AppError(ErrorCode.EMAIL_ALREADY_EXISTS, "A user with this email already exists.", 409));
     }
 
     const roleName = parsed.role ?? "USER";
     const roleRecord = await prisma.role.findUnique({ where: { name: roleName } });
     if (!roleRecord) {
-      return res.status(500).json({ error: "Role not found" });
+      return next(new AppError(ErrorCode.INTERNAL_ERROR, "Role configuration error. Please contact support.", 500));
     }
 
     let organization = null;
@@ -196,7 +197,7 @@ authRouter.post("/register", async (req, res, next) => {
         where: { id: parsed.organizationId, isActive: true },
       });
       if (!organization) {
-        return res.status(404).json({ error: "Organization not found" });
+        return next(new AppError(ErrorCode.ORGANIZATION_NOT_FOUND, "Organization not found or is inactive.", 404));
       }
     }
 
@@ -283,7 +284,7 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
     const payload = verifyRefreshToken(refreshToken);
 
     if (payload.tokenType !== "refresh") {
-      return res.status(401).json({ error: "Invalid token type" });
+      return next(new AppError(ErrorCode.INVALID_TOKEN, "Invalid token type. Refresh token required.", 401));
     }
 
     const existingToken = await prisma.refreshToken.findUnique({
@@ -304,7 +305,7 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
       existingToken.expiresAt.getTime() <= Date.now() ||
       existingToken.userId !== payload.userId
     ) {
-      return res.status(401).json({ error: "Invalid or expired refresh token" });
+      return next(new AppError(ErrorCode.INVALID_REFRESH_TOKEN, "Invalid or expired refresh token. Please log in again.", 401));
     }
 
     const response = buildAuthResponse(existingToken.user);
@@ -390,11 +391,8 @@ authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
  */
 authRouter.get("/me", requireAuth, async (req, res, next) => {
   try {
-    if (!req.user) {
-      return res.status(401).json({ error: "Unauthorized" });
-    }
     const user = await prisma.user.findUnique({
-      where: { id: req.user.userId },
+      where: { id: req.user!.userId },
       include: {
         role: true,
         organization: true,
@@ -408,7 +406,7 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
       },
     });
     if (!user) {
-      return res.status(404).json({ error: "User not found" });
+      return next(new AppError(ErrorCode.USER_NOT_FOUND, "User not found.", 404));
     }
     return res.json({
       id: user.id,

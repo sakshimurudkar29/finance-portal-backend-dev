@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
 import { getActiveProvider, ZII_SYSTEM, getFallbackReply } from "../services/aiProviderService";
 import type { ChatMessage } from "../services/aiProviderService";
+import { AppError, ErrorCode } from "../shared/error";
 
 export const chatRouter = Router();
 
@@ -115,7 +116,7 @@ chatRouter.get("/session/:sessionId", requireAuth, async (req, res, next) => {
     });
 
     if (!session) {
-      return res.status(404).json({ error: "Session not found" });
+      return next(AppError.notFound("Chat session not found.", ErrorCode.NOT_FOUND));
     }
 
     return res.json(session);
@@ -162,7 +163,7 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
     };
 
     if (!sessionId || !message?.trim()) {
-      return res.status(400).json({ error: "sessionId and message are required" });
+      return next(AppError.badRequest("sessionId and message are required."));
     }
 
     const session = await prisma.chatSession.findFirst({
@@ -170,7 +171,7 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
     });
 
     if (!session) {
-      return res.status(404).json({ error: "Session not found" });
+      return next(AppError.notFound("Chat session not found.", ErrorCode.NOT_FOUND));
     }
 
     await prisma.chatMessage.create({
@@ -199,7 +200,7 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
       const provider = getActiveProvider();
       providerName = provider.name;
       reply = await provider.chat(messages, ZII_SYSTEM);
-    } catch (err) {
+    } catch {
       providerName = "fallback";
       reply = getFallbackReply(messages);
     }
@@ -259,8 +260,9 @@ chatRouter.delete("/session/:sessionId", requireAuth, async (req, res, next) => 
     });
 
     if (!session) {
-      return res.status(404).json({ error: "Session not found" });
+      return next(AppError.notFound("Chat session not found.", ErrorCode.NOT_FOUND));
     }
+
     await prisma.chatMessage.deleteMany({ where: { sessionId } });
     await prisma.chatSession.delete({ where: { id: sessionId } });
 

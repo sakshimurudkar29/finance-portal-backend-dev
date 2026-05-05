@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { signAccessToken, signRefreshToken, requireRole } from "../middleware/auth";
+import { AppError, ErrorCode } from "../shared/error";
 
 export const organizationsRouter = Router();
 
@@ -24,32 +25,32 @@ function slugify(value: string) {
     .slice(0, 80);
 }
 
-  /**
-   * @openapi
-   * /organizations/create-org:
-   *   post:
-   *     tags: [Organizations]
-   *     summary: Create an organization and switch current user to org admin
-   *     security:
-   *       - bearerAuth: []
-   *     requestBody:
-   *       required: true
-   *       content:
-   *         application/json:
-   *           schema:
-   *             type: object
-   *             required: [name]
-   *             properties:
-   *               name:
-   *                 type: string
-   *               slug:
-   *                 type: string
-   *     responses:
-   *       201:
-   *         description: Organization created
-   *       403:
-   *         description: Insufficient role
-   */
+/**
+ * @openapi
+ * /organizations/create-org:
+ *   post:
+ *     tags: [Organizations]
+ *     summary: Create an organization and switch current user to org admin
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               name:
+ *                 type: string
+ *               slug:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Organization created
+ *       403:
+ *         description: Insufficient role
+ */
 organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res, next) => {
   try {
     const { name, slug } = createOrganizationSchema.parse(req.body);
@@ -61,16 +62,16 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
     });
 
     if (!currentUser) {
-      return res.status(404).json({ error: "User not found" });
+      return next(AppError.notFound("User not found.", ErrorCode.USER_NOT_FOUND));
     }
 
     if (currentUser.organizationId && currentUser.role.name !== "ADMIN") {
-      return res.status(403).json({ error: "Only admins can create additional organizations" });
+      return next(AppError.forbidden("Only admins can create additional organizations."));
     }
 
     const adminRole = await prisma.role.findUnique({ where: { name: "ADMIN" } });
     if (!adminRole) {
-      return res.status(500).json({ error: "Admin role not found" });
+      return next(AppError.internal("Admin role configuration error. Please contact support."));
     }
 
     const normalizedSlug = slug ?? slugify(name);
