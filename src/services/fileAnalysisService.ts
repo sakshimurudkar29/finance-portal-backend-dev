@@ -29,21 +29,21 @@ function normalizeKey(s: string): string {
 }
 
 function isDateLike(val: unknown): boolean {
-  if (val == null) return false;
+  if (val === null || val === undefined) return false;
   if (typeof val === "number") return val > 10000 && val < 100000; // Excel serial
   const d = new Date(val as string | number);
   return !isNaN(d.getTime());
 }
 
 function toNumber(val: unknown): number {
-  if (val == null) return 0;
+  if (val === null || val === undefined) return 0;
   if (typeof val === "number" && !isNaN(val)) return val;
   const n = parseFloat(String(val).replace(/[^0-9.-]/g, ""));
   return isNaN(n) ? 0 : n;
 }
 
 function toDate(val: unknown): Date | null {
-  if (val == null) return null;
+  if (val === null || val === undefined) return null;
   if (typeof val === "number") {
     // Excel serial date
     if (val > 10000) {
@@ -192,7 +192,7 @@ function buildSummary(p: {
   parts.push(
     `Total value across ${p.totalRows} rows is ${p.totalValue >= 1000 ? `$${(p.totalValue / 1000).toFixed(1)}k` : `$${p.totalValue.toFixed(0)}`}.`
   );
-  if (p.growthPercent != null) {
+  if (p.growthPercent !== null && p.growthPercent !== undefined) {
     const trend = p.growthPercent >= 0 ? "increased" : "decreased";
     parts.push(`Month-over-month trend ${trend} by ${Math.abs(p.growthPercent)}%.`);
   }

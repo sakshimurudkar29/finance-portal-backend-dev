@@ -26,14 +26,14 @@ export interface DataSenseReport {
 }
 
 function toNumber(val: unknown): number {
-  if (val == null) return 0;
+  if (val === null || val === undefined) return 0;
   if (typeof val === "number" && !isNaN(val)) return val;
   const n = parseFloat(String(val).replace(/[^0-9.-]/g, ""));
   return isNaN(n) ? 0 : n;
 }
 
 function toDate(val: unknown): Date | null {
-  if (val == null) return null;
+  if (val === null || val === undefined) return null;
   if (typeof val === "number" && val > 10000) {
     const d = new Date((val - 25569) * 86400 * 1000);
     return isNaN(d.getTime()) ? null : d;
@@ -43,7 +43,7 @@ function toDate(val: unknown): Date | null {
 }
 
 function isEmpty(val: unknown): boolean {
-  if (val == null) return true;
+  if (val === null || val === undefined) return true;
   const s = String(val).trim();
   return s === "" || s.toLowerCase() === "null" || s === "—" || s === "n/a";
 }
@@ -137,7 +137,7 @@ function computePerformanceExtras(analysis: UploadAnalysis): {
   const values = timeSeries.map((d) => d.value).filter((v) => v > 0);
 
   let trendDirection: "improving" | "declining" | "stable" = "stable";
-  if (analysis.growthPercent != null) {
+  if (analysis.growthPercent !== null && analysis.growthPercent !== undefined) {
     if (analysis.growthPercent > 5) trendDirection = "improving";
     else if (analysis.growthPercent < -5) trendDirection = "declining";
   }
@@ -192,7 +192,7 @@ export function generateDataSenseReport(
   const formatValue = (v: number) =>
     v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(0);
 
-  const section1_datasetOverview = buildSection1(
+  const section1DatasetOverview = buildSection1(
     datasetType,
     rows.length,
     detected.allKeys.length,
@@ -201,14 +201,14 @@ export function generateDataSenseReport(
     perf.periodEnd
   );
 
-  const section2_performanceAnalysis = buildSection2(
+  const section2PerformanceAnalysis = buildSection2(
     analysis,
     perf,
     datasetType,
     formatValue
   );
 
-  const section3_issuesWeaknesses = buildSection3(
+  const section3IssuesWeaknesses = buildSection3(
     analysis,
     perf,
     quality,
@@ -216,18 +216,18 @@ export function generateDataSenseReport(
     formatValue
   );
 
-  const section4_dataQualityAssessment = buildSection4(quality, rows.length, detected.allKeys.length);
+  const section4DataQualityAssessment = buildSection4(quality, rows.length, detected.allKeys.length);
 
-  const section5_improvementRecommendations = buildSection5(
+  const section5ImprovementRecommendations = buildSection5(
     analysis,
     perf,
     datasetType,
     quality
   );
 
-  const section6_riskAssessment = buildSection6(analysis, perf, datasetType);
+  const section6RiskAssessment = buildSection6(analysis, perf, datasetType);
 
-  const section7_executiveSummary = buildSection7(
+  const section7ExecutiveSummary = buildSection7(
     datasetType,
     analysis,
     perf,
@@ -237,13 +237,13 @@ export function generateDataSenseReport(
 
   return {
     datasetType,
-    section1_datasetOverview,
-    section2_performanceAnalysis,
-    section3_issuesWeaknesses,
-    section4_dataQualityAssessment,
-    section5_improvementRecommendations,
-    section6_riskAssessment,
-    section7_executiveSummary,
+    section1_datasetOverview: section1DatasetOverview,
+    section2_performanceAnalysis: section2PerformanceAnalysis,
+    section3_issuesWeaknesses: section3IssuesWeaknesses,
+    section4_dataQualityAssessment: section4DataQualityAssessment,
+    section5_improvementRecommendations: section5ImprovementRecommendations,
+    section6_riskAssessment: section6RiskAssessment,
+    section7_executiveSummary: section7ExecutiveSummary,
   };
 }
 
@@ -287,7 +287,7 @@ function buildSection2(
   parts.push(
     `Overall performance is ${perf.trendDirection}. Total ${valueLabel.toLowerCase()} across the dataset is ${formatValue(analysis.totalValue)}.`
   );
-  if (analysis.growthPercent != null) {
+  if (analysis.growthPercent !== null && analysis.growthPercent !== undefined) {
     parts.push(
       `Month-over-month trend is ${analysis.growthPercent >= 0 ? "positive" : "negative"} at ${analysis.growthPercent >= 0 ? "+" : ""}${analysis.growthPercent}%.`
     );
@@ -389,7 +389,7 @@ function buildSection5(
   quality: ReturnType<typeof computeDataQuality>
 ): string {
   const parts: string[] = [];
-  if (perf.trendDirection === "declining" && analysis.growthPercent != null) {
+  if (perf.trendDirection === "declining" && analysis.growthPercent !== null && analysis.growthPercent !== undefined) {
     parts.push("Prioritise initiatives to reverse the declining trend: review pricing, promotions, and product mix.");
   }
   if (perf.topProductConcentrationPercent > 40) {
@@ -433,7 +433,7 @@ function buildSection6(
       "Financial risk: high reliance on a single product or segment exposes the business to demand or competitive shocks."
     );
   }
-  if (perf.volatility != null && perf.volatility > 25) {
+  if (perf.volatility !== null && perf.volatility !== undefined && perf.volatility > 25) {
     parts.push(
       `Operational volatility: value fluctuates with a coefficient of variation around ${perf.volatility}%, suggesting seasonal or irregular demand.`
     );
@@ -480,7 +480,7 @@ function buildSection7(
       : "operational";
   const trend = perf.trendDirection === "improving" ? "positive" : perf.trendDirection === "declining" ? "negative" : "stable";
   const growthLine =
-    analysis.growthPercent != null
+    analysis.growthPercent !== null && analysis.growthPercent !== undefined
       ? ` Latest trend is ${analysis.growthPercent >= 0 ? "+" : ""}${analysis.growthPercent}% month-over-month.`
       : "";
   const qualityLine =
