@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { createHash } from "crypto";
 import jwt from "jsonwebtoken";
+import { AppError, ErrorCode } from "../shared/error";
 
 export interface AuthPayload {
   userId: string;
@@ -28,11 +29,7 @@ export function signRefreshToken(payload: Omit<AuthPayload, "tokenType">) {
   const token = jwt.sign({ ...payload, tokenType: "refresh" }, JWT_REFRESH_SECRET, {
     expiresIn: "30d",
   });
-
-  return {
-    token,
-    hash: hashToken(token),
-  };
+  return { token, hash: hashToken(token) };
 }
 
 export function signToken(payload: AuthPayload): string {
@@ -55,44 +52,70 @@ export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
+export function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
+
   if (!authHeader?.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Missing authorization header" });
+    return next(
+      new AppError(ErrorCode.UNAUTHORIZED, "Missing or malformed authorization header.", 401),
+    );
   }
 
   const token = authHeader.substring("Bearer ".length);
+
   try {
     const payload = verifyAccessToken(token);
+
     if (payload.tokenType !== "access") {
-      return res.status(401).json({ error: "Invalid token type" });
+      return next(
+        new AppError(ErrorCode.INVALID_TOKEN, "Invalid token type. Access token required.", 401),
+      );
     }
+
     req.user = payload;
     return next();
-  } catch {
-    return res.status(401).json({ error: "Invalid or expired token" });
+  } catch (err: unknown) {
+    if (err instanceof jwt.TokenExpiredError) {
+      return next(
+        new AppError(ErrorCode.TOKEN_EXPIRED, "Your session has expired. Please log in again.", 401),
+      );
+    }
+    return next(
+      new AppError(ErrorCode.INVALID_TOKEN, "Invalid or malformed token.", 401),
+    );
   }
 }
 
-export function requireOrganization(req: Request, res: Response, next: NextFunction) {
+export function requireOrganization(req: Request, _res: Response, next: NextFunction) {
   if (!req.user) {
-    return res.status(401).json({ error: "Unauthorized" });
+    return next(new AppError(ErrorCode.UNAUTHORIZED, "Authentication required.", 401));
   }
   if (!req.user.organizationId) {
-    return res.status(403).json({ error: "Organization context required" });
+    return next(
+      new AppError(
+        ErrorCode.ORGANIZATION_REQUIRED,
+        "This action requires an organisation context.",
+        403,
+      ),
+    );
   }
   return next();
 }
 
 export function requireRole(roles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return next(new AppError(ErrorCode.UNAUTHORIZED, "Authentication required.", 401));
     }
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ error: "Insufficient role" });
+      return next(
+        new AppError(
+          ErrorCode.INSUFFICIENT_ROLE,
+          "You do not have the required role to perform this action.",
+          403,
+        ),
+      );
     }
     return next();
   };
 }
-
