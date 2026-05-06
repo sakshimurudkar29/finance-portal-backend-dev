@@ -9,14 +9,16 @@ const paginationSchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(10),
 });
 
+const EXCLUDED_ROLES = ["CEO", "CFO"];
+const ORG_OWNER_ROLES = ["CEO", "CFO"];
+
 /**
  * @openapi
  * /roles/get-roles:
  *   get:
  *     tags: [Roles]
- *     summary: List roles with pagination
- *     security:
- *       - bearerAuth: []
+ *     summary: List roles with pagination (excludes CEO and CFO)
+ *     security: []
  *     parameters:
  *       - in: query
  *         name: page
@@ -42,11 +44,18 @@ rolesRouter.get("/get-roles", async (req, res, next) => {
 
     const [roles, total] = await Promise.all([
       prisma.role.findMany({
+        where: {
+          name: { notIn: EXCLUDED_ROLES },
+        },
         skip,
         take: limit,
         orderBy: { createdAt: "desc" },
       }),
-      prisma.role.count(),
+      prisma.role.count({
+        where: {
+          name: { notIn: EXCLUDED_ROLES },
+        },
+      }),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -62,6 +71,32 @@ rolesRouter.get("/get-roles", async (req, res, next) => {
         hasPrev: page > 1,
       },
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /roles/get-org-owner-roles:
+ *   get:
+ *     tags: [Roles]
+ *     summary: List org owner roles (CEO and CFO only) — used for organization creation
+ *     security: []
+ *     responses:
+ *       200:
+ *         description: CEO and CFO roles
+ */
+rolesRouter.get("/get-org-owner-roles", async (req, res, next) => {
+  try {
+    const roles = await prisma.role.findMany({
+      where: {
+        name: { in: ORG_OWNER_ROLES },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return res.json({ data: roles });
   } catch (err) {
     return next(err);
   }
