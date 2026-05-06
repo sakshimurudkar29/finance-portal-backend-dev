@@ -29,9 +29,6 @@ const registerSchema = z.object({
     .default("USER"),
   organizationId: z.string().min(1).optional(),
   designation: z.string().optional(),
-  companyName: z.string().optional(),
-  companyAbout: z.string().optional(),
-  businessType: z.string().optional(),
 });
 
 const refreshSchema = z.object({
@@ -140,7 +137,7 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
  * /auth/register:
  *   post:
  *     tags: [Auth]
- *     summary: Register a user account
+ *     summary: Register a user account in Zyoris
  *     requestBody:
  *       required: true
  *       content:
@@ -160,15 +157,7 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
  *               role:
  *                 type: string
  *                 enum: [ADMIN, CEO, CFO, SALES_HEAD, OPERATIONS_HEAD, USER, MANAGER, SALES_USER]
- *               organizationId:
- *                 type: string
  *               designation:
- *                 type: string
- *               companyName:
- *                 type: string
- *               companyAbout:
- *                 type: string
- *               businessType:
  *                 type: string
  *     responses:
  *       201:
@@ -212,9 +201,6 @@ authRouter.post("/register", async (req, res, next) => {
           roleId: roleRecord.id,
           organizationId: organization?.id ?? null,
           designation: parsed.designation ?? null,
-          companyName: parsed.companyName ?? null,
-          companyAbout: parsed.companyAbout ?? null,
-          businessType: parsed.businessType ?? null,
         },
         include: {
           role: true,

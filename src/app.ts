@@ -123,7 +123,7 @@ app.get("/health", async (_req, res, next) => {
 });
 
 app.use("/auth", authRouter);
-app.use("/organizations", requireAuth, organizationsRouter);
+app.use("/organizations", organizationsRouter);
 app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
 app.use("/analytics", requireAuth, requireOrganization, analyticsRouter);
 app.use("/recommendations", requireAuth, requireOrganization, recommendationRouter);

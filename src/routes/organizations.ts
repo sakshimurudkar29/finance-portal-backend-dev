@@ -1,19 +1,16 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { signAccessToken, signRefreshToken, requireRole } from "../middleware/auth";
+import { signAccessToken, signRefreshToken } from "../middleware/auth";
 import { AppError, ErrorCode } from "../shared/error";
 
 export const organizationsRouter = Router();
 
 const createOrganizationSchema = z.object({
   name: z.string().min(2).max(120),
-  slug: z
-    .string()
-    .min(2)
-    .max(80)
-    .regex(/^[a-z0-9-]+$/)
-    .optional(),
+  userId: z.string().min(1),
+  companyAbout: z.string().optional(),
+  businessType: z.string().optional(),
 });
 
 function slugify(value: string) {
@@ -25,36 +22,44 @@ function slugify(value: string) {
     .slice(0, 80);
 }
 
+function generateOrgId() {
+  const randomNum = Math.floor(10000 + Math.random() * 90000);
+  return `ORG-${randomNum}`;
+}
+
 /**
  * @openapi
  * /organizations/create-org:
  *   post:
  *     tags: [Organizations]
- *     summary: Create an organization and switch current user to org admin
- *     security:
- *       - bearerAuth: []
+ *     summary: Create an organization and link to the given user
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name]
+ *             required: [name, userId]
  *             properties:
  *               name:
  *                 type: string
- *               slug:
+ *               userId:
+ *                 type: string
+ *               companyAbout:
+ *                 type: string
+ *               businessType:
  *                 type: string
  *     responses:
  *       201:
  *         description: Organization created
- *       403:
- *         description: Insufficient role
+ *       404:
+ *         description: User not found
+ *       409:
+ *         description: User already belongs to an organization
  */
-organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res, next) => {
+organizationsRouter.post("/create-org", async (req, res, next) => {
   try {
-    const { name, slug } = createOrganizationSchema.parse(req.body);
-    const userId = req.user!.userId;
+    const { name, userId, companyAbout, businessType } = createOrganizationSchema.parse(req.body);
 
     const currentUser = await prisma.user.findUnique({
       where: { id: userId },
@@ -65,20 +70,37 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
       return next(AppError.notFound("User not found.", ErrorCode.USER_NOT_FOUND));
     }
 
-    if (currentUser.organizationId && currentUser.role.name !== "ADMIN") {
-      return next(AppError.forbidden("Only admins can create additional organizations."));
+    if (currentUser.organizationId) {
+      return next(AppError.forbidden("You already belong to an organization."));
     }
 
-    const adminRole = await prisma.role.findUnique({ where: { name: "ADMIN" } });
-    if (!adminRole) {
-      return next(AppError.internal("Admin role configuration error. Please contact support."));
+    const normalizedSlug = slugify(name);
+    const existingOrg = await prisma.organization.findFirst({
+      where: {
+        OR: [
+          { name: { equals: name, mode: "insensitive" } },
+          { slug: normalizedSlug },
+        ],
+      },
+    });
+ 
+    if (existingOrg) {
+      const isDuplicateName = existingOrg.name.toLowerCase() === name.toLowerCase();
+      return next(
+        AppError.conflict(
+          isDuplicateName
+            ? `An organization with the name "${name}" already exists.`
+            : `An organization with a similar name already exists. Please choose a different name.`,
+          ErrorCode.ORGANIZATION_ALREADY_EXISTS,
+        ),
+      );
     }
-
-    const normalizedSlug = slug ?? slugify(name);
+    const orgId = generateOrgId();
 
     const result = await prisma.$transaction(async (transaction) => {
       const organization = await transaction.organization.create({
         data: {
+          id: orgId,
           name,
           slug: normalizedSlug,
         },
@@ -88,7 +110,9 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
         where: { id: userId },
         data: {
           organizationId: organization.id,
-          roleId: adminRole.id,
+          companyName: name,
+          companyAbout: companyAbout ?? null,
+          businessType: businessType ?? null,
         },
         include: {
           role: true,
@@ -104,13 +128,13 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
           },
         },
         update: {
-          roleId: adminRole.id,
+          roleId: currentUser.role.id,
           isActive: true,
         },
         create: {
           organizationId: organization.id,
           userId,
-          roleId: adminRole.id,
+          roleId: currentUser.role.id,
           isActive: true,
         },
       });
@@ -139,7 +163,14 @@ organizationsRouter.post("/create-org", requireRole(["ADMIN"]), async (req, res,
     });
 
     return res.status(201).json({
-      organization: result.organization,
+      organization: {
+        id: result.organization.id,
+        name: result.organization.name,
+        slug: result.organization.slug,
+        isActive: result.organization.isActive,
+        createdAt: result.organization.createdAt,
+        updatedAt: result.organization.updatedAt,
+      },
       accessToken,
       refreshToken,
     });
