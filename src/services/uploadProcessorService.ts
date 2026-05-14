@@ -1,0 +1,343 @@
+import * as XLSX from "xlsx";
+import mammoth from "mammoth";
+import { prisma } from "../lib/prisma";
+import { detectColumns, analyzeRows } from "./fileAnalysisService";
+import { LeadStatus, LeadActivityType } from "@prisma/client";
+import { logger } from "../shared/logger";
+
+
+const LEAD_PATTERNS = /^(name|full.?name|first.?name|contact|phone|mobile|phone.?number|email|email.?address|company|company.?name|firm|city|location|source|lead.?source)$/i;
+
+const ANALYTICS_PATTERNS = /^(revenue|gross.?margin|margin|profit|net.?profit|demand|forecast|sales|amount|expense|cost|marketing|spend|inventory|quantity|mrr|arr|churn|conversion)$/i;
+
+
+type RawRow = Record<string, unknown>;
+
+
+export type DetectedType = "leads" | "analytics" | "mixed" | "unknown";
+
+export interface ProcessResult {
+  detectedType: DetectedType;
+  rowsTotal: number;
+  leadsCreated: number;
+  rowsIngested: number;
+  skippedRows: number;
+  summary: string;
+}
+
+function detectFileType(headers: string[]): DetectedType {
+  const normalized = headers.map((h) => h.trim());
+  const hasLeadCols     = normalized.some((h) => LEAD_PATTERNS.test(h));
+  const hasAnalyticsCols = normalized.some((h) => ANALYTICS_PATTERNS.test(h));
+
+  if (hasLeadCols && hasAnalyticsCols) return "mixed";
+  if (hasLeadCols)                     return "leads";
+  if (hasAnalyticsCols)                return "analytics";
+  return "unknown";
+}
+
+
+export async function parseFileToRows(
+  buffer: Buffer,
+  mimeType: string,
+  fileName: string,
+): Promise<RawRow[]> {
+  const isDocx =
+    mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    fileName.toLowerCase().endsWith(".docx");
+
+  if (isDocx) {
+    return parseDocxToRows(buffer);
+  }
+
+  const workbook  = XLSX.read(buffer, { type: "buffer" });
+  const sheetName = workbook.SheetNames[0];
+  const sheet     = workbook.Sheets[sheetName];
+  return XLSX.utils.sheet_to_json<RawRow>(sheet, { defval: null });
+}
+
+async function parseDocxToRows(buffer: Buffer): Promise<RawRow[]> {
+  // Extract raw text from Word doc and try table-like parsing first.
+  const result = await mammoth.extractRawText({ buffer });
+  const rawText = result.value;
+  const lines   = rawText.split("\n").map((l) => l.trim()).filter(Boolean);
+
+  if (lines.length === 0) return [];
+
+  const separator = lines[0].includes("\t") ? "\t"
+    : lines[0].includes("|")               ? "|"
+    : lines[0].includes(",")               ? ","
+    : null;
+
+  if (separator) {
+    const headers = lines[0].split(separator).map((h) => h.trim());
+    const tableRows: RawRow[] = [];
+
+    for (let i = 1; i < lines.length; i++) {
+      const values = lines[i].split(separator).map((v) => v.trim());
+      if (values.length !== headers.length) continue;
+      const row: RawRow = {};
+      headers.forEach((h, idx) => { row[h] = values[idx]; });
+      tableRows.push(row);
+    }
+
+    if (headers.length > 1 && tableRows.length > 0) return tableRows;
+  }
+
+  // Fallback: parse key-value style text.
+  // Handles both multi-line (one pair per line) and single-line formats:
+  //   "Name = Biswarup\nPhone = 7980539464"
+  //   "Name = Biswarup Phone = 7980539464"
+  // Strategy: join each paragraph block into one line, then extract all pairs
+  // with a regex that uses lookahead to stop the value before the next key.
+  const kvRows: RawRow[] = [];
+  const blocks = rawText
+    .split(/\n\s*\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const pairRegex = /([a-zA-Z][a-zA-Z0-9_./-]{0,40})\s*[:=]\s*([^:=\n\r]+?)(?=\s+[a-zA-Z][a-zA-Z0-9_./ -]{0,40}\s*[:=]|$)/g;
+
+  for (const block of blocks) {
+    const compact = block.replace(/\r?\n/g, " ").replace(/\s{2,}/g, " ").trim();
+    const row: RawRow = {};
+
+    pairRegex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = pairRegex.exec(compact)) !== null) {
+      const key   = match[1].trim().replace(/\s+/g, " ").toLowerCase();
+      const value = match[2].trim();
+      if (value.length > 0) row[key] = value;
+    }
+
+    if (Object.keys(row).length > 0) {
+      kvRows.push(row);
+    }
+  }
+
+  return kvRows;
+}
+
+
+function normalizeStr(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  const s = String(val).trim();
+  return s === "" || s.toLowerCase() === "null" ? null : s;
+}
+
+function findHeader(row: RawRow, patterns: RegExp): string | null {
+  return Object.keys(row).find((k) => patterns.test(k.trim())) ?? null;
+}
+
+async function createLeadsFromRows(
+  rows: RawRow[],
+  organizationId: string,
+  uploadedById: string,
+  fileUploadId: string,
+): Promise<number> {
+  let created = 0;
+
+  for (const row of rows) {
+    const nameKey    = findHeader(row, /^(name|full.?name|first.?name|contact)$/i);
+    const phoneKey   = findHeader(row, /^(phone|mobile|phone.?number)$/i);
+    const emailKey   = findHeader(row, /^(email|email.?address)$/i);
+    const companyKey = findHeader(row, /^(company|company.?name|firm)$/i);
+    const cityKey    = findHeader(row, /^(city|location)$/i);
+    const sourceKey  = findHeader(row, /^(source|lead.?source)$/i);
+
+    const name = nameKey ? normalizeStr(row[nameKey]) : null;
+    if (!name) continue;
+
+    try {
+      const lead = await prisma.lead.create({
+        data: {
+          organizationId,
+          name,
+          phone:       phoneKey   ? normalizeStr(row[phoneKey])   : null,
+          email:       emailKey   ? normalizeStr(row[emailKey])   : null,
+          company:     companyKey ? normalizeStr(row[companyKey]) : null,
+          city:        cityKey    ? normalizeStr(row[cityKey])    : null,
+          source:      sourceKey  ? normalizeStr(row[sourceKey])  : `file-upload:${fileUploadId}`,
+          status:      LeadStatus.NEW,
+          assignedToId: null,
+        },
+      });
+
+      await prisma.leadActivity.create({
+        data: {
+          leadId:      lead.id,
+          type:        LeadActivityType.CREATED,
+          message:     "Lead created from file upload",
+          createdById: uploadedById,
+          metadata:    { fileUploadId },
+        },
+      });
+
+      created++;
+    } catch (err) {
+      logger.warn({ err, name }, "Skipped lead row during upload processing");
+    }
+  }
+
+  return created;
+}
+
+async function ingestAnalyticsRows(
+  rows: RawRow[],
+  organizationId: string,
+): Promise<number> {
+  let ingested = 0;
+
+  for (const row of rows) {
+    const lk = Object.fromEntries(
+      Object.entries(row).map(([k, v]) => [k.toString().toLowerCase().trim(), v])
+    );
+
+    const type        = (lk["type"] as string | null)?.toLowerCase() ?? null;
+    const dateValue   = lk["date"] ?? lk["transaction_date"] ?? lk["month"] ?? lk["period"];
+    const amountValue = Number(lk["amount"] ?? lk["revenue"] ?? lk["value"] ?? lk["sales"] ?? 0);
+    const currency    = (lk["currency"] as string) ?? "USD";
+
+    try {
+      if (
+        type === "revenue" ||
+        (!type &&
+          dateValue &&
+          amountValue > 0 &&
+          ((lk["revenue"] !== null && lk["revenue"] !== undefined) ||
+            (lk["amount"] !== null && lk["amount"] !== undefined)))
+      ) {
+        await prisma.revenue.create({
+          data: {
+            organizationId,
+            sourceSystem: (lk["source"] as string) ?? "UPLOAD",
+            date:         new Date(dateValue as string),
+            amount:       amountValue,
+            currency,
+            segment:      (lk["segment"] as string) ?? null,
+          },
+        });
+        ingested++;
+        continue;
+      }
+
+      if (
+        type === "expense" ||
+        (lk["expense"] !== null && lk["expense"] !== undefined) ||
+        (lk["cost"] !== null && lk["cost"] !== undefined)
+      ) {
+        await prisma.expense.create({
+          data: {
+            organizationId,
+            sourceSystem: (lk["source"] as string) ?? "UPLOAD",
+            date:         dateValue ? new Date(dateValue as string) : new Date(),
+            amount:       amountValue || Number(lk["expense"] ?? lk["cost"] ?? 0),
+            currency,
+            category:     (lk["category"] as string) ?? null,
+          },
+        });
+        ingested++;
+        continue;
+      }
+
+      if (
+        type === "marketing" ||
+        (lk["channel"] !== null && lk["channel"] !== undefined) ||
+        (lk["campaign"] !== null && lk["campaign"] !== undefined)
+      ) {
+        await prisma.marketingSpend.create({
+          data: {
+            organizationId,
+            sourceSystem: (lk["source"] as string) ?? "UPLOAD",
+            date:         dateValue ? new Date(dateValue as string) : new Date(),
+            channel:      (lk["channel"] as string) ?? "Unknown",
+            campaign:     (lk["campaign"] as string) ?? null,
+            amount:       amountValue,
+            currency,
+          },
+        });
+        ingested++;
+        continue;
+      }
+
+      if (type === "deal" || (lk["stage"] !== null && lk["stage"] !== undefined)) {
+        await prisma.deal.create({
+          data: {
+            organizationId,
+            externalId:   (lk["externalid"] as string) ?? null,
+            sourceSystem: (lk["source"] as string) ?? "UPLOAD",
+            name:         (lk["name"] as string) ?? "Uploaded deal",
+            stage:        (lk["stage"] as string) ?? "Qualified",
+            amount:       amountValue || 0,
+            currency,
+            closeDate:    dateValue ? new Date(dateValue as string) : null,
+            owner:        (lk["owner"] as string) ?? null,
+          },
+        });
+        ingested++;
+      }
+    } catch (err) {
+      logger.warn({ err }, "Skipped analytics row during upload processing");
+    }
+  }
+
+  return ingested;
+}
+
+
+export async function processUploadedFile(opts: {
+  buffer:         Buffer;
+  mimeType:       string;
+  fileName:       string;
+  organizationId: string;
+  uploadedById:   string;
+  fileUploadId:   string;
+}): Promise<ProcessResult> {
+  const { buffer, mimeType, fileName, organizationId, uploadedById, fileUploadId } = opts;
+
+  const rows = await parseFileToRows(buffer, mimeType, fileName);
+
+  if (rows.length === 0) {
+    return {
+      detectedType: "unknown",
+      rowsTotal:    0,
+      leadsCreated: 0,
+      rowsIngested: 0,
+      skippedRows:  0,
+      summary:      "File contained no processable rows.",
+    };
+  }
+
+  const headers      = Object.keys(rows[0]);
+  const detectedType = detectFileType(headers);
+
+  let leadsCreated = 0;
+  let rowsIngested = 0;
+
+  if (detectedType === "leads" || detectedType === "mixed") {
+    leadsCreated = await createLeadsFromRows(rows, organizationId, uploadedById, fileUploadId);
+  }
+
+  if (detectedType === "analytics" || detectedType === "mixed") {
+    rowsIngested = await ingestAnalyticsRows(rows, organizationId);
+  }
+  const detected = detectColumns(rows);
+  const analysis  = analyzeRows(rows, detected);
+
+  const skippedRows = rows.length - leadsCreated - rowsIngested;
+
+  const summaryParts: string[] = [];
+  if (detectedType === "leads")     summaryParts.push(`Detected lead data. Created ${leadsCreated} leads from ${rows.length} rows.`);
+  if (detectedType === "analytics") summaryParts.push(`Detected analytics data. Ingested ${rowsIngested} rows. ${analysis.summary}`);
+  if (detectedType === "mixed")     summaryParts.push(`Detected mixed data. Created ${leadsCreated} leads and ingested ${rowsIngested} analytics rows.`);
+  if (detectedType === "unknown")   summaryParts.push("File was saved but column types could not be determined. Please check the column headers.");
+
+  return {
+    detectedType,
+    rowsTotal:    rows.length,
+    leadsCreated,
+    rowsIngested,
+    skippedRows:  Math.max(0, skippedRows),
+    summary:      summaryParts.join(" "),
+  };
+}

@@ -26,6 +26,7 @@ model Organization {
   chatSessions  ChatSession[]
   leads         Lead[]
   savedFilters  SavedFilter[]
+  fileUploads   FileUpload[]
 }
 
 model OrganizationMembership {
@@ -87,8 +88,50 @@ model User {
   leadAssignments         LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
   savedLeadFilters        SavedFilter[]
   assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
+  fileUploads             FileUpload[]
 
   @@index([organizationId])
+}
+
+enum FileUploadStatus {
+  PROCESSING
+  DONE
+  FAILED
+}
+
+enum FileDetectedType {
+  analytics
+  leads
+  mixed
+  unknown
+}
+
+model FileUpload {
+  id             String           @id
+  organizationId String
+  uploadedById   String
+  fileName       String
+  fileType       String
+  fileSize       Int
+  s3Key          String
+  s3Url          String
+  detectedType   FileDetectedType @default(unknown)
+  status         FileUploadStatus @default(PROCESSING)
+  rowsTotal      Int              @default(0)
+  leadsCreated   Int              @default(0)
+  rowsIngested   Int              @default(0)
+  errorMessage   String?
+  processedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([uploadedById])
+  @@index([createdAt])
+  @@index([status])
 }
 
 model AuditLog {

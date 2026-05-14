@@ -5,24 +5,25 @@ import helmet from "helmet";
 import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
 
-import { authRouter } from "./routes/auth";
-import { ingestionRouter } from "./routes/ingestion";
-import { analyticsRouter } from "./routes/analytics";
+import { authRouter }           from "./routes/auth";
+import { ingestionRouter }      from "./routes/ingestion";
+import { analyticsRouter }      from "./routes/analytics";
 import { recommendationRouter } from "./routes/recommendations";
-import { dashboardRouter } from "./routes/dashboard";
-import { rolesRouter } from "./routes/roles";
+import { dashboardRouter }      from "./routes/dashboard";
+import { rolesRouter }          from "./routes/roles";
 import { requireAuth, requireOrganization } from "./middleware/auth";
-import { auditMiddleware } from "./middleware/audit";
-import { errorHandler } from "./middleware/errorHandler";
-import { apiRateLimiter } from "./middleware/rateLimit";
-import { chatRouter } from "./routes/chat";
-import { organizationsRouter } from "./routes/organizations";
-import { leadsRouter } from "./routes/lead";
-import { config } from "./shared/config";
-import { httpLogger, logger } from "./shared/logger";
-import { prisma } from "./lib/prisma";
-import { openApiSpec } from "./docs/swagger";
-import { requestIdMiddleware } from "./middleware/requestId";
+import { auditMiddleware }      from "./middleware/audit";
+import { errorHandler }         from "./middleware/errorHandler";
+import { requestIdMiddleware }  from "./middleware/requestId";
+import { apiRateLimiter }       from "./middleware/rateLimit";
+import { chatRouter }           from "./routes/chat";
+import { organizationsRouter }  from "./routes/organizations";
+import { leadsRouter }          from "./routes/lead";
+import { uploadsRouter }        from "./routes/uploads";        // ← NEW
+import { config }               from "./shared/config";
+import { httpLogger, logger }   from "./shared/logger";
+import { prisma }               from "./lib/prisma";
+import { openApiSpec }          from "./docs/swagger";
 
 const app = express();
 const selfOrigins = new Set([
@@ -43,7 +44,6 @@ app.use(
     },
   })
 );
-
 app.use("/docs", (_req, res, next) => {
   res.setHeader(
     "Content-Security-Policy",
@@ -122,15 +122,16 @@ app.get("/health", async (_req, res, next) => {
   }
 });
 
-app.use("/auth", authRouter);
-app.use("/organizations", organizationsRouter);
-app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
-app.use("/analytics", requireAuth, requireOrganization, analyticsRouter);
+app.use("/auth",            authRouter);
+app.use("/organizations",   requireAuth, organizationsRouter);
+app.use("/ingestion",       requireAuth, requireOrganization, ingestionRouter);
+app.use("/analytics",       requireAuth, requireOrganization, analyticsRouter);
 app.use("/recommendations", requireAuth, requireOrganization, recommendationRouter);
-app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
-app.use("/roles", rolesRouter);
-app.use("/leads", requireAuth, requireOrganization, leadsRouter);
-app.use("/chat", requireAuth, requireOrganization, chatRouter);
+app.use("/dashboard",       requireAuth, requireOrganization, dashboardRouter);
+app.use("/roles",           rolesRouter);
+app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
+app.use("/chat",            requireAuth, requireOrganization, chatRouter);
+app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 
 app.use(errorHandler);
 
@@ -147,5 +148,3 @@ cron.schedule("0 * * * *", () => {
     .then((result) => logger.info({ result }, "Ingestion job completed"))
     .catch((err) => logger.error({ err }, "Ingestion job failed"));
 });
-
-
