@@ -220,3 +220,58 @@ organizationsRouter.get("/get-orgs", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /organizations/team-members:
+ *   get:
+ *     tags: [Organizations]
+ *     summary: List active team members for the authenticated user's organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Team members list
+ *       403:
+ *         description: Organization context required
+ */
+organizationsRouter.get("/team-members", async (req, res, next) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(
+        new AppError(
+          ErrorCode.ORGANIZATION_REQUIRED,
+          "Organization context required. Please join or create an organization.",
+          403,
+        ),
+      );
+    }
+
+    const members = await prisma.organizationMembership.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+      },
+      include: {
+        user: true,
+        role: true,
+      },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return res.json({
+      members: members.map((membership) => ({
+        id: membership.user.id,
+        name: membership.user.name,
+        email: membership.user.email,
+        designation: membership.user.designation,
+        role: membership.role.name,
+        joinedAt: membership.createdAt,
+        isActive: membership.isActive,
+      })),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
