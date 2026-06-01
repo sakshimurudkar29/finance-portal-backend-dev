@@ -25,6 +25,7 @@ model Organization {
   inventories   Inventory[]
   chatSessions  ChatSession[]
   leads         Lead[]
+  contacts      Contact[] // added contact 
   savedFilters  SavedFilter[]
   fileUploads   FileUpload[]
 }
@@ -425,4 +426,24 @@ model SavedFilter {
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId, userId])
+}
+
+model Contact {
+  id String @id @default(cuid())
+
+  name  String
+  email String?
+  phone String?
+
+  companyId      String? // future use
+  organizationId String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([email, organizationId])
+  @@index([organizationId])
+  @@index([companyId])
 }

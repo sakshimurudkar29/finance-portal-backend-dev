@@ -4,6 +4,9 @@ import cors from "cors";
 import helmet from "helmet";
 import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
+import { contactRouter } from "./routes/contact";
+
+
 
 import { authRouter }           from "./routes/auth";
 import { ingestionRouter }      from "./routes/ingestion";
@@ -44,7 +47,7 @@ app.use(
     },
   })
 );
-app.use("/docs", (_req, res, next) => {
+/*app.use("/docs", (_req, res, next) => {
   res.setHeader(
     "Content-Security-Policy",
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'"
@@ -69,7 +72,48 @@ app.use(
     },
     credentials: false,
   })
+);*/
+
+// FIX: Swagger "Failed to fetch" issue
+// Reason: CSP was blocking API calls (connect-src 'self' only)
+// Fix: Allowed backend URLs (Render + localhost) in connect-src
+// If its an make any difference, we can also add the frontend URLs to connect-src to allow Swagger UI to call the API from the docs page
+app.use("/docs", (_req, res, next) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    `
+    default-src 'self';
+    script-src 'self' 'unsafe-inline';
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' data: https:;
+    connect-src 'self' https://zyoris.onrender.com http://localhost:4000
+    `.replace(/\n/g, " ")
+  );
+  next();
+});
+
+
+const allowedOrigins = [
+  "http://localhost:3000",        // frontend local
+  "http://localhost:4000",        // swagger local
+  "https://zyoris.vercel.app",    // frontend deployed
+  "https://zyoris.onrender.com",  // backend deployed
+];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // allow Postman
+
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true); // allowed origins
+      }
+
+      return callback(new Error(`CORS blocked: ${origin}`)); // block others
+    },
+  })
 );
+
 app.use(requestIdMiddleware);
 app.use(express.json());
 app.use(httpLogger);
@@ -132,6 +176,7 @@ app.use("/roles",           rolesRouter);
 app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
+app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 
 app.use(errorHandler);
 
