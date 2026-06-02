@@ -35,6 +35,54 @@ const updateTaskSchema = z.object({
 });
 
 
+/**
+ * @openapi
+ * /tasks/create:
+ *   post:
+ *     tags: [Tasks]
+ *     summary: Create a new task
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [title]
+ *             properties:
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *                 nullable: true
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE]
+ *               leadId:
+ *                 type: string
+ *                 nullable: true
+ *               dealId:
+ *                 type: string
+ *                 nullable: true
+ *               projectId:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       201:
+ *         description: Task created
+ *       400:
+ *         description: Invalid input
+ */
 
 taskRouter.post("/create", async (req, res, next) => {
   try {
@@ -89,7 +137,35 @@ taskRouter.post("/create", async (req, res, next) => {
   }
 });
 
-// GET /tasks/get-tasks
+/**
+ * @openapi
+ * /tasks/get-tasks:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get all tasks
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [TODO, IN_PROGRESS, DONE]
+ *       - in: query
+ *         name: dueDate
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *     responses:
+ *       200:
+ *         description: List of tasks
+ */
+
+
 taskRouter.get("/get-tasks", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -128,7 +204,28 @@ taskRouter.get("/get-tasks", async (req, res, next) => {
   }
 });
 
-// GET /tasks/get-task/:id
+/**
+ * @openapi
+ * /tasks/get-task/{id}:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get task by id
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Task details
+ *       404:
+ *         description: Task not found
+ */
+
+
 taskRouter.get("/get-task/:id", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -154,7 +251,52 @@ taskRouter.get("/get-task/:id", async (req, res, next) => {
   }
 });
 
-// PATCH /tasks/update-task/:id
+/**
+ * @openapi
+ * /tasks/update-task/{id}:
+ *   patch:
+ *     tags: [Tasks]
+ *     summary: Update task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *                 nullable: true
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE]
+ *     responses:
+ *       200:
+ *         description: Task updated
+ *       404:
+ *         description: Task not found
+ */
+
+
 taskRouter.patch("/update-task/:id", async (req, res, next) => {
   try {
     const user = req.user!;
