@@ -2,7 +2,7 @@
 ALTER TABLE "ChatMessage" DROP CONSTRAINT "ChatMessage_sessionId_fkey";
 
 -- DropIndex
-DROP INDEX "ChatMessage_sessionId_index";
+DROP INDEX IF EXISTS "ChatMessage_sessionId_index";
 
 -- AlterTable
 ALTER TABLE "FileUpload" ALTER COLUMN "updatedAt" DROP DEFAULT;
