@@ -129,6 +129,7 @@ export function errorHandler(
 
   logger.error({ requestId, path: req.path, err }, "Unhandled error");
 
+  //console.error("ERROR:", err);
   return res.status(500).json({
     error: ErrorCode.INTERNAL_ERROR,
     message: "An unexpected error occurred. Please try again or contact support.",

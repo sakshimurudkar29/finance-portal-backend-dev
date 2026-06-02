@@ -57,6 +57,7 @@ const swaggerDefinition = {
     { name: "Dashboard", description: "Role-specific dashboard APIs" },
     { name: "Leads", description: "Lead management and workflow" },
     { name: "Chat", description: "Chat sessions and messaging" },
+    { name: "Contact", description: "Contact management" },
   ],
 };
 
