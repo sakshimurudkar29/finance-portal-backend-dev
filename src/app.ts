@@ -22,7 +22,7 @@ import { apiRateLimiter }       from "./middleware/rateLimit";
 import { chatRouter }           from "./routes/chat";
 import { organizationsRouter }  from "./routes/organizations";
 import { leadsRouter }          from "./routes/lead";
-import { uploadsRouter }        from "./routes/uploads";        // ← NEW
+import { uploadsRouter }        from "./routes/uploads";        
 import { config }               from "./shared/config";
 import { httpLogger, logger }   from "./shared/logger";
 import { prisma }               from "./lib/prisma";
