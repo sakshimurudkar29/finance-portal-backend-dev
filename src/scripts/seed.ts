@@ -1,3 +1,4 @@
+import "dotenv/config"; 
 import { seedRoles } from "./seedRoles";
 
 type SeedFunction = () => Promise<void>;
