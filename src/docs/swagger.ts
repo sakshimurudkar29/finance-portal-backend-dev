@@ -58,10 +58,18 @@ const swaggerDefinition = {
     { name: "Leads", description: "Lead management and workflow" },
     { name: "Chat", description: "Chat sessions and messaging" },
     { name: "Contact", description: "Contact management" },
+    { name: "HR", description: "Human Resource management",},
   ],
 };
 
 export const openApiSpec = swaggerJSDoc({
   swaggerDefinition,
-  apis: ["src/app.ts", "src/routes/*.ts", "dist/app.js", "dist/routes/*.js"],
+ apis: [
+  "src/app.ts",
+  "src/routes/*.ts",
+  "src/routes/**/*.ts",
+  "dist/app.js",
+  "dist/routes/*.js",
+  "dist/routes/**/*.js",
+],
 });
