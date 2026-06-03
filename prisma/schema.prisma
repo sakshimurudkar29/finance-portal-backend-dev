@@ -27,10 +27,25 @@ model Organization {
   chatSessions  ChatSession[]
   leads         Lead[]
   contacts      Contact[] // added contact 
+  companies     Company[] //added relation company
   savedFilters  SavedFilter[]
   fileUploads   FileUpload[]
   tasks         Task[]
   emails        Email[]
+}
+
+model Company {
+  id             String        @id @default(cuid())
+  name           String
+  industry       String?
+  website        String?
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contacts       Contact[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId])
 }
 
 model OrganizationMembership {
@@ -539,6 +554,10 @@ model Contact {
   phone String?
 
   companyId      String? // future use
+
+  //NEW RELATION (non-breaking)
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
   organizationId String
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

@@ -6,7 +6,6 @@ import { z } from "zod";
 export const emailRouter = express.Router();
 
 
-
 export const sendEmailSchema = z.object({
   to: z.string().email(),
   subject: z.string().min(1),
@@ -18,6 +17,54 @@ export const sendEmailSchema = z.object({
   dealId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
 });
+
+
+/**
+ * @openapi
+ * /email/send:
+ *   post:
+ *     tags: [Email]
+ *     summary: Send email and store email log
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - to
+ *               - subject
+ *               - body
+ *             properties:
+ *               to:
+ *                 type: string
+ *                 format: email
+ *               subject:
+ *                 type: string
+ *               body:
+ *                 type: string
+ *               templateId:
+ *                 type: string
+ *                 nullable: true
+ *               leadId:
+ *                 type: string
+ *                 nullable: true
+ *               dealId:
+ *                 type: string
+ *                 nullable: true
+ *               contactId:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       201:
+ *         description: Email sent successfully
+ *       400:
+ *         description: Validation error
+ *       401:
+ *         description: Unauthorized
+ */
 
 emailRouter.post("/send", async (req, res, next) => {
   try {
@@ -56,6 +103,22 @@ emailRouter.post("/send", async (req, res, next) => {
     next(err);
   }
 });
+
+
+/**
+ * @openapi
+ * /email/get-emails:
+ *   get:
+ *     tags: [Email]
+ *     summary: Get all email logs
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of emails
+ *       401:
+ *         description: Unauthorized
+ */
 
 emailRouter.get("/get-emails", async (req, res, next) => {
   try {

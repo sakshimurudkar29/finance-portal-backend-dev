@@ -56,7 +56,9 @@ const updateContactSchema = z.object({
  *       201:
  *         description: Contact created
  */
-contactRouter.post("/create", async (req, res, next) => {
+
+
+/*contactRouter.post("/create", async (req, res, next) => {
   try {
     console.log("BODY:", req.body);
     console.log("USER:", req.user);
@@ -84,7 +86,64 @@ contactRouter.post("/create", async (req, res, next) => {
     return res.status(201).json(contact);
 
   } catch (err) {
-    console.error("ROUTE ERROR:", err); // ✅ debug
+    console.error("ROUTE ERROR:", err); 
+    return next(err);
+  }
+});*/
+
+// VALIDATE companyId
+contactRouter.post("/create", async (req, res, next) => {
+  try {
+    console.log("BODY:", req.body);
+    console.log("USER:", req.user);
+
+    const user = req.user!;
+
+    // ensure organizationId exists
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    //  validate input (same as before)
+    const input = createContactSchema.parse(req.body);
+
+
+   
+    // VALIDATE companyId
+    if (input.companyId) {
+      const company = await prisma.company.findFirst({
+        where: {
+          id: input.companyId,
+          organizationId: user.organizationId, //ensures same org
+        },
+      });
+
+      //if company not found or belongs to another org
+      if (!company) {
+        return next(AppError.badRequest("Invalid companyId"));
+      }
+    }
+   
+
+
+    //CREATE CONTACT same and safe
+    const contact = await prisma.contact.create({
+      data: {
+        name: input.name,
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+
+        // existing line (no change, just now validated)
+        companyId: input.companyId ?? null,
+
+        organizationId: user.organizationId,
+      },
+    });
+
+    return res.status(201).json(contact);
+
+  } catch (err) {
+    console.error("ROUTE ERROR:", err);
     return next(err);
   }
 });
