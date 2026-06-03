@@ -29,6 +29,9 @@ import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
 import { taskRouter } from "./routes/task";
 
+import { companyRouter } from "./routes/company";
+import { employeeRouter } from "./routes/hr/employee"; // keep if needed
+
 const app = express();
 const selfOrigins = new Set([
   `http://localhost:${config.port}`,
