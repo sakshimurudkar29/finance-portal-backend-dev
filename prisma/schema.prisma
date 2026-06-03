@@ -528,6 +528,7 @@ model Contact {
   @@index([companyId])
 }
 
+//companies model with relation to contact
 model Company {
   id String @id @default(cuid())
 
