@@ -28,6 +28,7 @@ import { httpLogger, logger }   from "./shared/logger";
 import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
 import { taskRouter } from "./routes/task";
+import { attendanceRouter } from "./routes/hr/attendance";
 
 import { companyRouter } from "./routes/company";
 import { employeeRouter } from "./routes/hr/employee"; // keep if needed
@@ -182,6 +183,19 @@ app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use('/task',requireAuth, taskRouter)
+app.use(
+  "/hr/attendance",
+  requireAuth,
+  requireOrganization,
+  attendanceRouter
+);
+
+app.use(
+  "/hr/employees",
+  requireAuth,
+  requireOrganization,
+  employeeRouter
+);
 
 app.use(errorHandler);
 
