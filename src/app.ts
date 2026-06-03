@@ -180,7 +180,7 @@ app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
-app.use("/api/company", requireAuth, requireOrganization, companyRouter);
+app.use("/api/company", requireAuth, requireOrganization, companyRouter);//added company route
 
 //Preserve employee route (was in conflict)
 app.use("/hr/employees", requireAuth, requireOrganization, employeeRouter);

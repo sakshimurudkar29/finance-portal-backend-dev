@@ -86,11 +86,12 @@ const updateContactSchema = z.object({
     return res.status(201).json(contact);
 
   } catch (err) {
-    console.error("ROUTE ERROR:", err); // ✅ debug
+    console.error("ROUTE ERROR:", err); 
     return next(err);
   }
 });*/
 
+// VALIDATE companyId
 contactRouter.post("/create", async (req, res, next) => {
   try {
     console.log("BODY:", req.body);
