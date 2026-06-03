@@ -27,6 +27,7 @@ import { config }               from "./shared/config";
 import { httpLogger, logger }   from "./shared/logger";
 import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
+import { companyRouter } from "./routes/company";
 
 const app = express();
 const selfOrigins = new Set([
@@ -177,6 +178,7 @@ app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
+app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 
 app.use(errorHandler);
 
