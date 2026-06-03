@@ -33,6 +33,20 @@ model Organization {
   tasks         Task[]
 }
 
+model Company {
+  id             String        @id @default(cuid())
+  name           String
+  industry       String?
+  website        String?
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contacts       Contact[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId])
+}
+
 model OrganizationMembership {
   id             String   @id @default(cuid())
   organizationId String
