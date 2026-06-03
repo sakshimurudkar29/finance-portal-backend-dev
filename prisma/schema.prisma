@@ -596,15 +596,16 @@ model Task {
 }
 
 model Email {
-  id             String        @id @default(cuid())
-  organizationId String
-  organization   Organization  @relation(fields: [organizationId], references: [id])
-  to             String
-  subject        String
-  body           String
-  templateId     String?
-  status         EmailStatus   @default(SENT)
-  leadId         String?
+  id                 String        @id @default(cuid())
+  organizationId     String
+  organization       Organization  @relation(fields: [organizationId], references: [id])
+  to                 String
+  subject            String
+  body               String
+  providerMessageId  String?
+  templateId         String?
+  status             EmailStatus   @default(SENT)
+  leadId             String?
   lead           Lead?         @relation(fields: [leadId], references: [id])
   dealId         String?
   deal           Deal?         @relation(fields: [dealId], references: [id])
