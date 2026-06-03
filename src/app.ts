@@ -27,6 +27,7 @@ import { config }               from "./shared/config";
 import { httpLogger, logger }   from "./shared/logger";
 import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
+import { taskRouter } from "./routes/task";
 
 import { companyRouter } from "./routes/company";
 import { employeeRouter } from "./routes/hr/employee"; // keep if needed
@@ -180,10 +181,7 @@ app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
-app.use("/api/company", requireAuth, requireOrganization, companyRouter);//added company route
-
-//Preserve employee route (was in conflict)
-app.use("/hr/employees", requireAuth, requireOrganization, employeeRouter);
+app.use('/task',requireAuth, taskRouter)
 
 app.use(errorHandler);
 

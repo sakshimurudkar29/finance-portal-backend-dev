@@ -30,6 +30,7 @@ model Organization {
   companies     Company[] //added relation company
   savedFilters  SavedFilter[]
   fileUploads   FileUpload[]
+  tasks         Task[]
 }
 
 model OrganizationMembership {
@@ -92,6 +93,7 @@ model User {
   leadAssignments         LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
   savedLeadFilters        SavedFilter[]
   assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
+  assignedTasks           Task[]                   @relation("TaskAssignedTo")
   fileUploads             FileUpload[]
 
   @@index([organizationId])
@@ -108,6 +110,22 @@ enum FileDetectedType {
   leads
   mixed
   unknown
+}
+
+enum TaskStatus {
+  TODO
+
+  IN_PROGRESS
+
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+
+  MEDIUM
+
+  HIGH
 }
 
 model FileUpload {
@@ -176,6 +194,7 @@ model Deal {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   snapshots      DealSnapshot[]
+  tasks          Task[]
 
   @@index([organizationId, stage])
   @@index([organizationId, createdAt])
@@ -355,6 +374,7 @@ model Lead {
   activities     LeadActivity[]
   statusHistory  LeadStatusHistory[]
   assignments    LeadAssignment[]
+  tasks          Task[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -528,22 +548,26 @@ model Contact {
   @@index([companyId])
 }
 
-//companies model with relation to contact
-model Company {
-  id String @id @default(cuid())
-
-  name     String
-  industry String?
-  website  String?
-
+model Task {
+  id             String       @id @default(cuid())
   organizationId String
-
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  contacts Contact[] //relation to contacts
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  title          String
+  description    String?
+  assignedToId   String?
+  assignedTo     User?        @relation("TaskAssignedTo", fields: [assignedToId], references: [id])
+  dueDate        DateTime?
+  priority       TaskPriority @default(MEDIUM)
+  status         TaskStatus   @default(TODO)
+  leadId         String?
+  lead           Lead?        @relation(fields: [leadId], references: [id])
+  dealId         String?
+  deal           Deal?        @relation(fields: [dealId], references: [id])
+  projectId      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   @@index([organizationId])
+  @@index([assignedToId])
+  @@index([status])
 }
