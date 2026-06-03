@@ -22,6 +22,7 @@ model Organization {
   revenues      Revenue[]
   expenses      Expense[]
   marketing     MarketingSpend[]
+  employees     Employee[]
   inventories   Inventory[]
   chatSessions  ChatSession[]
   leads         Lead[]
@@ -29,6 +30,7 @@ model Organization {
   savedFilters  SavedFilter[]
   fileUploads   FileUpload[]
   tasks         Task[]
+  emails        Email[]
 }
 
 model OrganizationMembership {
@@ -78,6 +80,7 @@ model User {
   companyName             String?
   companyAbout            String?
   businessType            String?
+  employee                Employee?
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   auditLogs               AuditLog[]
@@ -92,6 +95,7 @@ model User {
   assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
   assignedTasks           Task[]                   @relation("TaskAssignedTo")
   fileUploads             FileUpload[]
+  sentEmails              Email[]
 
   @@index([organizationId])
 }
@@ -192,7 +196,7 @@ model Deal {
   updatedAt      DateTime       @updatedAt
   snapshots      DealSnapshot[]
   tasks          Task[]
-
+  emails         Email[]
   @@index([organizationId, stage])
   @@index([organizationId, createdAt])
 }
@@ -339,6 +343,23 @@ enum LeadActivityType {
   UPDATED
 }
 
+enum LeaveType {
+  SICK
+  CASUAL
+  EARNED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+}
+
 model Lead {
   id             String              @id @default(cuid())
   organizationId String
@@ -360,6 +381,7 @@ model Lead {
   statusHistory  LeadStatusHistory[]
   assignments    LeadAssignment[]
   tasks          Task[]
+  emails         Email[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -448,6 +470,67 @@ model SavedFilter {
   @@index([organizationId, userId])
 }
 
+model Employee {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String   @unique
+
+  department     String
+  joinDate       DateTime
+  salary         Float
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  attendance     Attendance[]
+  leaveRequests  LeaveRequest[]
+
+  @@index([organizationId])
+}
+
+
+model Attendance {
+  id          String    @id @default(cuid())
+  employeeId  String
+
+  attendanceDate DateTime
+  checkIn     DateTime?
+  checkOut    DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
+
+model LeaveRequest {
+  id          String      @id @default(cuid())
+  employeeId  String
+
+  startDate   DateTime
+  endDate     DateTime
+
+  reason      String
+  type        LeaveType
+  status      LeaveStatus @default(PENDING)
+
+  approvedBy  String?
+  approvedAt  DateTime?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([status])
+}
+
 model Contact {
   id String @id @default(cuid())
 
@@ -462,6 +545,7 @@ model Contact {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  emails    Email[]
 
   @@unique([email, organizationId])
   @@index([organizationId])
@@ -490,4 +574,28 @@ model Task {
   @@index([organizationId])
   @@index([assignedToId])
   @@index([status])
+}
+
+model Email {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  to             String
+  subject        String
+  body           String
+  templateId     String?
+  status         EmailStatus   @default(SENT)
+  leadId         String?
+  lead           Lead?         @relation(fields: [leadId], references: [id])
+  dealId         String?
+  deal           Deal?         @relation(fields: [dealId], references: [id])
+  contactId      String?
+  contact        Contact?      @relation(fields: [contactId], references: [id])
+  sentById       String?
+  sentBy         User?         @relation(fields: [sentById], references: [id])
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId])
+  @@index([leadId])
+  @@index([dealId])
 }

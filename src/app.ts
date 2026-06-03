@@ -22,11 +22,12 @@ import { apiRateLimiter }       from "./middleware/rateLimit";
 import { chatRouter }           from "./routes/chat";
 import { organizationsRouter }  from "./routes/organizations";
 import { leadsRouter }          from "./routes/lead";
-import { uploadsRouter }        from "./routes/uploads";        // ← NEW
+import { uploadsRouter }        from "./routes/uploads";        
 import { config }               from "./shared/config";
 import { httpLogger, logger }   from "./shared/logger";
 import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
+import { employeeRouter }       from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
 
 const app = express();
@@ -178,7 +179,6 @@ app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
-app.use('/task',requireAuth, taskRouter)
 
 app.use(errorHandler);
 

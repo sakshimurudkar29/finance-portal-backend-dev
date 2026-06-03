@@ -33,6 +33,7 @@
     "pino": "^9.0.0",
     "pino-http": "^10.0.0",
     "pino-pretty": "^11.2.2",
+    "resend": "^6.12.4",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
     "xlsx": "^0.18.5",
