@@ -1,3 +1,6 @@
+  
+
+
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
@@ -140,6 +143,7 @@ companyRouter.get("/get-companies", async (req, res, next) => {
 });
 
 // GET SINGLE COMPANY
+
 
 /**
  * @openapi
