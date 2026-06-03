@@ -22,6 +22,7 @@ model Organization {
   revenues      Revenue[]
   expenses      Expense[]
   marketing     MarketingSpend[]
+  employees     Employee[]
   inventories   Inventory[]
   chatSessions  ChatSession[]
   leads         Lead[]
@@ -78,6 +79,7 @@ model User {
   companyName             String?
   companyAbout            String?
   businessType            String?
+  employee                Employee?
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   auditLogs               AuditLog[]
@@ -321,6 +323,18 @@ enum LeadActivityType {
   UPDATED
 }
 
+enum LeaveType {
+  SICK
+  CASUAL
+  EARNED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model Lead {
   id             String              @id @default(cuid())
   organizationId String
@@ -427,6 +441,67 @@ model SavedFilter {
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId, userId])
+}
+
+model Employee {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String   @unique
+
+  department     String
+  joinDate       DateTime
+  salary         Float
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  attendance     Attendance[]
+  leaveRequests  LeaveRequest[]
+
+  @@index([organizationId])
+}
+
+
+model Attendance {
+  id          String    @id @default(cuid())
+  employeeId  String
+
+  attendanceDate DateTime
+  checkIn     DateTime?
+  checkOut    DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
+
+model LeaveRequest {
+  id          String      @id @default(cuid())
+  employeeId  String
+
+  startDate   DateTime
+  endDate     DateTime
+
+  reason      String
+  type        LeaveType
+  status      LeaveStatus @default(PENDING)
+
+  approvedBy  String?
+  approvedAt  DateTime?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([status])
 }
 
 model Contact {
