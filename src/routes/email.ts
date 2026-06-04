@@ -2,20 +2,20 @@ import express from "express";
 import { prisma } from "../lib/prisma";
 import { sendEmail } from "../services/emailService";
 import { z } from "zod";
+import { replaceVariables } from "../lib/template";
 
 export const emailRouter = express.Router();
 
 
-export const sendEmailSchema = z.object({
+const sendEmailSchema = z.object({
   to: z.string().email(),
-  subject: z.string().min(1),
-  body: z.string().min(1),
-
-  templateId: z.string().optional().nullable(),
-
-  leadId: z.string().optional().nullable(),
-  dealId: z.string().optional().nullable(),
-  contactId: z.string().optional().nullable(),
+  subject: z.string().optional(),
+  body: z.string().optional(),
+  templateId: z.string().optional(),
+  variables: z.record(z.string()).optional(),
+  leadId: z.string().optional(),
+  dealId: z.string().optional(),
+  contactId: z.string().optional(),
 });
 
 
@@ -35,8 +35,6 @@ export const sendEmailSchema = z.object({
  *             type: object
  *             required:
  *               - to
- *               - subject
- *               - body
  *             properties:
  *               to:
  *                 type: string
@@ -48,6 +46,10 @@ export const sendEmailSchema = z.object({
  *               templateId:
  *                 type: string
  *                 nullable: true
+ *               variables:
+ *                 type: object
+ *                 additionalProperties:
+ *                   type: string
  *               leadId:
  *                 type: string
  *                 nullable: true
@@ -64,19 +66,56 @@ export const sendEmailSchema = z.object({
  *         description: Validation error
  *       401:
  *         description: Unauthorized
+ *       404:
+ *         description: Template not found
  */
 
 emailRouter.post("/send", async (req, res, next) => {
   try {
-    const user = req.user!;
+    const user = req.user as any;
     const organizationId = user.organizationId!;
 
     const input = sendEmailSchema.parse(req.body);
 
+    let subject = input.subject;
+    let body = input.body;
+
+    if (input.templateId) {
+      const template = await prisma.emailTemplate.findFirst({
+        where: {
+          id: input.templateId,
+          organizationId,
+        },
+      });
+
+      if (!template) {
+        return res.status(404).json({
+          error: "Template not found",
+        });
+      }
+
+      subject = replaceVariables(
+        template.subject,
+        input.variables || {}
+      );
+
+      body = replaceVariables(
+        template.body,
+        input.variables || {}
+      );
+    }
+
+    if (!subject || !body) {
+      return res.status(400).json({
+        error:
+          "subject and body are required when templateId is not provided",
+      });
+    }
+
     const result = await sendEmail({
       to: input.to,
-      subject: input.subject,
-      body: input.body,
+      subject,
+      body,
     });
 
     const email = await prisma.email.create({
@@ -84,14 +123,16 @@ emailRouter.post("/send", async (req, res, next) => {
         organizationId,
 
         to: input.to,
-        subject: input.subject,
-        body: input.body,
+        subject,
+        body,
 
         templateId: input.templateId ?? null,
 
         leadId: input.leadId ?? null,
         dealId: input.dealId ?? null,
         contactId: input.contactId ?? null,
+
+        sentById: user.id ?? null,
 
         providerMessageId: result.data?.id ?? null,
         status: "SENT",

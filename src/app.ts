@@ -31,6 +31,7 @@ import { employeeRouter }       from "./routes/hr/employee";
 import { taskRouter }           from "./routes/task";
 import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
+import { templateRouter } from "./routes/template";
 
 const app = express();
 const selfOrigins = new Set([
@@ -190,6 +191,7 @@ app.use(
 
 app.use('/task',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
+app.use("/templates",requireAuth, templateRouter);
 
 
 app.use(errorHandler);
