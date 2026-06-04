@@ -1,0 +1,323 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../lib/prisma";
+import { AppError } from "../shared/error";
+import { DealStage } from "@prisma/client";
+
+export const dealRouter = Router();
+
+// VALIDATION SCHEMAS
+
+const createDealSchema = z.object({
+  name: z.string().min(1),
+  amount: z.coerce.number(), // UPDATED
+  stage: z.nativeEnum(DealStage),
+  assignedToId: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  companyId: z.string().optional().nullable(),
+});
+
+const updateDealSchema = z.object({
+  name: z.string().optional(),
+  amount: z.coerce.number().optional(), // UPDATED
+  stage: z.nativeEnum(DealStage).optional(),
+  assignedToId: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  companyId: z.string().optional().nullable(),
+});
+
+
+// CREATE DEAL
+
+/**
+ * @openapi
+ * /api/deals/create:
+ *   post:
+ *     tags: [Deals]
+ *     summary: Create a deal
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *               - amount
+ *               - stage
+ *             properties:
+ *               name:
+ *                 type: string
+ *               amount:
+ *                 type: number
+ *               stage:
+ *                 type: string
+ *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *               assignedToId:
+ *                 type: string
+ *               contactId:
+ *                 type: string
+ *               companyId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Deal created
+ */
+dealRouter.post("/create", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = createDealSchema.parse(req.body);
+
+    const deal = await prisma.deal.create({
+      data: {
+        name: input.name,
+        amount: input.amount,
+        stage: input.stage,
+        assignedToId: input.assignedToId ?? null,
+        contactId: input.contactId ?? null,
+        companyId: input.companyId ?? null,
+        organizationId: user.organizationId,
+        sourceSystem: "CRM",
+        currency: "INR",
+      },
+    });
+
+    return res.status(201).json(deal);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+// GET DEALS (PAGINATED + FILTERS)
+
+/**
+ * @openapi
+ * /api/deals/get-deals:
+ *   get:
+ *     tags: [Deals]
+ *     summary: Get deals
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: number
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: number
+ *       - in: query
+ *         name: stage
+ *         schema:
+ *           type: string
+ *           enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *       - in: query
+ *         name: owner
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Deals list
+ */
+dealRouter.get("/get-deals", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const schema = z.object({
+      page: z.coerce.number().default(1),
+      limit: z.coerce.number().max(50).default(10),
+      stage: z.nativeEnum(DealStage).optional(),
+      owner: z.string().optional(),
+    });
+
+    const { page, limit, stage, owner } = schema.parse(req.query);
+    const skip = (page - 1) * limit;
+
+    const where: any = {
+      organizationId: user.organizationId,
+    };
+
+    if (stage) {
+      where.stage = stage;
+    }
+
+    if (owner) {
+      where.assignedToId = owner;
+    }
+
+    const [deals, total] = await Promise.all([
+      prisma.deal.findMany({
+        where,
+        skip,
+        take: limit,
+        include: {
+          contact: true,
+          company: true,
+          assignedTo: true,
+        },
+      }),
+      prisma.deal.count({ where }),
+    ]);
+
+    return res.json({
+      data: deals,
+      pagination: { page, limit, total },
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+// GET SINGLE DEAL
+
+/**
+ * @openapi
+ * /api/deals/get-deal/{id}:
+ *   get:
+ *     tags: [Deals]
+ *     summary: Get single deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Deal found
+ *       404:
+ *         description: Deal not found
+ */
+dealRouter.get("/get-deal/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const deal = await prisma.deal.findFirst({
+      where: {
+        id,
+        organizationId: user.organizationId,
+      },
+      include: {
+        contact: true,
+        company: true,
+        assignedTo: true,
+        activities: true,
+      },
+    });
+
+    if (!deal) {
+      return next(AppError.notFound("Deal not found"));
+    }
+
+    return res.json(deal);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+// UPDATE DEAL (WITH STAGE CHANGE LOG)
+
+/**
+ * @openapi
+ * /api/deals/update-deal/{id}:
+ *   patch:
+ *     tags: [Deals]
+ *     summary: Update deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               amount:
+ *                 type: number
+ *               stage:
+ *                 type: string
+ *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *               assignedToId:
+ *                 type: string
+ *               contactId:
+ *                 type: string
+ *               companyId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Deal updated
+ */
+dealRouter.patch("/update-deal/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const input = updateDealSchema.parse(req.body);
+
+    const existing = await prisma.deal.findFirst({
+      where: {
+        id,
+        organizationId: user.organizationId,
+      },
+    });
+
+    if (!existing) {
+      return next(AppError.notFound("Deal not found"));
+    }
+
+    const updated = await prisma.deal.update({
+      where: { id },
+      data: input,
+    });
+
+    // ✅ STAGE CHANGE LOGIC
+    if (input.stage && input.stage !== existing.stage) {
+      await prisma.dealActivity.create({
+        data: {
+          dealId: existing.id,
+          type: "STAGE_CHANGED",
+          message: `Stage changed from ${existing.stage} to ${input.stage}`,
+          oldStage: existing.stage,
+          newStage: input.stage,
+        },
+      });
+    }
+
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
