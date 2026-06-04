@@ -6,24 +6,48 @@
 
 */
 -- CreateEnum
-CREATE TYPE "DealStage" AS ENUM ('NEW', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'DealStage') THEN
+    CREATE TYPE "DealStage" AS ENUM ('NEW', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST');
+  END IF;
+END
+$$;
 
 -- DropIndex
-DROP INDEX "Deal_organizationId_createdAt_idx";
+DROP INDEX IF EXISTS "Deal_organizationId_createdAt_idx";
 
 -- DropIndex
-DROP INDEX "Deal_organizationId_stage_idx";
+DROP INDEX IF EXISTS "Deal_organizationId_stage_idx";
 
 -- AlterTable
 ALTER TABLE "Deal" DROP COLUMN "owner",
 ADD COLUMN     "assignedToId" TEXT,
 ADD COLUMN     "companyId" TEXT,
-ADD COLUMN     "contactId" TEXT,
-DROP COLUMN "stage",
-ADD COLUMN     "stage" "DealStage" NOT NULL;
+ADD COLUMN     "contactId" TEXT;
 
 -- AlterTable
-ALTER TABLE "Email" ADD COLUMN     "providerMessageId" TEXT;
+ALTER TABLE "Deal" ADD COLUMN "stage_new" TEXT NOT NULL DEFAULT 'NEW';
+
+-- Migrate existing stage values into the new text column.
+UPDATE "Deal" SET "stage_new" = CASE
+  WHEN "stage" = 'NEW' THEN 'NEW'
+  WHEN "stage" = 'QUALIFIED' THEN 'QUALIFIED'
+  WHEN "stage" = 'PROPOSAL' THEN 'PROPOSAL'
+  WHEN "stage" = 'NEGOTIATION' THEN 'NEGOTIATION'
+  WHEN "stage" IN ('Closed Won', 'CLOSED WON', 'Won', 'WON') THEN 'WON'
+  WHEN "stage" IN ('Closed Lost', 'CLOSED LOST', 'Lost', 'LOST') THEN 'LOST'
+  ELSE 'NEW'
+END;
+
+ALTER TABLE "Deal" ALTER COLUMN "stage_new" DROP DEFAULT;
+ALTER TABLE "Deal" ALTER COLUMN "stage_new" TYPE "DealStage" USING "stage_new"::"DealStage";
+ALTER TABLE "Deal" DROP COLUMN "stage";
+ALTER TABLE "Deal" RENAME COLUMN "stage_new" TO "stage";
+ALTER TABLE "Deal" ALTER COLUMN "stage" DROP DEFAULT;
+
+-- AlterTable
+ALTER TABLE "Email" ADD COLUMN IF NOT EXISTS "providerMessageId" TEXT;
 
 -- CreateTable
 CREATE TABLE "DealActivity" (
