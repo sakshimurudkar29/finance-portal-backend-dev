@@ -32,6 +32,7 @@ import { taskRouter }           from "./routes/task";
 import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
+import { dealRouter } from "./routes/deals";
 
 const app = express();
 const selfOrigins = new Set([
