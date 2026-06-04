@@ -31,6 +31,7 @@ import { employeeRouter }       from "./routes/hr/employee";
 import { taskRouter }           from "./routes/task";
 import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
+import { leaveRouter } from "./routes/hr/leave";
 
 const app = express();
 const selfOrigins = new Set([
@@ -186,6 +187,13 @@ app.use(
   requireAuth,
   requireOrganization,
   employeeRouter
+);
+
+app.use(
+  "/hr/leaves",
+  requireAuth,
+  requireOrganization,
+  leaveRouter
 );
 
 app.use('/task',requireAuth, taskRouter)
