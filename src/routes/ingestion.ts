@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import * as XLSX from "xlsx";
 import { prisma } from "../lib/prisma";
+import { normalizeDealStage } from "../lib/dealStage";
 import { simulateIngestionRun } from "../services/ingestionService";
 import { validateWebhookSignature } from "../security/webhook";
 import { detectColumns, analyzeRows, type UploadAnalysis } from "../services/fileAnalysisService";
@@ -105,27 +106,27 @@ ingestionRouter.post("/webhook/crm", async (req, res, next) => {
       owner?: string;
     };
 
-    await prisma.deal.upsert({
+        await prisma.deal.upsert({
       where: { externalId: event.externalId },
       create: {
         organizationId,
         externalId: event.externalId,
         sourceSystem: "CRM",
         name: event.name,
-        stage: event.stage,
+            stage: normalizeDealStage(event.stage),
         amount: event.amount,
         currency: event.currency,
         closeDate: event.closeDate ? new Date(event.closeDate) : null,
-        owner: event.owner,
+        assignedToId: event.owner,
       },
       update: {
         organizationId,
         name: event.name,
-        stage: event.stage,
+            stage: normalizeDealStage(event.stage),
         amount: event.amount,
         currency: event.currency,
         closeDate: event.closeDate ? new Date(event.closeDate) : null,
-        owner: event.owner,
+        assignedToId: event.owner,
       },
     });
 
@@ -250,11 +251,11 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res, next) =>
               externalId: (lowerKeys["externalid"] as string) ?? null,
               sourceSystem: (lowerKeys["source"] as string) ?? "UPLOAD",
               name: (lowerKeys["name"] as string) ?? "Uploaded deal",
-              stage: (lowerKeys["stage"] as string) ?? "Qualified",
+              stage: normalizeDealStage((lowerKeys["stage"] as string) ?? null),
               amount: amountValue || 0,
               currency,
               closeDate: dateValue ? new Date(dateValue) : null,
-              owner: (lowerKeys["owner"] as string) ?? null,
+              assignedToId: (lowerKeys["owner"] as string) ?? null,
             },
           });
           dealCount += 1;

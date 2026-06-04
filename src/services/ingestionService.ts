@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import { normalizeDealStage } from "../lib/dealStage";
 import { normalizeCurrency, standardizeDate } from "../services/transformationService";
 
 // Simulated external data sources
@@ -112,20 +113,20 @@ export async function simulateIngestionRun(inputOrganizationId?: string) {
         externalId: d.externalId,
         sourceSystem: "CRM",
         name: d.name,
-        stage: d.stage,
+        stage: normalizeDealStage(d.stage),
         amount: normalizedAmount,
         currency: "USD",
         closeDate,
-        owner: d.owner,
+        assignedToId: d.owner,
       },
       update: {
         organizationId,
         name: d.name,
-        stage: d.stage,
+        stage: normalizeDealStage(d.stage),
         amount: normalizedAmount,
         currency: "USD",
         closeDate,
-        owner: d.owner,
+        assignedToId: d.owner,
       },
     });
     dealsCreated += 1;
