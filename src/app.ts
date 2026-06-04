@@ -29,8 +29,9 @@ import { prisma }               from "./lib/prisma";
 import { openApiSpec }          from "./docs/swagger";
 import { employeeRouter }       from "./routes/hr/employee";
 import { taskRouter }           from "./routes/task";
-import { emailRouter }           from "./routes/email";
-import { companyRouter } from "./routes/company";
+import { emailRouter }          from "./routes/email";
+import { companyRouter }        from "./routes/company";
+import { dealRouter }           from "./routes/deals";
 
 const app = express();
 const selfOrigins = new Set([
@@ -181,6 +182,8 @@ app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
+app.use("/api/company", requireAuth, requireOrganization, companyRouter); 
+app.use("/api/deals", requireAuth, requireOrganization,dealRouter); 
 app.use(
   "/hr/employees",
   requireAuth,
@@ -189,7 +192,7 @@ app.use(
 );
 
 app.use('/task',requireAuth, taskRouter)
-app.use('/email',requireAuth, emailRouter)
+//app.use('/email',requireAuth, emailRouter)
 
 
 app.use(errorHandler);
