@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { detectColumns, analyzeRows } from "./fileAnalysisService";
 import { LeadStatus, LeadActivityType } from "@prisma/client";
 import { logger } from "../shared/logger";
+import { normalizeDealStage } from "../lib/dealStage";
 
 
 const LEAD_PATTERNS = /^(name|full.?name|first.?name|contact|phone|mobile|phone.?number|email|email.?address|company|company.?name|firm|city|location|source|lead.?source)$/i;
@@ -267,11 +268,11 @@ async function ingestAnalyticsRows(
             externalId:   (lk["externalid"] as string) ?? null,
             sourceSystem: (lk["source"] as string) ?? "UPLOAD",
             name:         (lk["name"] as string) ?? "Uploaded deal",
-            stage:        (lk["stage"] as string) ?? "Qualified",
+            stage:        normalizeDealStage((lk["stage"] as string) ?? null),
             amount:       amountValue || 0,
             currency,
             closeDate:    dateValue ? new Date(dateValue as string) : null,
-            owner:        (lk["owner"] as string) ?? null,
+            assignedToId:        (lk["owner"] as string) ?? null,
           },
         });
         ingested++;

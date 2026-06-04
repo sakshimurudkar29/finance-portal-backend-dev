@@ -8,42 +8,45 @@ datasource db {
 }
 
 model Organization {
-  id            String                   @id @default(cuid())
-  name          String
-  slug          String                   @unique
-  isActive      Boolean                  @default(true)
-  createdAt     DateTime                 @default(now())
-  updatedAt     DateTime                 @updatedAt
-  users         User[]
-  members       OrganizationMembership[]
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]
-  deals         Deal[]
-  revenues      Revenue[]
-  expenses      Expense[]
-  marketing     MarketingSpend[]
-  employees     Employee[]
-  inventories   Inventory[]
-  chatSessions  ChatSession[]
-  leads         Lead[]
-  contacts      Contact[] // added contact 
-  companies     Company[] //added relation company
-  savedFilters  SavedFilter[]
-  fileUploads   FileUpload[]
-  tasks         Task[]
-  emails        Email[]
+  id             String                   @id @default(cuid())
+  name           String
+  slug           String                   @unique
+  isActive       Boolean                  @default(true)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  users          User[]
+  members        OrganizationMembership[]
+  refreshTokens  RefreshToken[]
+  auditLogs      AuditLog[]
+  deals          Deal[]
+  revenues       Revenue[]
+  expenses       Expense[]
+  marketing      MarketingSpend[]
+  employees      Employee[]
+  inventories    Inventory[]
+  chatSessions   ChatSession[]
+  leads          Lead[]
+  contacts       Contact[]
+  companies      Company[]
+  savedFilters   SavedFilter[]
+  fileUploads    FileUpload[]
+  tasks          Task[]
+  emails         Email[]
+  emailTemplates EmailTemplate[]
+  dealActivities DealActivity[]
 }
 
 model Company {
-  id             String        @id @default(cuid())
+  id             String       @id @default(cuid())
   name           String
   industry       String?
   website        String?
   organizationId String
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contacts       Contact[]
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  Deal           Deal[]
 
   @@index([organizationId])
 }
@@ -102,6 +105,7 @@ model User {
   chatSessions            ChatSession[]
   memberships             OrganizationMembership[]
   refreshTokens           RefreshToken[]
+  assignedDeals           Deal[] // OPTIONAL 
   assignedLeads           Lead[]                   @relation("LeadAssignedTo")
   createdLeadNotes        LeadNote[]               @relation("LeadNoteCreatedBy")
   leadActivities          LeadActivity[]           @relation("LeadActivityCreatedBy")
@@ -195,25 +199,58 @@ model Role {
   updatedAt   DateTime                 @updatedAt
 }
 
+enum DealStage {
+  NEW
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
 model Deal {
-  id             String         @id @default(cuid())
+  id             String        @id @default(cuid())
   organizationId String?
-  organization   Organization?  @relation(fields: [organizationId], references: [id])
-  externalId     String?        @unique
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  externalId     String?       @unique
   sourceSystem   String
   name           String
-  stage          String
+  stage          DealStage //UPDATED
   amount         Float
   currency       String
   closeDate      DateTime?
-  owner          String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  snapshots      DealSnapshot[]
-  tasks          Task[]
-  emails         Email[]
-  @@index([organizationId, stage])
-  @@index([organizationId, createdAt])
+
+  //NEW RELATIONS
+  assignedToId String?
+  assignedTo   User?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  snapshots DealSnapshot[]
+
+  // NEW RELATION
+  activities DealActivity[]
+  emails     Email[]
+  Task       Task[]
+}
+
+model DealActivity {
+  id             String        @id @default(cuid())
+  dealId         String
+  deal           Deal          @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  type           String
+  message        String
+  oldStage       DealStage?
+  newStage       DealStage?
+  createdAt      DateTime      @default(now())
+  Organization   Organization? @relation(fields: [organizationId], references: [id])
+  organizationId String?
 }
 
 model DealSnapshot {
@@ -486,37 +523,36 @@ model SavedFilter {
 }
 
 model Employee {
-  id             String   @id @default(cuid())
+  id             String @id @default(cuid())
   organizationId String
-  userId         String   @unique
+  userId         String @unique
 
-  department     String
-  joinDate       DateTime
-  salary         Float
+  department String
+  joinDate   DateTime
+  salary     Float
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  attendance     Attendance[]
-  leaveRequests  LeaveRequest[]
+  attendance    Attendance[]
+  leaveRequests LeaveRequest[]
 
   @@index([organizationId])
 }
 
-
 model Attendance {
-  id          String    @id @default(cuid())
-  employeeId  String
+  id         String @id @default(cuid())
+  employeeId String
 
   attendanceDate DateTime
-  checkIn     DateTime?
-  checkOut    DateTime?
+  checkIn        DateTime?
+  checkOut       DateTime?
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -524,21 +560,21 @@ model Attendance {
 }
 
 model LeaveRequest {
-  id          String      @id @default(cuid())
-  employeeId  String
+  id         String @id @default(cuid())
+  employeeId String
 
-  startDate   DateTime
-  endDate     DateTime
+  startDate DateTime
+  endDate   DateTime
 
-  reason      String
-  type        LeaveType
-  status      LeaveStatus @default(PENDING)
+  reason String
+  type   LeaveType
+  status LeaveStatus @default(PENDING)
 
-  approvedBy  String?
-  approvedAt  DateTime?
+  approvedBy String?
+  approvedAt DateTime?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -553,10 +589,10 @@ model Contact {
   email String?
   phone String?
 
-  companyId      String? // future use
+  companyId String? // future use
 
   //NEW RELATION (non-breaking)
-  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   organizationId String
 
@@ -565,6 +601,7 @@ model Contact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   emails    Email[]
+  Deal      Deal[]
 
   @@unique([email, organizationId])
   @@index([organizationId])
@@ -596,26 +633,39 @@ model Task {
 }
 
 model Email {
-  id                 String        @id @default(cuid())
-  organizationId     String
-  organization       Organization  @relation(fields: [organizationId], references: [id])
-  to                 String
-  subject            String
-  body               String
-  providerMessageId  String?
-  templateId         String?
-  status             EmailStatus   @default(SENT)
-  leadId             String?
-  lead           Lead?         @relation(fields: [leadId], references: [id])
-  dealId         String?
-  deal           Deal?         @relation(fields: [dealId], references: [id])
-  contactId      String?
-  contact        Contact?      @relation(fields: [contactId], references: [id])
-  sentById       String?
-  sentBy         User?         @relation(fields: [sentById], references: [id])
-  createdAt      DateTime      @default(now())
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id])
+  to                String
+  subject           String
+  body              String
+  providerMessageId String?
+  templateId        String?
+  status            EmailStatus  @default(SENT)
+  leadId            String?
+  lead              Lead?        @relation(fields: [leadId], references: [id])
+  dealId            String?
+  deal              Deal?        @relation(fields: [dealId], references: [id])
+  contactId         String?
+  contact           Contact?     @relation(fields: [contactId], references: [id])
+  sentById          String?
+  sentBy            User?        @relation(fields: [sentById], references: [id])
+  createdAt         DateTime     @default(now())
 
   @@index([organizationId])
   @@index([leadId])
   @@index([dealId])
+}
+
+model EmailTemplate {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  subject        String
+  body           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
 }
