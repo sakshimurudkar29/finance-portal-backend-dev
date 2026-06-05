@@ -200,7 +200,7 @@ app.use(
 );
 
 app.use('/task',requireAuth, taskRouter)
-//app.use('/email',requireAuth, emailRouter)
+app.use('/email',requireAuth, emailRouter)
 
 
 app.use(errorHandler);
