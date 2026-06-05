@@ -11,6 +11,8 @@ import {
 import { Action } from "../types/permissions";
 import { canPerform } from "../services/permissionService";
 import { AppError, ErrorCode } from "../shared/error";
+import { withActivityLog } from "../middleware/activityMiddleware";
+import { Request, Response, NextFunction } from "express";
 
 export const leadsRouter = Router();
 
@@ -173,113 +175,120 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *       403:
  *         description: Insufficient role
  */
-leadsRouter.post("/create-leads", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    if (!canPerform(user, Action.LEAD_CREATE)) {
-      return next(AppError.forbidden("You do not have permission to create leads."));
-    }
-    const organizationId = user.organizationId!;
-    const input = createLeadSchema.parse(req.body);
-    const finalAssignedToId = resolveAssignedToId(user, input.assignedToId);
-
-    if (finalAssignedToId) {
-      const exists = await ensureAssigneeInOrg(organizationId, finalAssignedToId);
-      if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
-    }
-
-    const created = await prisma.$transaction(async (tx) => {
-      const lead = await tx.lead.create({
-        data: {
-          organizationId,
-          name: input.name,
-          phone: input.phone ?? null,
-          email: input.email ?? null,
-          company: input.company ?? null,
-          city: input.city ?? null,
-          source: input.source ?? null,
-          status: input.status ?? LeadStatus.NEW,
-          assignedToId: finalAssignedToId,
-        },
-      });
-
-      if (input.tags.length > 0) {
-        await tx.leadTag.createMany({
-          data: input.tags.map((label) => ({ leadId: lead.id, label })),
-          skipDuplicates: true,
-        });
+leadsRouter.post("/create-leads",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "CREATED",
+    message: (req: any, res: any) => `Lead "${res.name}" created`,
+    getEntityId: (req: any, res: any) => res.id,
+  })(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_CREATE)) {
+        return next(AppError.forbidden("You do not have permission to create leads."));
       }
-
-      await tx.leadStatusHistory.create({
-        data: {
-          leadId: lead.id,
-          fromStatus: null,
-          toStatus: lead.status,
-        },
-      });
-
-      await tx.leadActivity.create({
-        data: {
-          leadId: lead.id,
-          type: LeadActivityType.CREATED,
-          message: "Lead created",
-          createdById: user.userId,
-        },
-      });
+      const organizationId = user.organizationId!;
+      const input = createLeadSchema.parse(req.body);
+      const finalAssignedToId = resolveAssignedToId(user, input.assignedToId);
 
       if (finalAssignedToId) {
-        await tx.leadAssignment.create({
+        const exists = await ensureAssigneeInOrg(organizationId, finalAssignedToId);
+        if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
+      }
+
+      const created = await prisma.$transaction(async (tx) => {
+        const lead = await tx.lead.create({
           data: {
-            leadId: lead.id,
+            organizationId,
+            name: input.name,
+            phone: input.phone ?? null,
+            email: input.email ?? null,
+            company: input.company ?? null,
+            city: input.city ?? null,
+            source: input.source ?? null,
+            status: input.status ?? LeadStatus.NEW,
             assignedToId: finalAssignedToId,
-            assignedById: user.userId,
+          },
+        });
+
+        if (input.tags.length > 0) {
+          await tx.leadTag.createMany({
+            data: input.tags.map((label) => ({ leadId: lead.id, label })),
+            skipDuplicates: true,
+          });
+        }
+
+        await tx.leadStatusHistory.create({
+          data: {
+            leadId: lead.id,
+            fromStatus: null,
+            toStatus: lead.status,
           },
         });
 
         await tx.leadActivity.create({
           data: {
             leadId: lead.id,
-            type: LeadActivityType.ASSIGNED,
-            message: "Lead assigned",
-            createdById: user.userId,
-            metadata: { assignedToId: finalAssignedToId },
-          },
-        });
-      }
-
-      if (input.note) {
-        await tx.leadNote.create({
-          data: {
-            leadId: lead.id,
-            createdById: user.userId,
-            note: input.note,
-          },
-        });
-
-        await tx.leadActivity.create({
-          data: {
-            leadId: lead.id,
-            type: LeadActivityType.NOTE_ADDED,
-            message: "Initial note added",
+            type: LeadActivityType.CREATED,
+            message: "Lead created",
             createdById: user.userId,
           },
         });
-      }
 
-      return tx.lead.findUnique({
-        where: { id: lead.id },
-        include: {
-          tags: true,
-          assignedTo: { select: { id: true, name: true, email: true } },
-        },
+        if (finalAssignedToId) {
+          await tx.leadAssignment.create({
+            data: {
+              leadId: lead.id,
+              assignedToId: finalAssignedToId,
+              assignedById: user.userId,
+            },
+          });
+
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: LeadActivityType.ASSIGNED,
+              message: "Lead assigned",
+              createdById: user.userId,
+              metadata: { assignedToId: finalAssignedToId },
+            },
+          });
+        }
+
+        if (input.note) {
+          await tx.leadNote.create({
+            data: {
+              leadId: lead.id,
+              createdById: user.userId,
+              note: input.note,
+            },
+          });
+
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: LeadActivityType.NOTE_ADDED,
+              message: "Initial note added",
+              createdById: user.userId,
+            },
+          });
+        }
+
+        return tx.lead.findUnique({
+          where: { id: lead.id },
+          include: {
+            tags: true,
+            assignedTo: { select: { id: true, name: true, email: true } },
+          },
+        });
       });
-    });
 
-    return res.status(201).json(created);
-  } catch (err) {
-    return next(err);
-  }
-});
+      return res.status(201).json(created);
+    } catch (err) {
+      return next(err);
+    }
+  })
+);
 
 /**
  * @openapi
@@ -493,125 +502,134 @@ leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
  *       404:
  *         description: Lead not found
  */
-leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    if (!canUpdateLead(user)) {
-      return next(AppError.forbidden("You do not have permission to update leads."));
-    }
-    const organizationId = user.organizationId!;
-    const { leadId } = req.params;
-    const input = updateLeadSchema.parse(req.body);
-
-    const where: Prisma.LeadWhereInput = {
-      ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
-      id: leadId,
-    };
-
-    const current = await prisma.lead.findFirst({ where });
-    if (!current) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
-    if (!canChangeLeadPrivilegedFields(user)) {
-      if (input.assignedToId !== undefined || input.status !== undefined) {
-        return next(AppError.forbidden("You do not have permission to reassign or change lead status."));
+leadsRouter.patch("/update-lead/:leadId",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "UPDATED",
+    message: (req: any) =>
+      req.body.status
+        ? `Lead status changed to ${req.body.status}`
+        : "Lead updated",
+  })(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canUpdateLead(user)) {
+        return next(AppError.forbidden("You do not have permission to update leads."));
       }
-    }
+      const organizationId = user.organizationId!;
+      const { leadId } = req.params;
+      const input = updateLeadSchema.parse(req.body);
 
-    if (input.assignedToId) {
-      const exists = await ensureAssigneeInOrg(organizationId, input.assignedToId);
-      if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
-    }
+      const where: Prisma.LeadWhereInput = {
+        ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
+        id: leadId,
+      };
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const lead = await tx.lead.update({
-        where: { id: current.id },
-        data: {
-          name: input.name ?? current.name,
-          phone: input.phone === undefined ? current.phone : input.phone,
-          email: input.email === undefined ? current.email : input.email,
-          company: input.company === undefined ? current.company : input.company,
-          city: input.city === undefined ? current.city : input.city,
-          source: input.source === undefined ? current.source : input.source,
-          status: input.status ?? current.status,
-          assignedToId:
-            input.assignedToId === undefined ? current.assignedToId : input.assignedToId,
-        },
-      });
+      const current = await prisma.lead.findFirst({ where });
+      if (!current) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+      if (!canChangeLeadPrivilegedFields(user)) {
+        if (input.assignedToId !== undefined || input.status !== undefined) {
+          return next(AppError.forbidden("You do not have permission to reassign or change lead status."));
+        }
+      }
 
-      await tx.leadActivity.create({
-        data: {
-          leadId: lead.id,
-          type: LeadActivityType.UPDATED,
-          message: "Lead updated",
-          createdById: user.userId,
-        },
-      });
+      if (input.assignedToId) {
+        const exists = await ensureAssigneeInOrg(organizationId, input.assignedToId);
+        if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
+      }
 
-      if (input.status && input.status !== current.status) {
-        await tx.leadStatusHistory.create({
+      const updated = await prisma.$transaction(async (tx) => {
+        const lead = await tx.lead.update({
+          where: { id: current.id },
           data: {
-            leadId: lead.id,
-            fromStatus: current.status,
-            toStatus: input.status,
+            name: input.name ?? current.name,
+            phone: input.phone === undefined ? current.phone : input.phone,
+            email: input.email === undefined ? current.email : input.email,
+            company: input.company === undefined ? current.company : input.company,
+            city: input.city === undefined ? current.city : input.city,
+            source: input.source === undefined ? current.source : input.source,
+            status: input.status ?? current.status,
+            assignedToId:
+              input.assignedToId === undefined ? current.assignedToId : input.assignedToId,
           },
         });
 
         await tx.leadActivity.create({
           data: {
             leadId: lead.id,
-            type: LeadActivityType.STATUS_CHANGED,
-            message: "Lead status changed",
+            type: LeadActivityType.UPDATED,
+            message: "Lead updated",
             createdById: user.userId,
-            metadata: { from: current.status, to: input.status },
           },
         });
-      }
 
-      if (input.assignedToId !== undefined && input.assignedToId !== current.assignedToId) {
-        if (input.assignedToId) {
-          await tx.leadAssignment.create({
+        if (input.status && input.status !== current.status) {
+          await tx.leadStatusHistory.create({
             data: {
               leadId: lead.id,
-              assignedToId: input.assignedToId,
-              assignedById: user.userId,
+              fromStatus: current.status,
+              toStatus: input.status,
+            },
+          });
+
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: LeadActivityType.STATUS_CHANGED,
+              message: "Lead status changed",
+              createdById: user.userId,
+              metadata: { from: current.status, to: input.status },
             },
           });
         }
 
-        await tx.leadActivity.create({
-          data: {
-            leadId: lead.id,
-            type: LeadActivityType.ASSIGNED,
-            message: "Lead reassigned",
-            createdById: user.userId,
-            metadata: { assignedToId: input.assignedToId ?? null },
-          },
-        });
-      }
+        if (input.assignedToId !== undefined && input.assignedToId !== current.assignedToId) {
+          if (input.assignedToId) {
+            await tx.leadAssignment.create({
+              data: {
+                leadId: lead.id,
+                assignedToId: input.assignedToId,
+                assignedById: user.userId,
+              },
+            });
+          }
 
-      if (input.tags) {
-        await tx.leadTag.deleteMany({ where: { leadId: lead.id } });
-        if (input.tags.length > 0) {
-          await tx.leadTag.createMany({
-            data: input.tags.map((label) => ({ leadId: lead.id, label })),
-            skipDuplicates: true,
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: LeadActivityType.ASSIGNED,
+              message: "Lead reassigned",
+              createdById: user.userId,
+              metadata: { assignedToId: input.assignedToId ?? null },
+            },
           });
         }
-      }
 
-      return tx.lead.findUnique({
-        where: { id: lead.id },
-        include: {
-          tags: true,
-          assignedTo: { select: { id: true, name: true, email: true } },
-        },
+        if (input.tags) {
+          await tx.leadTag.deleteMany({ where: { leadId: lead.id } });
+          if (input.tags.length > 0) {
+            await tx.leadTag.createMany({
+              data: input.tags.map((label) => ({ leadId: lead.id, label })),
+              skipDuplicates: true,
+            });
+          }
+        }
+
+        return tx.lead.findUnique({
+          where: { id: lead.id },
+          include: {
+            tags: true,
+            assignedTo: { select: { id: true, name: true, email: true } },
+          },
+        });
       });
-    });
 
-    return res.json(updated);
-  } catch (err) {
-    return next(err);
-  }
-});
+      return res.json(updated);
+    } catch (err) {
+      return next(err);
+    }
+  })
+);
 
 /**
  * @openapi
@@ -643,54 +661,60 @@ leadsRouter.patch("/update-lead/:leadId", async (req, res, next) => {
  *       404:
  *         description: Lead not found
  */
-leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId!;
-    if (!canPerform(user, Action.LEAD_ASSIGN)) {
-      return next(AppError.forbidden("Only manager roles can assign leads."));
+leadsRouter.post("/assign-lead/:leadId",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "ASSIGNED",
+    message: () => "Lead assigned",
+  })(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      const organizationId = user.organizationId!;
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(AppError.forbidden("Only manager roles can assign leads."));
+      }
+
+      const { leadId } = req.params;
+      const { assignedToId } = assignSchema.parse(req.body);
+
+      const lead = await prisma.lead.findFirst({
+        where: { id: leadId, organizationId },
+        select: { id: true },
+      });
+      if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+      const exists = await ensureAssigneeInOrg(organizationId, assignedToId);
+      if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
+
+      await prisma.$transaction([
+        prisma.lead.update({
+          where: { id: lead.id },
+          data: { assignedToId },
+        }),
+        prisma.leadAssignment.create({
+          data: {
+            leadId: lead.id,
+            assignedToId,
+            assignedById: user.userId,
+          },
+        }),
+        prisma.leadActivity.create({
+          data: {
+            leadId: lead.id,
+            type: LeadActivityType.ASSIGNED,
+            message: "Lead assigned",
+            createdById: user.userId,
+            metadata: { assignedToId },
+          },
+        }),
+      ]);
+
+      return res.json({ success: true });
+    } catch (err) {
+      return next(err);
     }
-
-    const { leadId } = req.params;
-    const { assignedToId } = assignSchema.parse(req.body);
-
-    const lead = await prisma.lead.findFirst({
-      where: { id: leadId, organizationId },
-      select: { id: true },
-    });
-    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
-
-    const exists = await ensureAssigneeInOrg(organizationId, assignedToId);
-    if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
-
-    await prisma.$transaction([
-      prisma.lead.update({
-        where: { id: lead.id },
-        data: { assignedToId },
-      }),
-      prisma.leadAssignment.create({
-        data: {
-          leadId: lead.id,
-          assignedToId,
-          assignedById: user.userId,
-        },
-      }),
-      prisma.leadActivity.create({
-        data: {
-          leadId: lead.id,
-          type: LeadActivityType.ASSIGNED,
-          message: "Lead assigned",
-          createdById: user.userId,
-          metadata: { assignedToId },
-        },
-      }),
-    ]);
-
-    return res.json({ success: true });
-  } catch (err) {
-    return next(err);
-  }
-});
+  })
+);
 
 /**
  * @openapi
@@ -722,50 +746,56 @@ leadsRouter.post("/assign-lead/:leadId", async (req, res, next) => {
  *       404:
  *         description: Lead not found
  */
-leadsRouter.post("/add-note/:leadId", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    if (!canPerform(user, Action.LEAD_ADD_NOTE)) {
-      return next(AppError.forbidden("You do not have permission to add notes to leads."));
+leadsRouter.post("/add-note/:leadId",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "NOTE",
+    message: () => "Note added",
+  })(async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_ADD_NOTE)) {
+        return next(AppError.forbidden("You do not have permission to add notes to leads."));
+      }
+      const organizationId = user.organizationId!;
+      const { leadId } = req.params;
+      const { note } = noteSchema.parse(req.body);
+
+      const where: Prisma.LeadWhereInput = {
+        ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
+        id: leadId,
+      };
+
+      const lead = await prisma.lead.findFirst({
+        where,
+        select: { id: true },
+      });
+      if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+      const created = await prisma.$transaction(async (tx) => {
+        const noteRow = await tx.leadNote.create({
+          data: {
+            leadId: lead.id,
+            createdById: user.userId,
+            note,
+          },
+        });
+
+        await tx.leadActivity.create({
+          data: {
+            leadId: lead.id,
+            type: LeadActivityType.NOTE_ADDED,
+            message: "Note added",
+            createdById: user.userId,
+          },
+        });
+
+        return noteRow;
+      });
+
+      return res.status(201).json(created);
+    } catch (err) {
+      return next(err);
     }
-    const organizationId = user.organizationId!;
-    const { leadId } = req.params;
-    const { note } = noteSchema.parse(req.body);
-
-    const where: Prisma.LeadWhereInput = {
-      ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
-      id: leadId,
-    };
-
-    const lead = await prisma.lead.findFirst({
-      where,
-      select: { id: true },
-    });
-    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
-
-    const created = await prisma.$transaction(async (tx) => {
-      const noteRow = await tx.leadNote.create({
-        data: {
-          leadId: lead.id,
-          createdById: user.userId,
-          note,
-        },
-      });
-
-      await tx.leadActivity.create({
-        data: {
-          leadId: lead.id,
-          type: LeadActivityType.NOTE_ADDED,
-          message: "Note added",
-          createdById: user.userId,
-        },
-      });
-
-      return noteRow;
-    });
-
-    return res.status(201).json(created);
-  } catch (err) {
-    return next(err);
-  }
-});
+  })
+);

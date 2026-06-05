@@ -33,6 +33,7 @@ import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
+import activityRoutes from "./routes/activity";
 
 const app = express();
 const selfOrigins = new Set([
@@ -185,6 +186,7 @@ app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter); 
 app.use("/api/deals", requireAuth, requireOrganization,dealRouter); 
+app.use("/activities", requireAuth, requireOrganization,activityRoutes);
 app.use(
   "/hr/employees",
   requireAuth,

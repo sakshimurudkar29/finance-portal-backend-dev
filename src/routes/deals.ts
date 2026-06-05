@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { DealStage } from "@prisma/client";
+import { withActivityLog } from "../middleware/activityMiddleware";
+import { Request, Response, NextFunction } from "express";
 
 export const dealRouter = Router();
 
@@ -65,7 +67,14 @@ const updateDealSchema = z.object({
  *       201:
  *         description: Deal created
  */
-dealRouter.post("/create", async (req, res, next) => {
+dealRouter.post("/create", 
+   withActivityLog({
+    entityType: "DEAL",
+    type: "CREATED",
+    message: (req: any, res: any) => `Deal "${res.name}" created`,
+    getEntityId: (req: any, res: any) => res.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
 
@@ -93,7 +102,8 @@ dealRouter.post("/create", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
-});
+})
+);
 
 
 // GET DEALS (PAGINATED + FILTERS)
@@ -276,7 +286,16 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
  *       200:
  *         description: Deal updated
  */
-dealRouter.patch("/update-deal/:id", async (req, res, next) => {
+dealRouter.patch("/update-deal/:id", 
+  withActivityLog({
+    entityType: "DEAL",
+    type: "UPDATED",
+    message: (req: any) =>
+    req.body.stage
+      ? `Deal moved to ${req.body.stage}`
+      : "Deal updated",
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -320,4 +339,5 @@ dealRouter.patch("/update-deal/:id", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
-});
+})
+);
