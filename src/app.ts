@@ -7,14 +7,17 @@ import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 
 
-
+import {
+  requireAuth,
+  requireOrganization,
+  requireRole,
+} from "./middleware/auth";
 import { authRouter }           from "./routes/auth";
 import { ingestionRouter }      from "./routes/ingestion";
 import { analyticsRouter }      from "./routes/analytics";
 import { recommendationRouter } from "./routes/recommendations";
 import { dashboardRouter }      from "./routes/dashboard";
 import { rolesRouter }          from "./routes/roles";
-import { requireAuth, requireOrganization } from "./middleware/auth";
 import { auditMiddleware }      from "./middleware/audit";
 import { errorHandler }         from "./middleware/errorHandler";
 import { requestIdMiddleware }  from "./middleware/requestId";
@@ -33,6 +36,7 @@ import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
+import { hrStatsRouter } from "./routes/hr/stats";
 
 const app = express();
 const selfOrigins = new Set([
@@ -198,6 +202,15 @@ app.use(
   requireOrganization,
   leaveRouter
 );
+
+app.use(
+  "/hr/stats",
+  requireAuth,
+  requireOrganization,
+  requireRole(["ADMIN", "CEO"]),
+  hrStatsRouter
+);
+
 
 app.use('/task',requireAuth, taskRouter)
 //app.use('/email',requireAuth, emailRouter)
