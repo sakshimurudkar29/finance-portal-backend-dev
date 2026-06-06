@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
 
 export const employeeRouter = Router();
@@ -20,7 +21,6 @@ const updateEmployeeSchema = z.object({
   joinDate: z.string().optional(),
   salary: z.number().optional(),
 });
-
 
 
 
@@ -89,11 +89,14 @@ if (existingUser) {
   });
 }
 
+
+const hashedPassword = await bcrypt.hash(input.password, 10);
+
 const user = await prisma.user.create({
   data: {
     name: input.name,
     email: input.email,
-    password: input.password,
+    password: hashedPassword,
     roleId: input.roleId,
     designation: input.designation,
     organizationId,
