@@ -7,14 +7,17 @@ import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 
 
-
+import {
+  requireAuth,
+  requireOrganization,
+  requireRole,
+} from "./middleware/auth";
 import { authRouter }           from "./routes/auth";
 import { ingestionRouter }      from "./routes/ingestion";
 import { analyticsRouter }      from "./routes/analytics";
 import { recommendationRouter } from "./routes/recommendations";
 import { dashboardRouter }      from "./routes/dashboard";
 import { rolesRouter }          from "./routes/roles";
-import { requireAuth, requireOrganization } from "./middleware/auth";
 import { auditMiddleware }      from "./middleware/audit";
 import { errorHandler }         from "./middleware/errorHandler";
 import { requestIdMiddleware }  from "./middleware/requestId";
@@ -186,8 +189,8 @@ app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter); 
-app.use("/api/deals", requireAuth, requireOrganization,dealRouter); 
-app.use("/activities", requireAuth, requireOrganization,activityRoutes);
+app.use("/api/deals", requireAuth, requireOrganization, dealRouter); 
+app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use(
   "/hr/employees",
   requireAuth,
@@ -201,6 +204,15 @@ app.use(
   requireOrganization,
   leaveRouter
 );
+
+app.use(
+  "/hr/stats",
+  requireAuth,
+  requireOrganization,
+  requireRole(["ADMIN", "CEO"]),
+  hrStatsRouter
+);
+
 
 app.use('/task',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
