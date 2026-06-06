@@ -36,7 +36,8 @@ import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
-import activityRoutes from "./routes/activity";
+import activityRouter from "./routes/activity";
+import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
 
 const app = express();
