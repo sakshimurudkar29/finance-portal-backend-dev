@@ -13,8 +13,14 @@ export async function sendEmail({
   subject,
   body,
 }: SendEmailPayload) {
+  const from = process.env.EMAIL_FROM;
+
+  if (!from) {
+    throw new Error("EMAIL_FROM environment variable is not set");
+  }
+
   const response = await resend.emails.send({
-    from: "noreply@yourdomain.com",
+    from,
     to,
     subject,
     html: body,
