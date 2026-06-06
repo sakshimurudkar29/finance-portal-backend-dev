@@ -36,8 +36,8 @@ import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
-import { hrStatsRouter } from "./routes/hr/stats";
-import activityRouter from "./routes/activity";
+import activityRoutes from "./routes/activity";
+import { attendanceRouter } from "./routes/hr/attendance";
 
 const app = express();
 const selfOrigins = new Set([
@@ -216,6 +216,7 @@ app.use(
 
 app.use('/task',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
+app.use('/hr/attendance',requireAuth, attendanceRouter)
 
 
 app.use(errorHandler);
