@@ -189,6 +189,7 @@ app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter); 
 app.use("/api/deals", requireAuth, requireOrganization,dealRouter); 
+app.use("/activities", requireAuth, requireOrganization,activityRoutes);
 app.use(
   "/hr/employees",
   requireAuth,
@@ -213,7 +214,7 @@ app.use(
 
 
 app.use('/task',requireAuth, taskRouter)
-//app.use('/email',requireAuth, emailRouter)
+app.use('/email',requireAuth, emailRouter)
 
 
 app.use(errorHandler);
