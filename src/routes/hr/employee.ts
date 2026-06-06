@@ -5,7 +5,11 @@ import { prisma } from "../../lib/prisma";
 export const employeeRouter = Router();
 
 const createEmployeeSchema = z.object({
-  userId: z.string(),
+  name: z.string(),
+  email: z.string().email(),
+  password: z.string(),
+  roleId: z.string(),
+  designation: z.string(),
   department: z.string(),
   joinDate: z.string(),
   salary: z.number(),
@@ -16,6 +20,9 @@ const updateEmployeeSchema = z.object({
   joinDate: z.string().optional(),
   salary: z.number().optional(),
 });
+
+
+
 
 
 /**
@@ -33,12 +40,24 @@ const updateEmployeeSchema = z.object({
  *           schema:
  *             type: object
  *             required:
- *               - userId
+ *               - name
+ *               - email
+ *               - password
+ *               - roleId
+ *               - designation
  *               - department
  *               - joinDate
  *               - salary
  *             properties:
- *               userId:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *               password:
+ *                 type: string
+ *               roleId:
+ *                 type: string
+ *               designation:
  *                 type: string
  *               department:
  *                 type: string
@@ -49,27 +68,52 @@ const updateEmployeeSchema = z.object({
  *     responses:
  *       201:
  *         description: Employee created successfully
+ *       409:
+ *         description: Email already exists
  */
 // POST /hr/employees/create
 employeeRouter.post("/create", async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
-    const input = createEmployeeSchema.parse(req.body);
+const input = createEmployeeSchema.parse(req.body);
 
-    const employee = await prisma.employee.create({
-      data: {
-        organizationId,
-        userId: input.userId,
-        department: input.department,
-        joinDate: new Date(input.joinDate),
-        salary: input.salary,
-      },
-      include: {
-        user: true,
-      },
-    });
+const existingUser = await prisma.user.findUnique({
+  where: {
+    email: input.email,
+  },
+});
 
-    return res.status(201).json(employee);
+if (existingUser) {
+  return res.status(409).json({
+    message: "Email already exists",
+  });
+}
+
+const user = await prisma.user.create({
+  data: {
+    name: input.name,
+    email: input.email,
+    password: input.password,
+    roleId: input.roleId,
+    designation: input.designation,
+    organizationId,
+  },
+});
+
+const employee = await prisma.employee.create({
+  data: {
+    organizationId,
+    userId: user.id,
+    department: input.department,
+    joinDate: new Date(input.joinDate),
+    salary: input.salary,
+  },
+  include: {
+    user: true,
+  },
+});
+
+return res.status(201).json(employee);
   } catch (err) {
     return next(err);
   }
