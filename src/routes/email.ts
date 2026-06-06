@@ -75,6 +75,12 @@ emailRouter.post("/send", async (req, res, next) => {
     const user = req.user as any;
     const organizationId = user.organizationId!;
 
+    if (!organizationId) {
+      return res.status(400).json({
+        error: "User is not associated with an organization",
+      });
+    }
+
     const input = sendEmailSchema.parse(req.body);
 
     let subject = input.subject;
