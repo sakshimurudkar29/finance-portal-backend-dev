@@ -17,6 +17,39 @@ const updateEmployeeSchema = z.object({
   salary: z.number().optional(),
 });
 
+
+/**
+ * @openapi
+ * /hr/employees/create:
+ *   post:
+ *     tags: [HR]
+ *     summary: Create employee
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - userId
+ *               - department
+ *               - joinDate
+ *               - salary
+ *             properties:
+ *               userId:
+ *                 type: string
+ *               department:
+ *                 type: string
+ *               joinDate:
+ *                 type: string
+ *               salary:
+ *                 type: number
+ *     responses:
+ *       201:
+ *         description: Employee created successfully
+ */
 // POST /hr/employees/create
 employeeRouter.post("/create", async (req, res, next) => {
   try {
@@ -42,6 +75,19 @@ employeeRouter.post("/create", async (req, res, next) => {
   }
 });
 
+
+/**
+ * @openapi
+ * /hr/employees/get-employees:
+ *   get:
+ *     tags: [HR]
+ *     summary: Get all employees
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Employees fetched successfully
+ */
 // GET /hr/employees/get-employees
 employeeRouter.get("/get-employees", async (req, res, next) => {
   try {
@@ -63,6 +109,27 @@ employeeRouter.get("/get-employees", async (req, res, next) => {
   }
 });
 
+
+/**
+ * @openapi
+ * /hr/employees/get-employee/{id}:
+ *   get:
+ *     tags: [HR]
+ *     summary: Get employee by id
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Employee fetched successfully
+ *       404:
+ *         description: Employee not found
+ */
 // GET /hr/employees/get-employee/:id
 employeeRouter.get("/get-employee/:id", async (req, res, next) => {
   try {
@@ -91,6 +158,40 @@ employeeRouter.get("/get-employee/:id", async (req, res, next) => {
   }
 });
 
+
+/**
+ * @openapi
+ * /hr/employees/update-employee/{id}:
+ *   patch:
+ *     tags: [HR]
+ *     summary: Update employee
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               department:
+ *                 type: string
+ *               joinDate:
+ *                 type: string
+ *               salary:
+ *                 type: number
+ *     responses:
+ *       200:
+ *         description: Employee updated successfully
+ *       404:
+ *         description: Employee not found
+ */
 // PATCH /hr/employees/update-employee/:id
 employeeRouter.patch("/update-employee/:id", async (req, res, next) => {
   try {
