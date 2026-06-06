@@ -180,3 +180,23 @@ emailRouter.get("/get-emails", async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * @openapi
+ * /email/sync:
+ *   post:
+ *     tags: [Email]
+ *     summary: Sync inbox emails (stub for future IMAP integration)
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Sync triggered successfully
+ */
+
+emailRouter.post("/sync", async (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    message: "Email sync stub created. IMAP integration pending."
+  });
+});
