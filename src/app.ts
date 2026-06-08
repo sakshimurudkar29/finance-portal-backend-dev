@@ -215,7 +215,7 @@ app.use(
 );
 
 
-app.use('/task',requireAuth, taskRouter)
+app.use('/tasks',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
 app.use('/hr/attendance',requireAuth, attendanceRouter)
 
