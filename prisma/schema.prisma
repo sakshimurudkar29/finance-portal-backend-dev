@@ -117,6 +117,10 @@ model User {
   fileUploads             FileUpload[]
   sentEmails              Email[]
   activities              Activity[]               @relation("UserActivities")
+  dealNotes DealNote[]
+  dealAssignmentsTo DealAssignment[]               @relation("DealAssignedTo")      //OPTIONAL
+  dealAssignmentsBy DealAssignment[]               @relation("DealAssignedBy")      //OPTIONAL
+
 
   @@index([organizationId])
 }
@@ -267,10 +271,12 @@ model Deal {
   updatedAt DateTime       @updatedAt
   snapshots DealSnapshot[]
 
-  // NEW RELATION
+
   activities DealActivity[]
   emails     Email[]
   Task       Task[]
+  notes DealNote[]             
+  assignments DealAssignment[]   //OPTIONAL
 }
 
 model DealActivity {
@@ -294,6 +300,40 @@ model DealSnapshot {
   stage    String
   amount   Float
   currency String
+}
+
+//Deal notes model
+model DealNote {
+  id          String   @id @default(cuid())
+
+  dealId      String
+  deal        Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  note        String
+  createdAt   DateTime @default(now())
+
+  @@index([dealId, createdAt])
+}
+
+// OPTIONAL: Deal Assignment History
+model DealAssignment {
+  id           String @id @default(cuid())
+
+  dealId       String
+  deal         Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  assignedToId String
+  assignedTo   User   @relation("DealAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict) // ✅ FIXED
+
+  assignedById String?
+  assignedBy   User?  @relation("DealAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull) // ✅ FIXED
+
+  assignedAt DateTime @default(now())
+
+  @@index([dealId, assignedAt])
 }
 
 model Revenue {
