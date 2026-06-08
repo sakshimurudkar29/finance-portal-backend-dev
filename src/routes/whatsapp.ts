@@ -16,6 +16,32 @@ const webhookSchema = z.object({
 }).passthrough();
 
 
+/**
+ * @openapi
+ * /whatsapp/send:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Send WhatsApp message
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - to
+ *               - message
+ *             properties:
+ *               to:
+ *                 type: string
+ *               message:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Message sent successfully
+ */
 whatsappRouter.post("/send", async (req, res, next) => {
   try {
     const { to, message } = sendMessageSchema.parse(req.body);
@@ -34,6 +60,22 @@ whatsappRouter.post("/send", async (req, res, next) => {
 });
 
 
+/**
+ * @openapi
+ * /whatsapp/webhook:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Receive incoming WhatsApp webhook events
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Webhook processed successfully
+ */
 whatsappRouter.post("/webhook", async (req, res, next) => {
   try {
     const payload = webhookSchema.parse(req.body);
@@ -48,6 +90,18 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
 });
 
 
+/**
+ * @openapi
+ * /whatsapp/conversations:
+ *   get:
+ *     tags: [WhatsApp]
+ *     summary: Get all WhatsApp conversations
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of conversations
+ */
 whatsappRouter.get("/conversations", async (req, res, next) => {
   try {
     const user = req.user as any;
@@ -82,6 +136,24 @@ whatsappRouter.get("/conversations", async (req, res, next) => {
 });
 
 
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/messages:
+ *   get:
+ *     tags: [WhatsApp]
+ *     summary: Get messages for a WhatsApp conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Conversation messages
+ */
 whatsappRouter.get(
   "/conversations/:id/messages",
   async (req, res, next) => {
