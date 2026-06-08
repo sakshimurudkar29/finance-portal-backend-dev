@@ -117,12 +117,10 @@ model User {
   fileUploads             FileUpload[]
   sentEmails              Email[]
   activities              Activity[]               @relation("UserActivities")
-<<<<<<< HEAD
   dealNotes DealNote[]
   dealAssignmentsTo DealAssignment[]               @relation("DealAssignedTo")      //OPTIONAL
   dealAssignmentsBy DealAssignment[]               @relation("DealAssignedBy")      //OPTIONAL
-=======
->>>>>>> a4ef8fb (add webhook)
+
 
   @@index([organizationId])
 }
