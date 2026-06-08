@@ -92,17 +92,25 @@ taskRouter.post("/create", async (req, res, next) => {
     const input = createTaskSchema.parse(req.body);
 
     if (input.assignedToId) {
-      const assignee = await prisma.user.findFirst({
+      const assignee = await prisma.user.findUnique({
         where: {
           id: input.assignedToId,
-          organizationId,
         },
-        select: { id: true },
+        select: {
+          id: true,
+          organizationId: true,
+        },
       });
 
       if (!assignee) {
         return res.status(400).json({
-          error: "Assignee not found in organization",
+          error: "Assignee does not exist",
+        });
+      }
+
+      if (assignee.organizationId !== organizationId) {
+        return res.status(400).json({
+          error: "Assignee belongs to a different organization",
         });
       }
     }
