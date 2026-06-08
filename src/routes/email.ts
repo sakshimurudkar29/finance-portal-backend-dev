@@ -206,3 +206,27 @@ emailRouter.post("/sync", async (_req, res) => {
     message: "Email sync stub created. IMAP integration pending."
   });
 });
+
+emailRouter.post("/webhook", async (req, res, next) => {
+  try {
+    const user = req.user as any;
+    const payload = req.body;
+
+    await prisma.email.create({
+      data: {
+        organizationId: user.organizationId,
+        to: payload.to,
+        subject: payload.subject,
+        body: payload.body,
+        providerMessageId: payload.messageId ?? null,
+        status: "SENT",
+      },
+    });
+
+    return res.json({
+      success: true,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
