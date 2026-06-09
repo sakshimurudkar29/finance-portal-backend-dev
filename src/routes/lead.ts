@@ -799,3 +799,119 @@ leadsRouter.post("/add-note/:leadId",
     }
   })
 );
+
+// ===============================
+// ✅ UPDATED: CONVERT LEAD → DEAL (FINAL)
+// ===============================
+
+/**
+ * @openapi
+ * /leads/{id}/convert-to-deal:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Convert lead to deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Lead converted to deal
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post(
+  "/:id/convert-to-deal",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "STATUS_CHANGED", // ✅ FIXED (valid enum)
+
+    // ✅ UPDATED: dynamic message
+    message: (req: any) =>
+      `Lead converted to deal (ID: ${req.params.id})`,
+
+    // ✅ IMPORTANT (for proper logging)
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const organizationId = user.organizationId!;
+        const { id } = req.params;
+
+        // ✅ 1. FIND LEAD
+        const lead = await prisma.lead.findFirst({
+          where: {
+            id,
+            organizationId,
+          },
+        });
+
+        if (!lead) {
+          return next(AppError.notFound("Lead not found"));
+        }
+
+        if (lead.status === "CLOSED") {
+          return next(
+            AppError.badRequest("Lead already converted/closed")
+          );
+        }
+
+        const result = await prisma.$transaction(async (tx) => {
+
+          const deal = await tx.deal.create({
+            data: {
+              name: `Deal from ${lead.name}`,
+              amount: 0,
+              stage: "NEW",
+              sourceSystem: "CRM",
+              currency: "INR",
+              organizationId,
+              assignedToId: lead.assignedToId ?? null,   // OPTIONAL RELATIONS
+              leadId: lead.id,                           // LINK BACK TO LEAD
+              //OPTIONAL (safe defaults)
+              contactId: null,
+              companyId: null,
+              closeDate: null,
+            },
+          });
+
+          //UPDATE LEAD STATUS → CLOSED
+          await tx.lead.update({
+            where: { id: lead.id },
+            data: { status: "CLOSED" },
+          });
+
+          //STATUS HISTORY
+          await tx.leadStatusHistory.create({
+            data: {
+              leadId: lead.id,
+              fromStatus: lead.status,
+              toStatus: "CLOSED",
+            },
+          });
+
+          //ACTIVITY
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: "STATUS_CHANGED",
+              message: "Lead converted to deal",
+              createdById: user.userId,
+            },
+          });
+
+          return deal;
+        });
+
+        return res.status(201).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);  
