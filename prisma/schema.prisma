@@ -35,6 +35,7 @@ model Organization {
   emailTemplates EmailTemplate[]
   dealActivities DealActivity[]
   activities     Activity[]
+  whatsAppConversations WhatsAppConversation[]
 }
 
 model Company {
@@ -702,4 +703,37 @@ model EmailTemplate {
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId])
+}
+
+enum WhatsAppDirection {
+  INBOUND
+  OUTBOUND
+}
+
+
+model WhatsAppConversation {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation( fields: [organizationId], references: [id], onDelete: Cascade)
+  phoneNumber  String
+  customerName String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages WhatsAppMessage[]
+
+  @@index([organizationId])
+  @@index([phoneNumber])
+}
+
+model WhatsAppMessage {
+  id             String               @id @default(cuid())
+  conversationId String
+  conversation   WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  direction WhatsAppDirection 
+  message   String
+  metaId    String?
+  createdAt DateTime @default(now())
+
+  @@index([conversationId])
 }

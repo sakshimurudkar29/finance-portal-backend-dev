@@ -39,6 +39,7 @@ import { dealRouter } from "./routes/deals";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
+import {whatsappRouter} from "./routes/whatsapp"
 
 const app = express();
 const selfOrigins = new Set([
@@ -218,6 +219,7 @@ app.use(
 app.use('/tasks',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
 app.use('/hr/attendance',requireAuth, attendanceRouter)
+app.use("/whatsapp", requireAuth, whatsappRouter);
 
 
 app.use(errorHandler);
