@@ -5,6 +5,7 @@ import helmet from "helmet";
 import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
+import { invoiceRouter } from "./routes/finance/invoice";
 
 
 import {
@@ -214,6 +215,13 @@ app.use(
   hrStatsRouter
 );
 
+
+app.use(
+  "/finance/invoices",
+  requireAuth,
+  requireOrganization,
+  invoiceRouter
+);
 
 app.use('/tasks',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
