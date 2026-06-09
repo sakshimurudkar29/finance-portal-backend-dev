@@ -493,6 +493,32 @@ enum InvoiceStatus {
   OVERDUE
 }
 
+model Invoice {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientName     String
+  dueDate        DateTime
+  status         InvoiceStatus
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  items          InvoiceItem[]
+
+  @@index([organizationId])
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int
+  price       Float
+  createdAt   DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
 model Lead {
   id             String              @id @default(cuid())
   organizationId String
