@@ -1,12 +1,13 @@
-  
-
-
 import { Router } from "express";
+import multer from "multer";                
+import csv from "csv-parser";               
+import { Readable } from "stream";        
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 
 export const companyRouter = Router();
+const upload = multer({ storage: multer.memoryStorage() });
 
 // Validation Schemas
 const createCompanySchema = z.object({
@@ -21,6 +22,129 @@ const updateCompanySchema = z.object({
   website: z.string().url().optional().nullable(),
 });
 
+// IMPORT COMPANIES CSV
+/**
+ * @openapi
+ * /api/company/import:
+ *   post:
+ *     tags: [Company]
+ *     summary: Import companies via CSV file
+ *     description: Upload a CSV file to bulk import companies with validation.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - file
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *                 description: CSV file containing companies
+ *     responses:
+ *       200:
+ *         description: Companies import completed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 totalRows:
+ *                   type: integer
+ *                 inserted:
+ *                   type: integer
+ *                 rejected:
+ *                   type: integer
+ *                 rejectedRows:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       rowNumber:
+ *                         type: integer
+ *                       reason:
+ *                         type: string
+ *                       row:
+ *                         type: object
+ *       400:
+ *         description: Bad request (missing file or invalid data)
+ */
+companyRouter.post("/import", upload.single("file"), async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    if (!req.file) {
+      return next(AppError.badRequest("CSV file required"));
+    }
+
+    const rows: any[] = [];
+
+    await new Promise<void>((resolve, reject) => {
+      Readable.from(req.file!.buffer)
+        .pipe(csv())
+        .on("data", (data) => rows.push(data))
+        .on("end", resolve)
+        .on("error", reject);
+    });
+
+    //normalize headers
+    const normalizedRows = rows.map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [
+          key.toLowerCase().trim(),
+          value,
+        ])
+      )
+    );
+
+    const validRows: any[] = [];
+    const rejectedRows: any[] = [];
+
+    //validation
+    normalizedRows.forEach((row, index) => {
+      if (!row.name) {
+        rejectedRows.push({
+          rowNumber: index + 1,
+          reason: "Missing name",
+          row,
+        });
+        return;
+      }
+
+      validRows.push({
+        name: row.name,
+        industry: row.industry || null,
+        website: row.website || null,
+        organizationId: user.organizationId,
+      });
+    });
+
+    await prisma.company.createMany({
+      data: validRows,
+    });
+
+    return res.json({
+      message: "Companies import completed", 
+      totalRows: rows.length,               
+      inserted: validRows.length,          
+      rejected: rejectedRows.length,        
+      rejectedRows,                         
+    });
+
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // CREATE COMPANY
 
