@@ -1,4 +1,7 @@
 import { Router } from "express";
+import multer from "multer";              
+import csv from "csv-parser";             
+import { Readable } from "stream";        
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { canPerform } from "../services/permissionService";
@@ -6,6 +9,7 @@ import { Action } from "../types/permissions";
 import { AppError } from "../shared/error";
 
 export const contactRouter = Router();
+const upload = multer({ storage: multer.memoryStorage() });
 
 // =====================
 // Validation Schemas
@@ -25,8 +29,155 @@ const updateContactSchema = z.object({
   companyId: z.string().optional().nullable(),
 });
 
-// CREATE CONTACT
+// IMPORT CONTACTS CSV
+/**
+ * @openapi
+ * /api/contact/import:
+ *   post:
+ *     tags: [Contact]
+ *     summary: Import contacts via CSV file
+ *     description: Upload a CSV file to bulk import contacts. Supports company mapping and validation.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - file
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *                 description: CSV file containing contacts
+ *     responses:
+ *       200:
+ *         description: Contacts import completed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                 totalRows:
+ *                   type: integer
+ *                 inserted:
+ *                   type: integer
+ *                 rejected:
+ *                   type: integer
+ *                 rejectedRows:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       rowNumber:
+ *                         type: integer
+ *                       reason:
+ *                         type: string
+ *                       row:
+ *                         type: object
+ *       400:
+ *         description: Bad request (missing file or invalid data)
+ */
+contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
+  try {
+    const user = req.user!;
 
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    if (!req.file) {
+      return next(AppError.badRequest("CSV file required"));
+    }
+
+    const rows: any[] = [];
+
+    await new Promise<void>((resolve, reject) => {
+      Readable.from(req.file!.buffer)
+        .pipe(csv())
+        .on("data", (data) => rows.push(data))
+        .on("end", resolve)
+        .on("error", reject);
+    });
+
+    // normalize headers + ensure string values
+    const normalizedRows = rows.map((row: any) =>
+      Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [
+          String(key).toLowerCase().trim(),
+          typeof value === "string" ? value : String(value ?? ""),
+        ])
+      )
+    );
+
+    // companies
+    const companies = await prisma.company.findMany({
+      where: { organizationId: user.organizationId },
+    });
+
+    const companyMap = new Map(
+      companies.map((c) => [c.name.toLowerCase().trim(), c.id])
+    );
+
+    const validRows: any[] = [];
+    const rejectedRows: any[] = [];
+
+    normalizedRows.forEach((row: any, index: number) => {
+
+      if (!row.name) {
+        rejectedRows.push({
+          rowNumber: index + 1,
+          reason: "Missing name",
+          row,
+        });
+        return;
+      }
+
+      let companyId = null;
+
+      if (row.company) {
+        const key = String(row.company).toLowerCase().trim();
+
+        // only link if exists (NO rejection)
+        if (companyMap.has(key)) {
+          companyId = companyMap.get(key);
+        }
+        //removed rejection logic here
+      }
+
+      validRows.push({
+        name: String(row.name),
+        email: row.email ? String(row.email) : null,
+        phone: row.phone ? String(row.phone) : null,
+        companyId,
+        organizationId: user.organizationId,
+      });
+    });
+
+    await prisma.contact.createMany({
+      data: validRows,
+      skipDuplicates: true,
+    });
+
+    return res.json({
+      message: "Contacts import completed",
+      totalRows: rows.length,
+      inserted: validRows.length,
+      rejected: rejectedRows.length,
+      rejectedRows,
+    });
+
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+// CREATE CONTACT
 /**
  * @openapi
  * /api/contact/create:
