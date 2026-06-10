@@ -33,6 +33,8 @@ function generateOrgId() {
  *   post:
  *     tags: [Organizations]
  *     summary: Create an organization and link to the given user
+ *     security:
+ *       - bearerAuth: []
  *     requestBody:
  *       required: true
  *       content:

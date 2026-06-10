@@ -6,6 +6,7 @@ import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
+import { expenseRouter } from "./routes/finance/expense";
 
 
 import {
@@ -221,6 +222,13 @@ app.use(
   requireAuth,
   requireOrganization,
   invoiceRouter
+);
+
+app.use(
+  "/finance/expenses",
+  requireAuth,
+  requireOrganization,
+  expenseRouter
 );
 
 app.use('/tasks',requireAuth, taskRouter)

@@ -8,34 +8,35 @@ datasource db {
 }
 
 model Organization {
-  id             String                   @id @default(cuid())
-  name           String
-  slug           String                   @unique
-  isActive       Boolean                  @default(true)
-  createdAt      DateTime                 @default(now())
-  updatedAt      DateTime                 @updatedAt
-  users          User[]
-  members        OrganizationMembership[]
-  refreshTokens  RefreshToken[]
-  auditLogs      AuditLog[]
-  deals          Deal[]
-  revenues       Revenue[]
-  expenses       Expense[]
-  marketing      MarketingSpend[]
-  employees      Employee[]
-  inventories    Inventory[]
-  chatSessions   ChatSession[]
-  leads          Lead[]
-  contacts       Contact[]
-  companies      Company[]
-  savedFilters   SavedFilter[]
-  fileUploads    FileUpload[]
-  tasks          Task[]
-  emails         Email[]
-  emailTemplates EmailTemplate[]
-  invoices       Invoice[]
-  dealActivities DealActivity[]
-  activities     Activity[]
+  id              String                   @id @default(cuid())
+  name            String
+  slug            String                   @unique
+  isActive        Boolean                  @default(true)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  users           User[]
+  members         OrganizationMembership[]
+  refreshTokens   RefreshToken[]
+  auditLogs       AuditLog[]
+  deals           Deal[]
+  revenues        Revenue[]
+  expenses        Expense[]
+  financeExpenses FinanceExpense[]
+  marketing       MarketingSpend[]
+  employees       Employee[]
+  inventories     Inventory[]
+  chatSessions    ChatSession[]
+  leads           Lead[]
+  contacts        Contact[]
+  companies       Company[]
+  savedFilters    SavedFilter[]
+  fileUploads     FileUpload[]
+  tasks           Task[]
+  emails          Email[]
+  emailTemplates  EmailTemplate[]
+  invoices        Invoice[]
+  dealActivities  DealActivity[]
+  activities      Activity[]
 }
 
 model Company {
@@ -116,11 +117,12 @@ model User {
   assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
   assignedTasks           Task[]                   @relation("TaskAssignedTo")
   fileUploads             FileUpload[]
+  submittedExpenses       FinanceExpense[]
   sentEmails              Email[]
-activities              Activity[]               @relation("UserActivities")
-dealNotes               DealNote[]
-dealAssignmentsTo       DealAssignment[] @relation("DealAssignedTo")
-dealAssignmentsBy       DealAssignment[] @relation("DealAssignedBy")
+  activities              Activity[]               @relation("UserActivities")
+  dealNotes               DealNote[]
+  dealAssignmentsTo       DealAssignment[]         @relation("DealAssignedTo")
+  dealAssignmentsBy       DealAssignment[]         @relation("DealAssignedBy")
 
   @@index([organizationId])
 }
@@ -271,12 +273,11 @@ model Deal {
   updatedAt DateTime       @updatedAt
   snapshots DealSnapshot[]
 
-
-  activities DealActivity[]
-  emails     Email[]
-  Task       Task[]
-  notes DealNote[]             
-  assignments DealAssignment[]   //OPTIONAL
+  activities  DealActivity[]
+  emails      Email[]
+  Task        Task[]
+  notes       DealNote[]
+  assignments DealAssignment[] //OPTIONAL
 }
 
 model DealActivity {
@@ -304,32 +305,32 @@ model DealSnapshot {
 
 //Deal notes model
 model DealNote {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  dealId      String
-  deal        Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  dealId String
+  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   createdById String
-  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
-  note        String
-  createdAt   DateTime @default(now())
+  note      String
+  createdAt DateTime @default(now())
 
   @@index([dealId, createdAt])
 }
 
 // OPTIONAL: Deal Assignment History
 model DealAssignment {
-  id           String @id @default(cuid())
+  id String @id @default(cuid())
 
-  dealId       String
-  deal         Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  dealId String
+  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   assignedToId String
   assignedTo   User   @relation("DealAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict) // ✅ FIXED
 
   assignedById String?
-  assignedBy   User?  @relation("DealAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull) // ✅ FIXED
+  assignedBy   User?   @relation("DealAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull) // ✅ FIXED
 
   assignedAt DateTime @default(now())
 
@@ -364,6 +365,31 @@ model Expense {
   createdAt      DateTime      @default(now())
 
   @@index([organizationId, date])
+}
+
+model FinanceExpense {
+  id String @id @default(cuid())
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  submittedById String
+  submittedBy   User   @relation(fields: [submittedById], references: [id], onDelete: Cascade)
+
+  category FinanceExpenseCategory
+  status   FinanceExpenseStatus   @default(PENDING)
+
+  amount      Float
+  description String?
+
+  expenseDate DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([submittedById])
+  @@index([status])
 }
 
 model MarketingSpend {
@@ -483,6 +509,20 @@ enum LeaveStatus {
 enum EmailStatus {
   SENT
   FAILED
+}
+
+enum FinanceExpenseCategory {
+  TRAVEL
+  OFFICE
+  MARKETING
+  SALARY
+  OTHER
+}
+
+enum FinanceExpenseStatus {
+  PENDING
+  APPROVED
+  REIMBURSED
 }
 
 enum InvoiceStatus {
