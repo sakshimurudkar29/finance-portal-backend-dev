@@ -915,3 +915,100 @@ leadsRouter.post(
     }
   )
 );  
+
+/**
+ * @openapi
+ * /leads/stats:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get lead statistics by status and source
+ *     description: Returns aggregated lead statistics grouped by status and source.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lead stats fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 statusStats:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       status:
+ *                         type: string
+ *                         enum:
+ *                           - NEW
+ *                           - CONTACTED
+ *                           - QUALIFIED
+ *                           - CLOSED
+ *                       count:
+ *                         type: integer
+ *                         example: 10
+ *                 sourceStats:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       source:
+ *                         type: string
+ *                         example: WEBSITE
+ *                       count:
+ *                         type: integer
+ *                         example: 6
+ *       403:
+ *         description: Insufficient permissions
+ *       401:
+ *         description: Unauthorized
+ */
+leadsRouter.get("/stats", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(AppError.forbidden("You do not have permission to read leads."));
+    }
+
+    const organizationId = user.organizationId!;
+
+    const [statusStats, sourceStats] = await Promise.all([
+      prisma.lead.groupBy({
+        by: ["status"],
+        where: { organizationId },
+        _count: { _all: true },
+      }),
+      prisma.lead.groupBy({
+        by: ["source"],
+        where: { organizationId },
+        _count: { _all: true },
+      }),
+    ]);
+
+    //Normalize status (important for charts/UI)
+    const allStatuses = Object.values(LeadStatus);
+
+    const formattedStatus = allStatuses.map((status) => {
+      const found = statusStats.find((s) => s.status === status);
+      return {
+        status,
+        count: found?._count._all || 0,
+      };
+    });
+
+    //Source can be dynamic (no enum)
+    const formattedSource = sourceStats.map((s) => ({
+      source: (s.source || "UNKNOWN").toUpperCase(),   // source: s.source || "UNKNOWN",
+      count: s._count._all,
+    }));
+
+    return res.json({
+      statusStats: formattedStatus,
+      sourceStats: formattedSource,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});

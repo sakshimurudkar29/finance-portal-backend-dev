@@ -524,3 +524,85 @@ dealRouter.post(
     }
   )
 );
+
+/**
+ * @openapi
+ * /api/deals/pipeline-stats:
+ *   get:
+ *     tags: [Deals]
+ *     summary: Get deal pipeline stats (count and total amount per stage)
+ *     description: Returns aggregated deal statistics grouped by stage.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Pipeline stats fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       stage:
+ *                         type: string
+ *                         enum:
+ *                           - NEW
+ *                           - QUALIFIED
+ *                           - PROPOSAL
+ *                           - NEGOTIATION
+ *                           - WON
+ *                           - LOST
+ *                       count:
+ *                         type: integer
+ *                         example: 5
+ *                       totalAmount:
+ *                         type: number
+ *                         example: 25000
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ */
+dealRouter.get("/pipeline-stats", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const stats = await prisma.deal.groupBy({
+      by: ["stage"],
+      where: {
+        organizationId: user.organizationId,
+      },
+      _count: {
+        _all: true,
+      },
+      _sum: {
+        amount: true,
+      },
+    });
+
+    //Normalize (VERY IMPORTANT for frontend kanban)
+    const allStages = Object.values(DealStage);
+
+    const formatted = allStages.map((stage) => {
+      const found = stats.find((s) => s.stage === stage);
+
+      return {
+        stage,
+        count: found?._count._all || 0,
+        totalAmount: found?._sum.amount || 0,
+      };
+    });
+
+    return res.json({ data: formatted });
+  } catch (err) {
+    return next(err);
+  }
+});
