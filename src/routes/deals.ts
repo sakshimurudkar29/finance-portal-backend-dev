@@ -224,17 +224,19 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
     }
 
     const deal = await prisma.deal.findFirst({
-      where: {
-        id,
-        organizationId: user.organizationId,
-      },
-      include: {
-        contact: true,
-        company: true,
-        assignedTo: true,
-        activities: true,
-      },
-    });
+  where: {
+    id,
+    organizationId: user.organizationId,
+  },
+  include: {
+    contact: true,
+    company: true,
+    assignedTo: true,
+    activities: true,
+
+    whatsappConversations: true, // add if relation exists
+  },
+});
 
     if (!deal) {
       return next(AppError.notFound("Deal not found"));
