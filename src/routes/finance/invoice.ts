@@ -26,6 +26,40 @@ const updateInvoiceSchema = z.object({
 });
 
 
+/**
+ * @openapi
+ * /finance/invoices/update-invoice/{id}:
+ *   patch:
+ *     tags: [Finance]
+ *     summary: Update invoice
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               clientName:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *                 enum: [DRAFT, SENT, PAID, OVERDUE]
+ *     responses:
+ *       200:
+ *         description: Invoice updated successfully
+ *       404:
+ *         description: Invoice not found
+ */
 invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
   try {
     const input = updateInvoiceSchema.parse(req.body);
@@ -63,6 +97,48 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
   }
 });
 
+
+/**
+ * @openapi
+ * /finance/invoices/create:
+ *   post:
+ *     tags: [Finance]
+ *     summary: Create invoice
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - clientName
+ *               - dueDate
+ *               - items
+ *             properties:
+ *               clientName:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *                 enum: [DRAFT, SENT, PAID, OVERDUE]
+ *               items:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     description:
+ *                       type: string
+ *                     quantity:
+ *                       type: integer
+ *                     price:
+ *                       type: number
+ *     responses:
+ *       201:
+ *         description: Invoice created successfully
+ */
 invoiceRouter.post("/create", async (req, res, next) => {
   try {
     const input = createInvoiceSchema.parse(req.body);
@@ -92,6 +168,19 @@ return res.status(201).json(invoice);
 });
 
 
+
+/**
+ * @openapi
+ * /finance/invoices/get-invoices:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Get all invoices
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Invoices fetched successfully
+ */
 invoiceRouter.get("/get-invoices", async (req, res, next) => {
   try {
     const invoices = await prisma.invoice.findMany({
@@ -113,6 +202,26 @@ invoiceRouter.get("/get-invoices", async (req, res, next) => {
 });
 
 
+/**
+ * @openapi
+ * /finance/invoices/get-invoice/{id}:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Get invoice by id
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Invoice fetched successfully
+ *       404:
+ *         description: Invoice not found
+ */
 invoiceRouter.get("/get-invoice/:id", async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
@@ -137,6 +246,27 @@ invoiceRouter.get("/get-invoice/:id", async (req, res, next) => {
   }
 });
 
+
+/**
+ * @openapi
+ * /finance/invoices/{id}/pdf:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Download invoice PDF
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Invoice PDF generated successfully
+ *       404:
+ *         description: Invoice not found
+ */
 invoiceRouter.get("/:id/pdf", async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
