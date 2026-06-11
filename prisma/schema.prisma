@@ -23,6 +23,7 @@ model Organization {
   expenses              Expense[]
   financeExpenses       FinanceExpense[]
   marketing             MarketingSpend[]
+  campaigns             Campaign[]
   employees             Employee[]
   inventories           Inventory[]
   chatSessions          ChatSession[]
