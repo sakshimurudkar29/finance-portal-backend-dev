@@ -9,7 +9,6 @@ import { Request, Response, NextFunction } from "express";
 export const dealRouter = Router();
 
 // VALIDATION SCHEMAS
-
 const createDealSchema = z.object({
   name: z.string().min(1),
   amount: z.coerce.number(), // UPDATED
@@ -29,8 +28,16 @@ const updateDealSchema = z.object({
 });
 
 
-// CREATE DEAL
+// ADDED SCHEMAS
+const assignDealSchema = z.object({
+  assignedToId: z.string().min(1),
+});
 
+const dealNoteSchema = z.object({
+  note: z.string().min(1),
+});
+
+// CREATE DEAL
 /**
  * @openapi
  * /api/deals/create:
@@ -67,42 +74,42 @@ const updateDealSchema = z.object({
  *       201:
  *         description: Deal created
  */
-dealRouter.post("/create", 
-   withActivityLog({
+dealRouter.post("/create",
+  withActivityLog({
     entityType: "DEAL",
     type: "CREATED",
     message: (req: any, res: any) => `Deal "${res.name}" created`,
     getEntityId: (req: any, res: any) => res.id,
   })(
     async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const user = req.user!;
+      try {
+        const user = req.user!;
 
-    if (!user.organizationId) {
-      return next(AppError.badRequest("Organization ID missing"));
-    }
+        if (!user.organizationId) {
+          return next(AppError.badRequest("Organization ID missing"));
+        }
 
-    const input = createDealSchema.parse(req.body);
+        const input = createDealSchema.parse(req.body);
 
-    const deal = await prisma.deal.create({
-      data: {
-        name: input.name,
-        amount: input.amount,
-        stage: input.stage,
-        assignedToId: input.assignedToId ?? null,
-        contactId: input.contactId ?? null,
-        companyId: input.companyId ?? null,
-        organizationId: user.organizationId,
-        sourceSystem: "CRM",
-        currency: "INR",
-      },
-    });
+        const deal = await prisma.deal.create({
+          data: {
+            name: input.name,
+            amount: input.amount,
+            stage: input.stage,
+            assignedToId: input.assignedToId ?? null,
+            contactId: input.contactId ?? null,
+            companyId: input.companyId ?? null,
+            organizationId: user.organizationId,
+            sourceSystem: "CRM",
+            currency: "INR",
+          },
+        });
 
-    return res.status(201).json(deal);
-  } catch (err) {
-    return next(err);
-  }
-})
+        return res.status(201).json(deal);
+      } catch (err) {
+        return next(err);
+      }
+    })
 );
 
 
@@ -288,58 +295,296 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
  *       200:
  *         description: Deal updated
  */
-dealRouter.patch("/update-deal/:id", 
+dealRouter.patch("/update-deal/:id",
   withActivityLog({
     entityType: "DEAL",
     type: "UPDATED",
     message: (req: any) =>
-    req.body.stage
-      ? `Deal moved to ${req.body.stage}`
-      : "Deal updated",
+      req.body.stage
+        ? `Deal moved to ${req.body.stage}`
+        : "Deal updated",
   })(
     async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const { id } = req.params;
+
+        if (!user.organizationId) {
+          return next(AppError.badRequest("Invalid organization"));
+        }
+
+        const input = updateDealSchema.parse(req.body);
+
+        const existing = await prisma.deal.findFirst({
+          where: {
+            id,
+            organizationId: user.organizationId,
+          },
+        });
+
+        if (!existing) {
+          return next(AppError.notFound("Deal not found"));
+        }
+
+        const updated = await prisma.deal.update({
+          where: { id },
+          data: input,
+        });
+
+        // ✅ STAGE CHANGE LOGIC
+        if (input.stage && input.stage !== existing.stage) {
+          await prisma.dealActivity.create({
+            data: {
+              dealId: existing.id,
+              type: "STAGE_CHANGED",
+              message: `Stage changed from ${existing.stage} to ${input.stage}`,
+              oldStage: existing.stage,
+              newStage: input.stage,
+            },
+          });
+        }
+
+        return res.json(updated);
+      } catch (err) {
+        return next(err);
+      }
+    })
+);
+
+
+// ADDED: ASSIGN DEAL
+
+/**
+ * @openapi
+ * /api/deals/assign-deal/{id}:
+ *   post:
+ *     tags: [Deals]
+ *     summary: Assign or reassign a deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - assignedToId
+ *             properties:
+ *               assignedToId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Deal assigned successfully
+ *       404:
+ *         description: Deal not found
+ */
+dealRouter.post(
+  "/assign-deal/:id",
+  withActivityLog({
+    entityType: "DEAL",
+    type: "ASSIGNED",
+    message: (req: any) =>
+      `Deal assigned to ${req.body.assignedToId}`,
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const { id } = req.params;
+
+        const { assignedToId } = assignDealSchema.parse(req.body);
+
+        const deal = await prisma.deal.findFirst({
+          where: { id, organizationId: user.organizationId },
+        });
+
+        if (!deal) {
+          return next(AppError.notFound("Deal not found"));
+        }
+
+        // ✅ UPDATED: use transaction + history
+        await prisma.$transaction([
+          prisma.deal.update({
+            where: { id },
+            data: { assignedToId },
+          }),
+
+          // ✅ ADDED: assignment history
+          prisma.dealAssignment.create({
+            data: {
+              dealId: id,
+              assignedToId,
+              assignedById: user.userId,
+            },
+          }),
+        ]);
+
+        return res.json({ success: true });
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);
+
+
+// ADDED: DEAL NOTE
+
+/**
+ * @openapi
+ * /api/deals/add-note/{id}:
+ *   post:
+ *     tags: [Deals]
+ *     summary: Add note to a deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - note
+ *             properties:
+ *               note:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Deal note created
+ *       404:
+ *         description: Deal not found
+ */
+dealRouter.post(
+  "/add-note/:id",
+  withActivityLog({
+    entityType: "DEAL",
+    type: "NOTE",
+    message: (req: any) => `Note added: ${req.body.note}`,
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const { id } = req.params;
+
+        const { note } = dealNoteSchema.parse(req.body);
+
+        const deal = await prisma.deal.findFirst({
+          where: { id, organizationId: user.organizationId },
+        });
+
+        if (!deal) {
+          return next(AppError.notFound("Deal not found"));
+        }
+
+        const created = await prisma.dealNote.create({
+          data: {
+            dealId: id,
+            createdById: user.userId,
+            note,
+          },
+        });
+
+        return res.status(201).json(created);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);
+
+/**
+ * @openapi
+ * /api/deals/pipeline-stats:
+ *   get:
+ *     tags: [Deals]
+ *     summary: Get deal pipeline stats (count and total amount per stage)
+ *     description: Returns aggregated deal statistics grouped by stage.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Pipeline stats fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       stage:
+ *                         type: string
+ *                         enum:
+ *                           - NEW
+ *                           - QUALIFIED
+ *                           - PROPOSAL
+ *                           - NEGOTIATION
+ *                           - WON
+ *                           - LOST
+ *                       count:
+ *                         type: integer
+ *                         example: 5
+ *                       totalAmount:
+ *                         type: number
+ *                         example: 25000
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ */
+dealRouter.get("/pipeline-stats", async (req, res, next) => {
   try {
     const user = req.user!;
-    const { id } = req.params;
 
     if (!user.organizationId) {
       return next(AppError.badRequest("Invalid organization"));
     }
 
-    const input = updateDealSchema.parse(req.body);
-
-    const existing = await prisma.deal.findFirst({
+    const stats = await prisma.deal.groupBy({
+      by: ["stage"],
       where: {
-        id,
         organizationId: user.organizationId,
+      },
+      _count: {
+        _all: true,
+      },
+      _sum: {
+        amount: true,
       },
     });
 
-    if (!existing) {
-      return next(AppError.notFound("Deal not found"));
-    }
+    //Normalize (VERY IMPORTANT for frontend kanban)
+    const allStages = Object.values(DealStage);
 
-    const updated = await prisma.deal.update({
-      where: { id },
-      data: input,
+    const formatted = allStages.map((stage) => {
+      const found = stats.find((s) => s.stage === stage);
+
+      return {
+        stage,
+        count: found?._count._all || 0,
+        totalAmount: found?._sum.amount || 0,
+      };
     });
 
-    // ✅ STAGE CHANGE LOGIC
-    if (input.stage && input.stage !== existing.stage) {
-      await prisma.dealActivity.create({
-        data: {
-          dealId: existing.id,
-          type: "STAGE_CHANGED",
-          message: `Stage changed from ${existing.stage} to ${input.stage}`,
-          oldStage: existing.stage,
-          newStage: input.stage,
-        },
-      });
-    }
-
-    return res.json(updated);
+    return res.json({ data: formatted });
   } catch (err) {
     return next(err);
   }
-})
-);
+});

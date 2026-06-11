@@ -799,3 +799,216 @@ leadsRouter.post("/add-note/:leadId",
     }
   })
 );
+
+// ===============================
+// ✅ UPDATED: CONVERT LEAD → DEAL (FINAL)
+// ===============================
+
+/**
+ * @openapi
+ * /leads/{id}/convert-to-deal:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Convert lead to deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Lead converted to deal
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post(
+  "/:id/convert-to-deal",
+  withActivityLog({
+    entityType: "LEAD",
+    type: "STATUS_CHANGED", // ✅ FIXED (valid enum)
+
+    // ✅ UPDATED: dynamic message
+    message: (req: any) =>
+      `Lead converted to deal (ID: ${req.params.id})`,
+
+    // ✅ IMPORTANT (for proper logging)
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const organizationId = user.organizationId!;
+        const { id } = req.params;
+
+        // ✅ 1. FIND LEAD
+        const lead = await prisma.lead.findFirst({
+          where: {
+            id,
+            organizationId,
+          },
+        });
+
+        if (!lead) {
+          return next(AppError.notFound("Lead not found"));
+        }
+
+        if (lead.status === "CLOSED") {
+          return next(
+            AppError.badRequest("Lead already converted/closed")
+          );
+        }
+
+        const result = await prisma.$transaction(async (tx) => {
+
+          const deal = await tx.deal.create({
+            data: {
+              name: `Deal from ${lead.name}`,
+              amount: 0,
+              stage: "NEW",
+              sourceSystem: "CRM",
+              currency: "INR",
+              organizationId,
+              assignedToId: lead.assignedToId ?? null,   // OPTIONAL RELATIONS
+              leadId: lead.id,                           // LINK BACK TO LEAD
+              //OPTIONAL (safe defaults)
+              contactId: null,
+              companyId: null,
+              closeDate: null,
+            },
+          });
+
+          //UPDATE LEAD STATUS → CLOSED
+          await tx.lead.update({
+            where: { id: lead.id },
+            data: { status: "CLOSED" },
+          });
+
+          //STATUS HISTORY
+          await tx.leadStatusHistory.create({
+            data: {
+              leadId: lead.id,
+              fromStatus: lead.status,
+              toStatus: "CLOSED",
+            },
+          });
+
+          //ACTIVITY
+          await tx.leadActivity.create({
+            data: {
+              leadId: lead.id,
+              type: "STATUS_CHANGED",
+              message: "Lead converted to deal",
+              createdById: user.userId,
+            },
+          });
+
+          return deal;
+        });
+
+        return res.status(201).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);  
+
+/**
+ * @openapi
+ * /leads/stats:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get lead statistics by status and source
+ *     description: Returns aggregated lead statistics grouped by status and source.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lead stats fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 statusStats:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       status:
+ *                         type: string
+ *                         enum:
+ *                           - NEW
+ *                           - CONTACTED
+ *                           - QUALIFIED
+ *                           - CLOSED
+ *                       count:
+ *                         type: integer
+ *                         example: 10
+ *                 sourceStats:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       source:
+ *                         type: string
+ *                         example: WEBSITE
+ *                       count:
+ *                         type: integer
+ *                         example: 6
+ *       403:
+ *         description: Insufficient permissions
+ *       401:
+ *         description: Unauthorized
+ */
+leadsRouter.get("/stats", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(AppError.forbidden("You do not have permission to read leads."));
+    }
+
+    const organizationId = user.organizationId!;
+
+    const [statusStats, sourceStats] = await Promise.all([
+      prisma.lead.groupBy({
+        by: ["status"],
+        where: { organizationId },
+        _count: { _all: true },
+      }),
+      prisma.lead.groupBy({
+        by: ["source"],
+        where: { organizationId },
+        _count: { _all: true },
+      }),
+    ]);
+
+    //Normalize status (important for charts/UI)
+    const allStatuses = Object.values(LeadStatus);
+
+    const formattedStatus = allStatuses.map((status) => {
+      const found = statusStats.find((s) => s.status === status);
+      return {
+        status,
+        count: found?._count._all || 0,
+      };
+    });
+
+    //Source can be dynamic (no enum)
+    const formattedSource = sourceStats.map((s) => ({
+      source: (s.source || "UNKNOWN").toUpperCase(),   // source: s.source || "UNKNOWN",
+      count: s._count._all,
+    }));
+
+    return res.json({
+      statusStats: formattedStatus,
+      sourceStats: formattedSource,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
