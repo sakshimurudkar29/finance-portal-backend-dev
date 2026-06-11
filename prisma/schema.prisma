@@ -398,6 +398,32 @@ model FinanceExpense {
   @@index([status])
 }
 
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+
+model Campaign {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name           String
+  budget         Float
+  channel        String
+  startDate      DateTime
+  endDate        DateTime
+  status         CampaignStatus @default(DRAFT)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
 model MarketingSpend {
   id             String        @id @default(cuid())
   organizationId String?
