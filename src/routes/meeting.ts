@@ -15,7 +15,6 @@ const createMeetingSchema = z.object({
   leadId: z.string().optional().nullable(),
   dealId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
-  companyId: z.string().optional().nullable(),
 });
 
 const updateMeetingSchema = createMeetingSchema.partial();
@@ -59,7 +58,6 @@ meetingRouter.post("/create", async (req, res, next) => {
         leadId: input.leadId,
         dealId: input.dealId,
         contactId: input.contactId,
-        companyId: input.companyId,
         organizationId: user.organizationId!,
       },
     });
