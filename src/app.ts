@@ -44,6 +44,7 @@ import { attendanceRouter } from "./routes/hr/attendance";
 import {whatsappRouter} from "./routes/whatsapp"
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
+import { meetingRouter } from "./routes/meeting";
 
 
 const app = express();
@@ -246,6 +247,7 @@ app.use('/email',requireAuth, emailRouter)
 app.use('/hr/attendance',requireAuth, attendanceRouter)
 app.use("/whatsapp", requireAuth, whatsappRouter);
 app.use("/api/calls", callRouter);
+app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 
 
 app.use(errorHandler);
