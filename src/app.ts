@@ -43,6 +43,7 @@ import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
 import {whatsappRouter} from "./routes/whatsapp"
 import { callRouter } from "./routes/call";
+import { campaignRouter } from "./routes/marketing/campaign";
 
 
 const app = express();
@@ -232,6 +233,12 @@ app.use(
   requireAuth,
   requireOrganization,
   expenseRouter
+);
+
+app.use(
+  "/marketing/campaigns",
+  requireAuth,
+  campaignRouter
 );
 
 app.use('/tasks',requireAuth, taskRouter)
