@@ -38,6 +38,7 @@ model Organization {
   dealActivities  DealActivity[]
   activities      Activity[]
   whatsAppConversations WhatsAppConversation[]
+  calls          Call[]
 }
 
 model Company {
@@ -274,11 +275,11 @@ model Deal {
   updatedAt DateTime       @updatedAt
   snapshots DealSnapshot[]
 
-  activities  DealActivity[]
-  emails      Email[]
-  Task        Task[]
-  notes       DealNote[]
-  assignments DealAssignment[] //OPTIONAL
+  // NEW RELATION
+  activities DealActivity[]
+  emails     Email[]
+  Task       Task[]
+  whatsappConversations WhatsAppConversation[]
 }
 
 model DealActivity {
@@ -582,6 +583,7 @@ model Lead {
   tasks          Task[]
   emails         Email[]
   deals          Deal[]
+  whatsappConversations WhatsAppConversation[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -750,6 +752,8 @@ model Contact {
   updatedAt DateTime @updatedAt
   emails    Email[]
   Deal      Deal[]
+  whatsappConversations WhatsAppConversation[]
+  calls     Call[]
 
   @@unique([email, organizationId])
   @@index([organizationId])
@@ -825,17 +829,27 @@ enum WhatsAppDirection {
 
 
 model WhatsAppConversation {
-  id             String   @id @default(cuid())
+  id             String @id @default(cuid())
   organizationId String
-  organization   Organization @relation( fields: [organizationId], references: [id], onDelete: Cascade)
-  phoneNumber  String
-  customerName String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  messages WhatsAppMessage[]
-
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  phoneNumber    String
+  metaPhoneNumberId String?
+  customerName   String?
+  leadId         String?
+  lead           Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactId      String?
+  contact        Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId         String?
+  deal           Deal? @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  messages       WhatsAppMessage[]
   @@index([organizationId])
   @@index([phoneNumber])
+  @@index([metaPhoneNumberId])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([dealId])
 }
 
 model WhatsAppMessage {
@@ -849,4 +863,29 @@ model WhatsAppMessage {
   createdAt DateTime @default(now())
 
   @@index([conversationId])
+}
+
+enum CallOutcome {
+  CONNECTED
+  NO_ANSWER
+  VOICEMAIL
+}
+
+model Call {
+  id             String      @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  contactId      String
+  contact        Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  duration       Int
+  outcome        CallOutcome
+  notes          String?
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([contactId])
+  @@index([createdAt])
 }
