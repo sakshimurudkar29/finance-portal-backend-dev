@@ -313,8 +313,19 @@ expenseRouter.get("/dashboard", async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
 
+    const totalRevenue = await prisma.revenue.aggregate({
+      where: {
+        organizationId,
+      },
+      _sum: {
+        amount: true,
+      },
+    });
+
     const totalExpenses = await prisma.financeExpense.aggregate({
-      where: { organizationId },
+      where: {
+        organizationId,
+      },
       _sum: {
         amount: true,
       },
@@ -341,18 +352,27 @@ expenseRouter.get("/dashboard", async (req, res, next) => {
       },
     });
 
+    const outstandingInvoices = await prisma.invoice.count({
+      where: {
+        organizationId,
+        status: {
+          not: "PAID",
+        },
+      },
+    });
+
     return res.json({
+      totalRevenue: totalRevenue._sum.amount || 0,
       totalExpenses: totalExpenses._sum.amount || 0,
       pendingExpenses,
       approvedExpenses,
       reimbursedExpenses,
+      outstandingInvoices,
     });
   } catch (err) {
     return next(err);
   }
 });
-
-
 /**
  * @openapi
  * /finance/expenses/analytics:
