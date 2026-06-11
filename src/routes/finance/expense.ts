@@ -260,3 +260,174 @@ expenseRouter.patch("/reimburse/:id", async (req, res, next) => {
     return next(err);
   }
 });
+
+
+/**
+ * @openapi
+ * /finance/expenses/delete-expense/{id}:
+ *   delete:
+ *     tags: [Finance]
+ *     summary: Delete expense
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Expense deleted successfully
+ */
+expenseRouter.delete("/delete-expense/:id", async (req, res, next) => {
+  try {
+    await prisma.financeExpense.delete({
+      where: {
+        id: req.params.id,
+      },
+    });
+
+    return res.json({
+      message: "Expense deleted successfully",
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /finance/expenses/dashboard:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Finance dashboard summary
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Dashboard data fetched successfully
+ */
+expenseRouter.get("/dashboard", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+
+    const totalExpenses = await prisma.financeExpense.aggregate({
+      where: { organizationId },
+      _sum: {
+        amount: true,
+      },
+    });
+
+    const pendingExpenses = await prisma.financeExpense.count({
+      where: {
+        organizationId,
+        status: "PENDING",
+      },
+    });
+
+    const approvedExpenses = await prisma.financeExpense.count({
+      where: {
+        organizationId,
+        status: "APPROVED",
+      },
+    });
+
+    const reimbursedExpenses = await prisma.financeExpense.count({
+      where: {
+        organizationId,
+        status: "REIMBURSED",
+      },
+    });
+
+    return res.json({
+      totalExpenses: totalExpenses._sum.amount || 0,
+      pendingExpenses,
+      approvedExpenses,
+      reimbursedExpenses,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /finance/expenses/analytics:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Expense analytics by category
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Analytics fetched successfully
+ */
+expenseRouter.get("/analytics", async (req, res, next) => {
+  try {
+    const analytics = await prisma.financeExpense.groupBy({
+      by: ["category"],
+      where: {
+        organizationId: req.user!.organizationId!,
+      },
+      _sum: {
+        amount: true,
+      },
+    });
+
+    return res.json(analytics);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /finance/expenses/monthly-trend:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Monthly expense trend
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Monthly trend fetched successfully
+ */
+expenseRouter.get("/monthly-trend", async (req, res, next) => {
+  try {
+    const expenses = await prisma.financeExpense.findMany({
+      where: {
+        organizationId: req.user!.organizationId!,
+      },
+      select: {
+        amount: true,
+        expenseDate: true,
+      },
+    });
+
+    const monthlyData: Record<string, number> = {};
+
+    expenses.forEach((expense) => {
+      const month = expense.expenseDate.toISOString().slice(0, 7);
+
+      monthlyData[month] =
+        (monthlyData[month] || 0) + expense.amount;
+    });
+
+    const result = Object.entries(monthlyData).map(
+      ([month, amount]) => ({
+        month,
+        amount,
+      })
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
