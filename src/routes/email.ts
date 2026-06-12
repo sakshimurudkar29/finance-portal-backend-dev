@@ -138,15 +138,45 @@ emailRouter.post("/send", async (req, res, next) => {
         dealId: input.dealId ?? null,
         contactId: input.contactId ?? null,
 
-        sentById: user.id ?? null,
+        sentById: user.userId ?? null,
 
         providerMessageId: result.data?.id ?? null,
         status: "SENT",
       },
     });
 
+    //ADDED: ACTIVITY LOGGING  
+    const entityType = input.contactId
+      ? "CONTACT"
+      : input.leadId
+      ? "LEAD"
+      : input.dealId
+      ? "DEAL"
+      : null;
+
+    const entityId =
+      input.contactId || input.leadId || input.dealId;
+
+    if (entityType && entityId) {
+      await prisma.activity.create({
+        data: {
+          organizationId,
+          entityType,
+          entityId,
+          type: "EMAIL_SENT",
+          message: `Email sent: ${subject}`,
+          metadata: {
+            emailId: email.id,
+            subject,
+            to: input.to,
+          },
+          createdById: user.userId, 
+        },
+      });
+    }
     return res.status(201).json(email);
   } catch (err) {
+    //console.error(" EMAIL ERROR:", err); 
     next(err);
   }
 });

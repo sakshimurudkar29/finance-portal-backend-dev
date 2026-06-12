@@ -87,8 +87,27 @@ callRouter.post('/log', async (req, res, next) => {
       },
     });
 
+    
+    //  ADDED: ACTIVITY LOGGING
+    await prisma.activity.create({
+      data: {
+        organizationId: user.organizationId,
+        entityType: "CONTACT", // calls are tied to contact
+        entityId: input.contactId,
+        type: "CALL_LOGGED",
+        message: `Call ${input.outcome} (${input.duration}s)`,
+        metadata: {
+          duration: input.duration,
+          outcome: input.outcome,
+          notes: input.notes,
+        },
+        createdById: user.userId, // ⚠️ check this matches your auth payload
+      },
+    });
+
     return res.status(201).json(call);
   } catch (err) {
+    console.error("ERROR -----> ",err);
     return next(err);
   }
 });

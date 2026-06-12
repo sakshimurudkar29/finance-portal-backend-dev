@@ -29,6 +29,7 @@ export const withActivityLog = (options: any) => {
                             type: options.type,
                             message,
                             userId,
+                            metadata: options.metadata?.(req, data) // metadata
                         }),
                     });
                 } catch (e) {
