@@ -249,7 +249,7 @@ app.use('/hr/attendance',requireAuth, attendanceRouter)
 app.use("/whatsapp", requireAuth, whatsappRouter);
 app.use("/api/calls", callRouter);
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
-app.use("/communication", requireAuth, communicationRouter);
+app.use("/api/communication", requireAuth, communicationRouter);
 
 
 app.use(errorHandler);
