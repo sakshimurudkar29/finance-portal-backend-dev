@@ -215,6 +215,7 @@ enum ActivityEntityType {
   LEAD
   DEAL
   CONTACT
+  COMPANY
 }
 
 model Activity {

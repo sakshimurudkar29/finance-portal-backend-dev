@@ -62,6 +62,39 @@ meetingRouter.post("/create", async (req, res, next) => {
       },
     });
 
+    const entityType = input.contactId
+      ? "CONTACT"
+      : input.leadId
+      ? "LEAD"
+      : input.dealId
+      ? "DEAL"
+      : null;
+
+    const entityId =
+      input.contactId || input.leadId || input.dealId;
+
+    if (entityType && entityId) {
+      await prisma.activity.create({
+        data: {
+          organizationId: user.organizationId,
+          entityType,
+          entityId,
+          type: "MEETING_SCHEDULED",
+          message: `Meeting scheduled: ${input.title}`,
+          metadata: {
+            meetingId: meeting.id,
+            title: input.title,
+            startTime: input.startTime,
+            endTime: input.endTime,
+            attendees: input.attendees,
+            location: input.location,
+            meetingLink: input.meetingLink,
+          },
+          createdById: user.userId,
+        },
+      });
+    }
+
     return res.status(201).json(meeting);
   } catch (err) {
     return next(err);

@@ -7,6 +7,7 @@ import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
 import { expenseRouter } from "./routes/finance/expense";
+import { crmRouter } from "./routes/crm";
 
 
 import {
@@ -196,10 +197,11 @@ app.use("/roles",           rolesRouter);
 app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
-app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
-app.use("/api/company", requireAuth, requireOrganization, companyRouter); 
-app.use("/api/deals", requireAuth, requireOrganization, dealRouter); 
-app.use("/activities", requireAuth, requireOrganization, activityRouter);
+app.use("/api/contact",     requireAuth, requireOrganization, contactRouter);
+app.use("/api/company",     requireAuth, requireOrganization, companyRouter); 
+app.use("/api/deals",       requireAuth, requireOrganization, dealRouter); 
+app.use("/activities",      requireAuth, requireOrganization, activityRouter);
+app.use("/crm",             requireAuth, requireOrganization, crmRouter);
 app.use(
   "/hr/employees",
   requireAuth,
