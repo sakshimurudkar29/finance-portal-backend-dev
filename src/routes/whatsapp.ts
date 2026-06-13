@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import express from "express";
+import axios from "axios";
 
 export const whatsappRouter = express.Router();
 
@@ -17,6 +18,25 @@ const webhookSchema = z.object({
   phoneNumberId: z.string().optional(),
 }).passthrough();
 
+const metaWebhookSchema = z.object({
+  object: z.string().optional(),
+  entry: z.array(z.any()).optional(),
+}).passthrough();
+
+whatsappRouter.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (
+    mode === 'subscribe' &&
+    token === process.env.WHATSAPP_VERIFY_TOKEN
+  ) {
+    return res.status(200).send(challenge);
+  }
+
+  return res.sendStatus(403);
+});
 
 /**
  * @openapi
@@ -44,17 +64,89 @@ const webhookSchema = z.object({
  *       200:
  *         description: Message sent successfully
  */
+
+
 whatsappRouter.post("/send", async (req, res, next) => {
   try {
     const { to, message } = sendMessageSchema.parse(req.body);
 
+    const response = await axios.post(
+      `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: "text",
+        text: {
+          body: message,
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    const metaMessageId =
+      response.data?.messages?.[0]?.id;
+
+    const organizationId = req.user!.organizationId;
+    if (!organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization ID missing",
+      });
+    }
+
+    let conversation =
+      await prisma.whatsAppConversation.findFirst({
+        where: {
+          phoneNumber: to,
+          organizationId,
+        },
+      });
+
+    if (!conversation) {
+      conversation =
+        await prisma.whatsAppConversation.create({
+          data: {
+            organizationId,
+            phoneNumber: to,
+            metaPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+          },
+        });
+    } else {
+      conversation = await prisma.whatsAppConversation.update({
+        where: {
+          id: conversation.id,
+        },
+        data: {
+          metaPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+        },
+      });
+    }
+
+    await prisma.whatsAppMessage.create({
+      data: {
+        conversationId: conversation.id,
+        direction: "OUTBOUND",
+        message,
+        metaId: metaMessageId,
+      },
+    });
+
+    await prisma.whatsAppConversation.update({
+      where: {
+        id: conversation.id,
+      },
+      data: {},
+    });
+
     return res.status(200).json({
       success: true,
-      message: "WhatsApp send endpoint stub created",
-      data: {
-        to,
-        message,
-      },
+      metaMessageId,
     });
   } catch (err) {
     next(err);
@@ -80,63 +172,80 @@ whatsappRouter.post("/send", async (req, res, next) => {
  */
 whatsappRouter.post("/webhook", async (req, res, next) => {
   try {
-    const payload = webhookSchema.parse(req.body);
+    const body = metaWebhookSchema.parse(req.body);
 
-    const {
-      phoneNumber,
-      customerName,
-      message,
-      metaId,
-      phoneNumberId,
-    } = payload;
+    const change = body.entry?.[0]?.changes?.[0]?.value;
+
+    if (change?.statuses?.length) {
+      return res.status(200).json({
+        success: true,
+        statusEvent: true,
+      });
+    }
+
+    const phoneNumber =
+      change?.messages?.[0]?.from;
+
+    const customerName =
+      change?.contacts?.[0]?.profile?.name;
+
+    const message =
+      change?.messages?.[0]?.text?.body;
+
+    const metaId =
+      change?.messages?.[0]?.id;
+
+    const metaPhoneNumberId =
+      change?.metadata?.phone_number_id;
 
     if (!phoneNumber) {
       return res.status(400).json({
         success: false,
-        message: "phoneNumber is required",
-      });
-    }
-
-    const metaPhoneNumberId = phoneNumberId;
-
-    // Requires a metaPhoneNumberId field in the WhatsAppConversation Prisma model.
-    // After adding the field and running a migration, remove the `as any` cast and use the field directly.
-    const conversationForOrganization =
-      await prisma.whatsAppConversation.findFirst({
-        where: {
-          metaPhoneNumberId,
-        } as any,
-        select: {
-          organizationId: true,
-        },
-      });
-
-    if (
-      metaPhoneNumberId &&
-      process.env.WHATSAPP_PHONE_NUMBER_ID &&
-      metaPhoneNumberId !== process.env.WHATSAPP_PHONE_NUMBER_ID
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Webhook received for unknown WhatsApp phone number",
+        message: 'phone number missing',
       });
     }
 
     if (!metaPhoneNumberId) {
       return res.status(400).json({
         success: false,
-        message: "phone_number_id not found in webhook payload",
+        message: 'phone_number_id not found in webhook payload',
       });
     }
 
-    if (!conversationForOrganization?.organizationId) {
-      return res.status(404).json({
+    const existingConversation =
+      await prisma.whatsAppConversation.findFirst({
+        where: {
+          metaPhoneNumberId,
+        },
+        select: {
+          organizationId: true,
+        },
+      });
+
+    const organizationId = existingConversation?.organizationId;
+
+    if (!organizationId) {
+      return res.status(400).json({
         success: false,
-        message: "Organization not found for phone_number_id",
+        message: 'Webhook received for unknown WhatsApp phone number',
       });
     }
 
-    const organizationId = conversationForOrganization.organizationId;
+    if (metaId) {
+      const existingMessage =
+        await prisma.whatsAppMessage.findFirst({
+          where: {
+            metaId,
+          },
+        });
+
+      if (existingMessage) {
+        return res.status(200).json({
+          success: true,
+          duplicate: true,
+        });
+      }
+    }
 
     const existingLead = await prisma.lead.findFirst({
       where: {
@@ -241,6 +350,15 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
       },
     });
 
+    await prisma.whatsAppConversation.update({
+      where: {
+        id: conversation.id,
+      },
+      data: {
+        customerName: customerName ?? conversation.customerName,
+      },
+    });
+
     return res.status(200).json({
       success: true,
       conversationId: conversation.id,
@@ -268,6 +386,12 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
 whatsappRouter.get("/conversations", async (req, res, next) => {
   try {
     const user = req.user as any;
+    if (!user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization ID missing",
+      });
+    }
 
     const conversations =
       await prisma.whatsAppConversation.findMany({
@@ -352,10 +476,19 @@ whatsappRouter.get(
 
       const { id } = paramsSchema.parse(req.params);
 
+      const user = req.user as any;
+      if (!user?.organizationId) {
+        return res.status(400).json({
+          success: false,
+          message: "Organization ID missing",
+        });
+      }
+
       const conversation =
-  await prisma.whatsAppConversation.findUnique({
+  await prisma.whatsAppConversation.findFirst({
     where: {
       id,
+      organizationId: user.organizationId,
     },
     include: {
       lead: {
@@ -391,6 +524,12 @@ whatsappRouter.get(
     },
   });
 
+      if (!conversation) {
+        return res.status(404).json({
+          success: false,
+          message: 'Conversation not found',
+        });
+      }
 
       return res.status(200).json(conversation);
     } catch (err) {
