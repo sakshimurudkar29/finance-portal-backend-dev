@@ -407,21 +407,20 @@ enum CampaignStatus {
   COMPLETED
 }
 
-
 model Campaign {
-  id             String         @id @default(cuid())
+  id             String       @id @default(cuid())
   organizationId String
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  name           String
-  budget         Float
-  channel        String
-  startDate      DateTime
-  endDate        DateTime
-  status         CampaignStatus @default(DRAFT)
+  name      String
+  budget    Float
+  channel   String
+  startDate DateTime
+  endDate   DateTime
+  status    CampaignStatus @default(DRAFT)
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([organizationId])
 }
@@ -877,7 +876,8 @@ model WhatsAppConversation {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   messages          WhatsAppMessage[]
-
+  
+  @@unique([organizationId, phoneNumber])
   @@index([organizationId])
   @@index([phoneNumber])
   @@index([metaPhoneNumberId])
@@ -897,7 +897,10 @@ model WhatsAppMessage {
   createdAt DateTime          @default(now())
 
   @@index([conversationId])
+  @@unique([metaId])
 }
+
+
 
 enum CallOutcome {
   CONNECTED
