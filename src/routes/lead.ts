@@ -801,7 +801,7 @@ leadsRouter.post("/add-note/:leadId",
 );
 
 // ===============================
-// ✅ UPDATED: CONVERT LEAD → DEAL (FINAL)
+// UPDATED: CONVERT LEAD → DEAL (FINAL)
 // ===============================
 
 /**
@@ -828,13 +828,11 @@ leadsRouter.post(
   "/:id/convert-to-deal",
   withActivityLog({
     entityType: "LEAD",
-    type: "STATUS_CHANGED", // ✅ FIXED (valid enum)
-
-    // ✅ UPDATED: dynamic message
+    type: LeadActivityType.STATUS_CHANGED, 
     message: (req: any) =>
       `Lead converted to deal (ID: ${req.params.id})`,
 
-    // ✅ IMPORTANT (for proper logging)
+    // IMPORTANT (for proper logging)
     getEntityId: (req: any) => req.params.id,
   })(
     async (req: Request, res: Response, next: NextFunction) => {
@@ -843,7 +841,7 @@ leadsRouter.post(
         const organizationId = user.organizationId!;
         const { id } = req.params;
 
-        // ✅ 1. FIND LEAD
+        //FIND LEAD
         const lead = await prisma.lead.findFirst({
           where: {
             id,
@@ -855,7 +853,7 @@ leadsRouter.post(
           return next(AppError.notFound("Lead not found"));
         }
 
-        if (lead.status === "CLOSED") {
+        if (lead.status === "WON" || lead.status === "LOST" || lead.status === "DEAD") { //lead.status === "CLOSED" --> old lead Status enum value
           return next(
             AppError.badRequest("Lead already converted/closed")
           );
@@ -880,10 +878,10 @@ leadsRouter.post(
             },
           });
 
-          //UPDATE LEAD STATUS → CLOSED
+          //UPDATE LEAD STATUS 
           await tx.lead.update({
             where: { id: lead.id },
-            data: { status: "CLOSED" },
+            data: { status: LeadStatus.WON },   // status: "CLOSE" -- old status.
           });
 
           //STATUS HISTORY
@@ -891,7 +889,7 @@ leadsRouter.post(
             data: {
               leadId: lead.id,
               fromStatus: lead.status,
-              toStatus: "CLOSED",
+              toStatus: LeadStatus.WON,
             },
           });
 
@@ -899,7 +897,7 @@ leadsRouter.post(
           await tx.leadActivity.create({
             data: {
               leadId: lead.id,
-              type: "STATUS_CHANGED",
+              type: LeadActivityType.STATUS_CHANGED,
               message: "Lead converted to deal",
               createdById: user.userId,
             },
@@ -942,9 +940,11 @@ leadsRouter.post(
  *                         type: string
  *                         enum:
  *                           - NEW
- *                           - CONTACTED
- *                           - QUALIFIED
- *                           - CLOSED
+ *                           - WARM
+ *                           - HOT
+ *                           - DEAD
+ *                           - WON
+ *                           - LOST
  *                       count:
  *                         type: integer
  *                         example: 10

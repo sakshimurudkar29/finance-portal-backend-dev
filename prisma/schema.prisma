@@ -240,11 +240,11 @@ model Activity {
   @@index([entityType, entityId])
 }
 
-enum DealStage {
+enum DealStage {  //QUALIFIED,PROPOSAL,QUALIFIED  ---> old status used.
   NEW
-  QUALIFIED
-  PROPOSAL
-  NEGOTIATION
+  WARM
+  HOT
+  DEAD
   WON
   LOST
 }
@@ -512,11 +512,13 @@ model ChatMessage {
   createdAt DateTime    @default(now())
 }
 
-enum LeadStatus {
+enum LeadStatus {  //CONTACTED,QUALIFIED,CLOSED  ---> old status used.
   NEW
-  CONTACTED
-  QUALIFIED
-  CLOSED
+  WARM
+  HOT
+  DEAD
+  WON
+  LOST
 }
 
 enum LeadActivityType {

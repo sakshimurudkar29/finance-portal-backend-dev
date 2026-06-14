@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
-import { DealStage } from "@prisma/client";
+import { DealStage, Prisma } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 
@@ -63,7 +63,7 @@ const dealNoteSchema = z.object({
  *                 type: number
  *               stage:
  *                 type: string
- *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *                 enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *               assignedToId:
  *                 type: string
  *               contactId:
@@ -136,7 +136,7 @@ dealRouter.post("/create",
  *         name: stage
  *         schema:
  *           type: string
- *           enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *           enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *       - in: query
  *         name: owner
  *         schema:
@@ -163,7 +163,8 @@ dealRouter.get("/get-deals", async (req, res, next) => {
     const { page, limit, stage, owner } = schema.parse(req.query);
     const skip = (page - 1) * limit;
 
-    const where: any = {
+    // proper typing (removed `any`)
+    const where: Prisma.DealWhereInput = {  //const where: any
       organizationId: user.organizationId,
     };
 
@@ -231,19 +232,19 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
     }
 
     const deal = await prisma.deal.findFirst({
-  where: {
-    id,
-    organizationId: user.organizationId,
-  },
-  include: {
-    contact: true,
-    company: true,
-    assignedTo: true,
-    activities: true,
+      where: {
+        id,
+        organizationId: user.organizationId,
+      },
+      include: {
+        contact: true,
+        company: true,
+        assignedTo: true,
+        activities: true,
 
-    whatsappConversations: true, // add if relation exists
-  },
-});
+        whatsappConversations: true, // add if relation exists
+      },
+    });
 
     if (!deal) {
       return next(AppError.notFound("Deal not found"));
@@ -284,7 +285,7 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
  *                 type: number
  *               stage:
  *                 type: string
- *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *                 enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *               assignedToId:
  *                 type: string
  *               contactId:
@@ -324,6 +325,12 @@ dealRouter.patch("/update-deal/:id",
 
         if (!existing) {
           return next(AppError.notFound("Deal not found"));
+        }
+
+        if (existing.stage === "WON" || existing.stage === "LOST") {
+          return next(
+            AppError.badRequest("Closed deals cannot be updated")
+          );
         }
 
         const updated = await prisma.deal.update({
@@ -409,19 +416,28 @@ dealRouter.post(
           return next(AppError.notFound("Deal not found"));
         }
 
-        // ✅ UPDATED: use transaction + history
+        // use transaction + history
         await prisma.$transaction([
           prisma.deal.update({
             where: { id },
             data: { assignedToId },
           }),
 
-          // ✅ ADDED: assignment history
+          //assignment history
           prisma.dealAssignment.create({
             data: {
               dealId: id,
               assignedToId,
               assignedById: user.userId,
+            },
+          }),
+
+          //NEW 
+          prisma.dealActivity.create({
+            data: {
+              dealId: id,
+              type: "ASSIGNED",
+              message: `Deal assigned to ${assignedToId}`,
             },
           }),
         ]);
@@ -533,9 +549,9 @@ dealRouter.post(
  *                         type: string
  *                         enum:
  *                           - NEW
- *                           - QUALIFIED
- *                           - PROPOSAL
- *                           - NEGOTIATION
+ *                           - WARM
+ *                           - HOT
+ *                           - DEAD
  *                           - WON
  *                           - LOST
  *                       count:
