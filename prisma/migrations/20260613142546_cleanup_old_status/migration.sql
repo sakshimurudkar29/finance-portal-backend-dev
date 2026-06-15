@@ -8,6 +8,15 @@
 -- AlterEnum
 BEGIN;
 CREATE TYPE "DealStage_new" AS ENUM ('NEW', 'WARM', 'HOT', 'DEAD', 'WON', 'LOST');
+UPDATE "Deal" SET "stage" = 'WARM' WHERE "stage" = 'QUALIFIED';
+UPDATE "Deal" SET "stage" = 'HOT' WHERE "stage" = 'PROPOSAL';
+UPDATE "Deal" SET "stage" = 'DEAD' WHERE "stage" = 'NEGOTIATION';
+UPDATE "DealActivity" SET "oldStage" = 'WARM' WHERE "oldStage" = 'QUALIFIED';
+UPDATE "DealActivity" SET "oldStage" = 'HOT' WHERE "oldStage" = 'PROPOSAL';
+UPDATE "DealActivity" SET "oldStage" = 'DEAD' WHERE "oldStage" = 'NEGOTIATION';
+UPDATE "DealActivity" SET "newStage" = 'WARM' WHERE "newStage" = 'QUALIFIED';
+UPDATE "DealActivity" SET "newStage" = 'HOT' WHERE "newStage" = 'PROPOSAL';
+UPDATE "DealActivity" SET "newStage" = 'DEAD' WHERE "newStage" = 'NEGOTIATION';
 ALTER TABLE "Deal" ALTER COLUMN "stage" TYPE "DealStage_new" USING ("stage"::text::"DealStage_new");
 ALTER TABLE "DealActivity" ALTER COLUMN "oldStage" TYPE "DealStage_new" USING ("oldStage"::text::"DealStage_new");
 ALTER TABLE "DealActivity" ALTER COLUMN "newStage" TYPE "DealStage_new" USING ("newStage"::text::"DealStage_new");
@@ -19,6 +28,15 @@ COMMIT;
 -- AlterEnum
 BEGIN;
 CREATE TYPE "LeadStatus_new" AS ENUM ('NEW', 'WARM', 'HOT', 'DEAD', 'WON', 'LOST');
+UPDATE "Lead" SET "status" = 'WARM' WHERE "status" = 'CONTACTED';
+UPDATE "Lead" SET "status" = 'HOT' WHERE "status" = 'QUALIFIED';
+UPDATE "Lead" SET "status" = 'LOST' WHERE "status" = 'CLOSED';
+UPDATE "LeadStatusHistory" SET "fromStatus" = 'WARM' WHERE "fromStatus" = 'CONTACTED';
+UPDATE "LeadStatusHistory" SET "fromStatus" = 'HOT' WHERE "fromStatus" = 'QUALIFIED';
+UPDATE "LeadStatusHistory" SET "fromStatus" = 'LOST' WHERE "fromStatus" = 'CLOSED';
+UPDATE "LeadStatusHistory" SET "toStatus" = 'WARM' WHERE "toStatus" = 'CONTACTED';
+UPDATE "LeadStatusHistory" SET "toStatus" = 'HOT' WHERE "toStatus" = 'QUALIFIED';
+UPDATE "LeadStatusHistory" SET "toStatus" = 'LOST' WHERE "toStatus" = 'CLOSED';
 ALTER TABLE "Lead" ALTER COLUMN "status" DROP DEFAULT;
 ALTER TABLE "Lead" ALTER COLUMN "status" TYPE "LeadStatus_new" USING ("status"::text::"LeadStatus_new");
 ALTER TABLE "LeadStatusHistory" ALTER COLUMN "fromStatus" TYPE "LeadStatus_new" USING ("fromStatus"::text::"LeadStatus_new");
