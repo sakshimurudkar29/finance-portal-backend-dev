@@ -604,3 +604,122 @@ dealRouter.get("/pipeline-stats", async (req, res, next) => {
     return next(err);
   }
 });
+
+
+/**
+ * @openapi
+ * /api/deals/{id}/create-invoice:
+ *   post:
+ *     tags: [Deals]
+ *     summary: Create invoice from a WON deal
+ *     description: Creates a draft invoice using deal data. Only allowed if deal stage is WON.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Invoice created successfully
+ *       400:
+ *         description: Deal not WON or invoice already exists
+ *       404:
+ *         description: Deal not found
+ */
+dealRouter.post(
+  "/:id/create-invoice",
+  withActivityLog({
+    entityType: "DEAL",
+    type: "INVOICE_CREATED",
+    message: () => `Invoice created from deal`,
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const { id } = req.params;
+
+        if (!user.organizationId) {
+          return next(AppError.badRequest("Invalid organization"));
+        }
+
+        // Get deal
+        const deal = await prisma.deal.findFirst({
+          where: {
+            id,
+            organizationId: user.organizationId,
+          },
+          include: {
+            contact: true,
+            company: true,
+          },
+        });
+
+        if (!deal) {
+          return next(AppError.notFound("Deal not found"));
+        }
+
+        //Validate WON stage
+        if (deal.stage !== "WON") {
+          return next(
+            AppError.badRequest("Invoice can only be created for WON deals")
+          );
+        }
+
+        // Prevent duplicate invoice (IMPORTANT FIX)
+        const existingInvoice = await prisma.invoice.findFirst({
+          where: {
+            dealId: deal.id,
+            organizationId: user.organizationId,
+          },
+        });
+
+        if (existingInvoice) {
+          return next(
+            AppError.badRequest("Invoice already exists for this deal")
+          );
+        }
+
+        // Prepare client name (SAFE FALLBACK)
+        const clientName =
+          deal.contact?.name ??
+          deal.company?.name ??
+          deal.name ??
+          "Unknown Client";
+
+        // Create invoice
+        const invoice = await prisma.invoice.create({
+          data: {
+            organizationId: user.organizationId,
+            clientName,
+            dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            status: "DRAFT",
+
+            //relation
+            dealId: deal.id,
+
+            items: {
+              create: [
+                {
+                  description: deal.name,
+                  quantity: 1,
+                  price: deal.amount,
+                },
+              ],
+            },
+          },
+          include: {
+            items: true,
+          },
+        });
+
+        return res.status(201).json(invoice);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);

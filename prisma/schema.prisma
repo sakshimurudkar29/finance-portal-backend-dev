@@ -286,6 +286,7 @@ model Deal {
   Task                  Task[]
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
+  invoices Invoice[] 
 }
 
 model DealActivity {
@@ -574,6 +575,8 @@ model Invoice {
   clientName     String
   dueDate        DateTime
   status         InvoiceStatus
+  dealId         String?      
+  deal           Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   items          InvoiceItem[]
