@@ -47,6 +47,7 @@ import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
 import { communicationRouter } from "./routes/communication";
+import { projectRouter } from "./routes/project";
 
 
 const app = express();
@@ -243,6 +244,13 @@ app.use(
   "/marketing/campaigns",
   requireAuth,
   campaignRouter
+);
+
+app.use(
+  "/projects",
+  requireAuth,
+  requireOrganization,
+  projectRouter
 );
 
 app.use('/tasks',requireAuth, taskRouter)
