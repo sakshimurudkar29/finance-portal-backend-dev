@@ -42,6 +42,7 @@ model Organization {
   calls                 Call[]
   meetings              Meeting[]
   projects              Project[]
+  clients               Client[]
 }
 
 model Company {
@@ -285,6 +286,7 @@ model Deal {
 
   leadId String?
   lead   Lead?   @relation(fields: [leadId], references: [id])
+  createClient Boolean @default(false)
 
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -835,8 +837,9 @@ model Contact {
 
   companyId String? // future use
 
-  //NEW RELATION (non-breaking)
   company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   organizationId String
 
@@ -853,6 +856,22 @@ model Contact {
   @@unique([email, organizationId])
   @@index([organizationId])
   @@index([companyId])
+}
+
+model Client {
+  id             String       @id @default(cuid())
+  name           String
+  email          String?
+  phone          String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  contacts       Contact[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
 }
 
 model Task {

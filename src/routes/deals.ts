@@ -25,6 +25,7 @@ const updateDealSchema = z.object({
   assignedToId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
+  createClient: z.boolean().optional(),
 });
 
 
@@ -258,7 +259,6 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
 
 
 // UPDATE DEAL (WITH STAGE CHANGE LOG)
-
 /**
  * @openapi
  * /api/deals/update-deal/{id}:
@@ -292,6 +292,9 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
  *                 type: string
  *               companyId:
  *                 type: string
+ *               createClient:              
+ *                 type: boolean
+ *                 description: If true, creates a Client when deal is WON
  *     responses:
  *       200:
  *         description: Deal updated
@@ -333,12 +336,53 @@ dealRouter.patch("/update-deal/:id",
           );
         }
 
-        const updated = await prisma.deal.update({
-          where: { id },
-          data: input,
+      
+        const updated = await prisma.$transaction(async (tx) => {
+
+          const updatedDeal = await tx.deal.update({
+            where: { id },
+            data: input,
+          });
+
+          // CLIENT CREATION LOGIC ADDED
+          if (
+            input.stage === "WON" &&
+            existing.stage !== "WON" && // prevent duplicate trigger
+            updatedDeal.contactId != null
+          ) {
+             const contact = await tx.contact.findFirst({
+              where: {
+                id: updatedDeal.contactId,
+                organizationId: user.organizationId!, 
+              },
+            });
+
+            if (
+              contact &&
+              !contact.clientId &&
+              (input.createClient ?? false) 
+            ) {
+              const client = await tx.client.create({
+                data: {
+                  name: contact.name,
+                  email: contact.email,
+                  phone: contact.phone,
+                  organizationId: user.organizationId!,
+                },
+              });
+
+              //LINK CONTACT → CLIENT
+              await tx.contact.update({
+                where: { id: contact.id },
+                data: { clientId: client.id },
+              });
+            }
+          }
+
+          return updatedDeal;
         });
 
-        // ✅ STAGE CHANGE LOGIC
+        // STAGE CHANGE LOGIC
         if (input.stage && input.stage !== existing.stage) {
           await prisma.dealActivity.create({
             data: {
