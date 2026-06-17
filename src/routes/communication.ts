@@ -132,3 +132,93 @@ communicationRouter.get("/inbox", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /api/communications/stats:
+ *   get:
+ *     tags: [Communications]
+ *     summary: Get communication statistics for today
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Communication statistics
+ */
+communicationRouter.get('/stats', async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(
+        AppError.badRequest('Organization ID missing')
+      );
+    }
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+
+    const organizationId = user.organizationId;
+
+    const [
+      emailsSent,
+      whatsAppMessages,
+      calls,
+      meetings,
+    ] = await Promise.all([
+      prisma.email.count({
+        where: {
+          organizationId,
+          createdAt: {
+            gte: start,
+            lte: end,
+          },
+        },
+      }),
+
+      prisma.whatsAppMessage.count({
+        where: {
+          conversation: {
+            organizationId,
+          },
+          createdAt: {
+            gte: start,
+            lte: end,
+          },
+        },
+      }),
+
+      prisma.call.count({
+        where: {
+          organizationId,
+          createdAt: {
+            gte: start,
+            lte: end,
+          },
+        },
+      }),
+
+      prisma.meeting.count({
+        where: {
+          organizationId,
+          createdAt: {
+            gte: start,
+            lte: end,
+          },
+        },
+      }),
+    ]);
+
+    return res.status(200).json({
+      emailsSent,
+      whatsAppMessages,
+      calls,
+      meetings,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});

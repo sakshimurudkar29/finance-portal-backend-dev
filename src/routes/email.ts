@@ -18,6 +18,16 @@ const sendEmailSchema = z.object({
   contactId: z.string().optional(),
 });
 
+const bulkEmailSchema = z.object({
+  emails: z.array(z.string().email()).min(1),
+  subject: z.string().min(1),
+  body: z.string().min(1),
+  templateId: z.string().optional().nullable(),
+  leadId: z.string().optional().nullable(),
+  dealId: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+});
+
 
 /**
  * @openapi
@@ -178,6 +188,112 @@ emailRouter.post("/send", async (req, res, next) => {
   } catch (err) {
     //console.error(" EMAIL ERROR:", err); 
     next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /email/send-bulk:
+ *   post:
+ *     tags: [Email]
+ *     summary: Send bulk emails
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - emails
+ *               - subject
+ *               - body
+ *             properties:
+ *               emails:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: email
+ *               subject:
+ *                 type: string
+ *               body:
+ *                 type: string
+ *               templateId:
+ *                 type: string
+ *                 nullable: true
+ *               leadId:
+ *                 type: string
+ *                 nullable: true
+ *               dealId:
+ *                 type: string
+ *                 nullable: true
+ *               contactId:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       200:
+ *         description: Bulk emails sent
+ */
+emailRouter.post("/send-bulk", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        error: "User is not associated with an organization",
+      });
+    }
+
+    const input = bulkEmailSchema.parse(req.body);
+
+    const results = [];
+
+    for (const email of input.emails) {
+      try {
+        const result = await sendEmail({
+          to: email,
+          subject: input.subject,
+          body: input.body,
+        });
+
+        await prisma.email.create({
+          data: {
+            organizationId,
+            to: email,
+            subject: input.subject,
+            body: input.body,
+            templateId: input.templateId ?? null,
+            leadId: input.leadId ?? null,
+            dealId: input.dealId ?? null,
+            contactId: input.contactId ?? null,
+            sentById: user.userId ?? null,
+            providerMessageId: result.data?.id ?? null,
+            status: "SENT",
+          },
+        });
+
+        results.push({
+          email,
+          status: "SENT",
+        });
+      } catch (error) {
+        results.push({
+          email,
+          status: "FAILED",
+        });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      total: input.emails.length,
+      results,
+    });
+  } catch (error) {
+    next(error);
   }
 });
 

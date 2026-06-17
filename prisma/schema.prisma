@@ -41,8 +41,7 @@ model Organization {
   whatsAppConversations WhatsAppConversation[]
   calls                 Call[]
   meetings              Meeting[]
-  projects              Project[]
-  clients               Client[]
+  teamMessages          TeamMessage[]
 }
 
 model Company {
@@ -130,6 +129,8 @@ model User {
   dealNotes               DealNote[]
   dealAssignmentsTo       DealAssignment[]         @relation("DealAssignedTo")
   dealAssignmentsBy       DealAssignment[]         @relation("DealAssignedBy")
+  sentTeamMessages        TeamMessage[]            @relation("TeamMessageSender")
+  receivedTeamMessages    TeamMessage[]            @relation("TeamMessageReceiver")
 
   @@index([organizationId])
 }
@@ -957,7 +958,7 @@ model WhatsAppConversation {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   messages          WhatsAppMessage[]
-  
+
   @@unique([organizationId, phoneNumber])
   @@index([organizationId])
   @@index([phoneNumber])
@@ -977,11 +978,9 @@ model WhatsAppMessage {
   metaId    String?
   createdAt DateTime          @default(now())
 
-  @@index([conversationId])
   @@unique([metaId])
+  @@index([conversationId])
 }
-
-
 
 enum CallOutcome {
   CONNECTED
@@ -1040,4 +1039,37 @@ model Meeting {
   @@index([leadId])
   @@index([dealId])
   @@index([contactId])
+}
+
+enum TeamMessageType {
+  DIRECT
+  CHANNEL
+}
+
+model TeamMessage {
+  id String @id @default(cuid())
+
+  organizationId String
+  senderId       String
+  receiverId     String?
+
+  channel String?
+  content String
+
+  type TeamMessageType
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  sender User @relation("TeamMessageSender", fields: [senderId], references: [id])
+
+  receiver User? @relation("TeamMessageReceiver", fields: [receiverId], references: [id])
+
+  @@index([organizationId])
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([channel])
+  @@index([createdAt])
+  @@index([type])
 }

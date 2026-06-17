@@ -47,8 +47,7 @@ import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
 import { communicationRouter } from "./routes/communication";
-import { projectRouter } from "./routes/project";
-import { documentRouter } from "./routes/document";
+import messagesRouter from "./routes/messages";
 
 
 const app = express();
@@ -268,6 +267,8 @@ app.use("/whatsapp", requireAuth, whatsappRouter);
 app.use("/api/calls", requireAuth, callRouter);
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
+app.use("/message", requireAuth, messagesRouter);
+
 
 
 app.use(errorHandler);
