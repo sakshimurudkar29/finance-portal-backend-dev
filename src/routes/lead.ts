@@ -828,7 +828,7 @@ leadsRouter.post(
   "/:id/convert-to-deal",
   withActivityLog({
     entityType: "LEAD",
-    type: LeadActivityType.STATUS_CHANGED, 
+    type: LeadActivityType.STATUS_CHANGED,
     message: (req: any) =>
       `Lead converted to deal (ID: ${req.params.id})`,
 
@@ -912,7 +912,7 @@ leadsRouter.post(
       }
     }
   )
-);  
+);
 
 /**
  * @openapi
@@ -1009,6 +1009,144 @@ leadsRouter.get("/stats", async (req, res, next) => {
       sourceStats: formattedSource,
     });
   } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/leads/export:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Export leads as CSV
+ *     description: |
+ *       Downloads leads for the authenticated user's organization as a CSV file.
+ *       Supports filtering by status, assigned user, source, and city.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [NEW, WARM, HOT, DEAD, WON, LOST]
+ *         description: Filter leads by status
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *         description: Filter leads by assigned user ID
+ *       - in: query
+ *         name: source
+ *         schema:
+ *           type: string
+ *         description: Filter leads by source
+ *       - in: query
+ *         name: city
+ *         schema:
+ *           type: string
+ *         description: Filter leads by city
+ *     responses:
+ *       200:
+ *         description: CSV file containing leads data
+ *         headers:
+ *           Content-Type:
+ *             schema:
+ *               type: string
+ *               example: text/csv
+ *           Content-Disposition:
+ *             schema:
+ *               type: string
+ *               example: attachment; filename="leads-2026-06-17.csv"
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+leadsRouter.get("/export", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const { status, assignedToId, source, city } = req.query;
+
+    const where: Prisma.LeadWhereInput = {
+      organizationId: user.organizationId,
+    };
+
+    // status filter
+    if (status && Object.values(LeadStatus).includes(status as LeadStatus)) {
+      where.status = status as LeadStatus;
+    }
+
+    // assigned user filter
+    if (assignedToId && typeof assignedToId === "string") {
+      where.assignedToId = assignedToId;
+    }
+
+    //source filter
+    if (source && typeof source === "string") {
+      where.source = source;
+    }
+
+    //city filter
+    if (city && typeof city === "string") {
+      where.city = city;
+    }
+
+    const leads = await prisma.lead.findMany({
+      where,
+      include: {
+        assignedTo: true,
+        tags: true,
+      },
+    });
+
+    // CLEAN CSV FORMAT
+    const formatted = leads.map((l) => ({
+      id: l.id,
+      name: l.name,
+      email: l.email || "N/A",
+      phone: l.phone || "N/A",
+      company: l.company || "N/A",
+      city: l.city || "N/A",
+      source: l.source || "N/A",
+      status: l.status,
+      assignedTo: l.assignedTo?.name || "N/A",
+      tags: l.tags.length > 0 ? l.tags.map((t) => t.label).join(", ") : "N/A",
+      createdAt: l.createdAt.toISOString(),
+
+
+    }));
+    if (formatted.length === 0) {
+      const emptyCSV = `id,name,email,phone,company,city,source,status,assignedTo,tags,createdAt\n`;
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`leads-${new Date().toISOString()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+    const { generateCSV } = await import("../utils/csv");
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+
+    // dynamic filename
+    res.attachment(`leads-${new Date().toISOString()}.csv`);
+
+    return res.send(csv);
+  } catch (err) {
+    console.error("Error exporting leads:", err);
     return next(err);
   }
 });
