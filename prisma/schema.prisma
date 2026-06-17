@@ -169,6 +169,7 @@ enum TaskPriority {
 }
 
 enum ProjectStatus {
+  NEW
   PLANNING
   ACTIVE
   ON_HOLD

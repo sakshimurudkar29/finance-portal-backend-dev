@@ -10,11 +10,12 @@ const createProjectSchema = z.object({
   description: z.string().optional(),
   clientId: z.string().optional(),
   status: z.enum([
-    "PLANNING",
-    "ACTIVE",
-    "ON_HOLD",
-    "COMPLETED",
-  ]).optional(),
+  "NEW",
+  "PENDING",
+  "ACTIVE",
+  "COMPLETED",
+  "CANCELLED",
+]).optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 });
@@ -168,6 +169,25 @@ projectRouter.get("/:id", async (req, res, next) => {
  *         required: true
  *         schema:
  *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               clientId:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *               startDate:
+ *                 type: string
+ *               endDate:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Project updated successfully
