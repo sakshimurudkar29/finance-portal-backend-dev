@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
-import { DealStage } from "@prisma/client";
+import { DealStage, Prisma } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 
@@ -25,6 +25,7 @@ const updateDealSchema = z.object({
   assignedToId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
+  createClient: z.boolean().optional(),
 });
 
 
@@ -63,7 +64,7 @@ const dealNoteSchema = z.object({
  *                 type: number
  *               stage:
  *                 type: string
- *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *                 enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *               assignedToId:
  *                 type: string
  *               contactId:
@@ -136,7 +137,7 @@ dealRouter.post("/create",
  *         name: stage
  *         schema:
  *           type: string
- *           enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *           enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *       - in: query
  *         name: owner
  *         schema:
@@ -163,7 +164,8 @@ dealRouter.get("/get-deals", async (req, res, next) => {
     const { page, limit, stage, owner } = schema.parse(req.query);
     const skip = (page - 1) * limit;
 
-    const where: any = {
+    // proper typing (removed `any`)
+    const where: Prisma.DealWhereInput = {  //const where: any
       organizationId: user.organizationId,
     };
 
@@ -231,19 +233,19 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
     }
 
     const deal = await prisma.deal.findFirst({
-  where: {
-    id,
-    organizationId: user.organizationId,
-  },
-  include: {
-    contact: true,
-    company: true,
-    assignedTo: true,
-    activities: true,
+      where: {
+        id,
+        organizationId: user.organizationId,
+      },
+      include: {
+        contact: true,
+        company: true,
+        assignedTo: true,
+        activities: true,
 
-    whatsappConversations: true, // add if relation exists
-  },
-});
+        whatsappConversations: true, // add if relation exists
+      },
+    });
 
     if (!deal) {
       return next(AppError.notFound("Deal not found"));
@@ -257,7 +259,6 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
 
 
 // UPDATE DEAL (WITH STAGE CHANGE LOG)
-
 /**
  * @openapi
  * /api/deals/update-deal/{id}:
@@ -284,13 +285,16 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
  *                 type: number
  *               stage:
  *                 type: string
- *                 enum: [NEW, QUALIFIED, PROPOSAL, NEGOTIATION, WON, LOST]
+ *                 enum: [NEW, WARM, HOT, DEAD, WON, LOST]
  *               assignedToId:
  *                 type: string
  *               contactId:
  *                 type: string
  *               companyId:
  *                 type: string
+ *               createClient:              
+ *                 type: boolean
+ *                 description: If true, creates a Client when deal is WON
  *     responses:
  *       200:
  *         description: Deal updated
@@ -326,12 +330,59 @@ dealRouter.patch("/update-deal/:id",
           return next(AppError.notFound("Deal not found"));
         }
 
-        const updated = await prisma.deal.update({
-          where: { id },
-          data: input,
+        if (existing.stage === "WON" || existing.stage === "LOST") {
+          return next(
+            AppError.badRequest("Closed deals cannot be updated")
+          );
+        }
+
+      
+        const updated = await prisma.$transaction(async (tx) => {
+
+          const updatedDeal = await tx.deal.update({
+            where: { id },
+            data: input,
+          });
+
+          // CLIENT CREATION LOGIC ADDED
+          if (
+            input.stage === "WON" &&
+            existing.stage !== "WON" && // prevent duplicate trigger
+            updatedDeal.contactId != null
+          ) {
+             const contact = await tx.contact.findFirst({
+              where: {
+                id: updatedDeal.contactId,
+                organizationId: user.organizationId!, 
+              },
+            });
+
+            if (
+              contact &&
+              !contact.clientId &&
+              (input.createClient ?? false) 
+            ) {
+              const client = await tx.client.create({
+                data: {
+                  name: contact.name,
+                  email: contact.email,
+                  phone: contact.phone,
+                  organizationId: user.organizationId!,
+                },
+              });
+
+              //LINK CONTACT → CLIENT
+              await tx.contact.update({
+                where: { id: contact.id },
+                data: { clientId: client.id },
+              });
+            }
+          }
+
+          return updatedDeal;
         });
 
-        // ✅ STAGE CHANGE LOGIC
+        // STAGE CHANGE LOGIC
         if (input.stage && input.stage !== existing.stage) {
           await prisma.dealActivity.create({
             data: {
@@ -409,19 +460,28 @@ dealRouter.post(
           return next(AppError.notFound("Deal not found"));
         }
 
-        // ✅ UPDATED: use transaction + history
+        // use transaction + history
         await prisma.$transaction([
           prisma.deal.update({
             where: { id },
             data: { assignedToId },
           }),
 
-          // ✅ ADDED: assignment history
+          //assignment history
           prisma.dealAssignment.create({
             data: {
               dealId: id,
               assignedToId,
               assignedById: user.userId,
+            },
+          }),
+
+          //NEW 
+          prisma.dealActivity.create({
+            data: {
+              dealId: id,
+              type: "ASSIGNED",
+              message: `Deal assigned to ${assignedToId}`,
             },
           }),
         ]);
@@ -533,9 +593,9 @@ dealRouter.post(
  *                         type: string
  *                         enum:
  *                           - NEW
- *                           - QUALIFIED
- *                           - PROPOSAL
- *                           - NEGOTIATION
+ *                           - WARM
+ *                           - HOT
+ *                           - DEAD
  *                           - WON
  *                           - LOST
  *                       count:
@@ -584,6 +644,241 @@ dealRouter.get("/pipeline-stats", async (req, res, next) => {
     });
 
     return res.json({ data: formatted });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /api/deals/{id}/create-invoice:
+ *   post:
+ *     tags: [Deals]
+ *     summary: Create invoice from a WON deal
+ *     description: Creates a draft invoice using deal data. Only allowed if deal stage is WON.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Invoice created successfully
+ *       400:
+ *         description: Deal not WON or invoice already exists
+ *       404:
+ *         description: Deal not found
+ */
+dealRouter.post(
+  "/:id/create-invoice",
+  withActivityLog({
+    entityType: "DEAL",
+    type: "INVOICE_CREATED",
+    message: () => `Invoice created from deal`,
+    getEntityId: (req: any) => req.params.id,
+  })(
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.user!;
+        const { id } = req.params;
+
+        if (!user.organizationId) {
+          return next(AppError.badRequest("Invalid organization"));
+        }
+
+        // Get deal
+        const deal = await prisma.deal.findFirst({
+          where: {
+            id,
+            organizationId: user.organizationId,
+          },
+          include: {
+            contact: true,
+            company: true,
+          },
+        });
+
+        if (!deal) {
+          return next(AppError.notFound("Deal not found"));
+        }
+
+        //Validate WON stage
+        if (deal.stage !== "WON") {
+          return next(
+            AppError.badRequest("Invoice can only be created for WON deals")
+          );
+        }
+
+        // Prevent duplicate invoice (IMPORTANT FIX)
+        const existingInvoice = await prisma.invoice.findFirst({
+          where: {
+            dealId: deal.id,
+            organizationId: user.organizationId,
+          },
+        });
+
+        if (existingInvoice) {
+          return next(
+            AppError.badRequest("Invoice already exists for this deal")
+          );
+        }
+
+        // Prepare client name (SAFE FALLBACK)
+        const clientName =
+          deal.contact?.name ??
+          deal.company?.name ??
+          deal.name ??
+          "Unknown Client";
+
+        // Create invoice
+        const invoice = await prisma.invoice.create({
+          data: {
+            organizationId: user.organizationId,
+            clientName,
+            dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            status: "DRAFT",
+
+            //relation
+            dealId: deal.id,
+
+            items: {
+              create: [
+                {
+                  description: deal.name,
+                  quantity: 1,
+                  price: deal.amount,
+                },
+              ],
+            },
+          },
+          include: {
+            items: true,
+          },
+        });
+
+        return res.status(201).json(invoice);
+      } catch (err) {
+        return next(err);
+      }
+    }
+  )
+);
+
+
+/**
+ * @openapi
+ * /api/deals/export:
+ *   get:
+ *     tags:
+ *       - Deals
+ *     summary: Export deals as CSV
+ *     description: |
+ *       Downloads deals for the authenticated user's organization as a CSV file.
+ *       Supports optional filtering by stage and assigned user.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: stage
+ *         schema:
+ *           type: string
+ *           enum: [NEW, WARM, HOT, DEAD, WON, LOST]
+ *         description: Filter deals by stage
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *         description: Filter deals by assigned user ID
+ *     responses:
+ *       200:
+ *         description: CSV file containing deals data
+ *         headers:
+ *           Content-Type:
+ *             schema:
+ *               type: string
+ *               example: text/csv
+ *           Content-Disposition:
+ *             schema:
+ *               type: string
+ *               example: attachment; filename="deals-2026-06-17.csv"
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+dealRouter.get("/export", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const { stage, assignedToId } = req.query;
+
+    //properly define where
+    const where: Prisma.DealWhereInput = {
+      organizationId: user.organizationId,
+    };
+
+    //stage filter
+    if (stage && Object.values(DealStage).includes(stage as DealStage)) {
+      where.stage = stage as DealStage;
+    }
+
+    //assigned user filter
+    if (assignedToId && typeof assignedToId === "string") {
+      where.assignedToId = assignedToId;
+    }
+
+    const deals = await prisma.deal.findMany({
+      where,
+      include: {
+        contact: true,
+        company: true,
+        assignedTo: true,
+      },
+    });
+
+    const formatted = deals.map((d) => ({
+      id: d.id,
+      name: d.name,
+      amount: d.amount,
+      stage: d.stage,
+      contact: d.contact?.name || "N/A",
+      company: d.company?.name || "N/A",
+      assignedTo: d.assignedTo?.name || "N/A",
+      createdAt: d.createdAt.toISOString(),
+    }));
+    
+    if (formatted.length === 0) {
+      const emptyCSV = `id,name,amount,stage,contact,company,assignedTo,createdAt\n`;
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`deals-${new Date().toISOString()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const { generateCSV } = await import("../utils/csv");
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+
+    //dynamic filename 
+    res.attachment(`deals-${new Date().toISOString()}.csv`);
+
+    return res.send(csv);
   } catch (err) {
     return next(err);
   }

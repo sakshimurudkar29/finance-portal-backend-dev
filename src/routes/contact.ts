@@ -7,6 +7,7 @@ import { prisma } from "../lib/prisma";
 import { canPerform } from "../services/permissionService";
 import { Action } from "../types/permissions";
 import { AppError } from "../shared/error";
+import { Prisma } from "@prisma/client";
 
 export const contactRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -540,6 +541,119 @@ contactRouter.delete("/delete-contact/:id", async (req, res, next) => {
     });
 
     return res.json({ success: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/contact/export:
+ *   get:
+ *     tags:
+ *       - Contact
+ *     summary: Export contacts as CSV
+ *     description: |
+ *       Downloads contacts for the authenticated user's organization as a CSV file.
+ *       Supports optional filtering by company and search (name, email, phone).
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: companyId
+ *         schema:
+ *           type: string
+ *         description: Filter contacts by company ID
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Search contacts by name, email, or phone
+ *     responses:
+ *       200:
+ *         description: CSV file containing contacts data
+ *         headers:
+ *           Content-Type:
+ *             schema:
+ *               type: string
+ *               example: text/csv
+ *           Content-Disposition:
+ *             schema:
+ *               type: string
+ *               example: attachment; filename="contacts-2026-06-17.csv"
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+contactRouter.get("/export", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const { companyId, search } = req.query;
+
+    const where: Prisma.ContactWhereInput = {
+      organizationId: user.organizationId,
+    };
+
+    //company filter
+    if (companyId && typeof companyId === "string") {
+      where.companyId = companyId;
+    }
+
+    //search filter
+    if (search && typeof search === "string") {
+      where.OR = [
+        { name: { contains: search, mode: "insensitive" } },
+        { email: { contains: search, mode: "insensitive" } },
+        { phone: { contains: search, mode: "insensitive" } },
+      ];
+    }
+
+    const contacts = await prisma.contact.findMany({
+      where,
+      include: {
+        company: true,
+      },
+    });
+
+    //CLEAN FORMAT 
+    const formatted = contacts.map((c) => ({
+      id: c.id,
+      name: c.name,
+      email: c.email || "N/A",
+      phone: c.phone || "N/A",
+      company: c.company?.name || "N/A",
+      createdAt: c.createdAt.toISOString(),
+    }));
+     if (formatted.length === 0) {
+      const emptyCSV = `id,name,email,phone,company,createdAt\n`;
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`contacts-${new Date().toISOString()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const { generateCSV } = await import("../utils/csv");
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+
+    //dynamic filename
+    res.attachment(`contacts-${new Date().toISOString()}.csv`);
+
+    return res.send(csv);
   } catch (err) {
     return next(err);
   }

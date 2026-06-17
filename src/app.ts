@@ -246,6 +246,20 @@ app.use(
   campaignRouter
 );
 
+app.use(
+  "/projects",
+  requireAuth,
+  requireOrganization,
+  projectRouter
+);
+
+app.use(
+  "/documents",
+  requireAuth,
+  requireOrganization,
+  documentRouter
+);
+
 app.use('/tasks',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
 app.use('/hr/attendance',requireAuth, attendanceRouter)
