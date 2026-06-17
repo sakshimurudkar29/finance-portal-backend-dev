@@ -992,4 +992,5 @@ model TeamMessage {
   @@index([receiverId])
   @@index([channel])
   @@index([createdAt])
+  @@index([type])
 }

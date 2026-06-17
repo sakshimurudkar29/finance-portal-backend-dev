@@ -2,12 +2,20 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import express from "express";
 import axios from "axios";
+import { AppError } from "../shared/error";
 
 export const whatsappRouter = express.Router();
 
 const sendMessageSchema = z.object({
   to: z.string().min(10),
   message: z.string().min(1),
+});
+
+const sendTemplateSchema = z.object({
+  to: z.string().min(10),
+  templateName: z.string().min(1),
+  language: z.string().default("en_US"),
+  parameters: z.array(z.string()).default([]),
 });
 
 const webhookSchema = z.object({
@@ -142,6 +150,118 @@ whatsappRouter.post("/send", async (req, res, next) => {
         id: conversation.id,
       },
       data: {},
+    });
+
+    return res.status(200).json({
+      success: true,
+      metaMessageId,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/send-template:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Send approved Meta template message
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - to
+ *               - templateName
+ *             properties:
+ *               to:
+ *                 type: string
+ *                 example: 919876543210
+ *               templateName:
+ *                 type: string
+ *                 example: welcome_template
+ *               language:
+ *                 type: string
+ *                 example: en_US
+ *               parameters:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Template sent successfully
+ */
+whatsappRouter.post("/send-template", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = sendTemplateSchema.parse(req.body);
+
+    const response = await axios.post(
+      `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: input.to,
+        type: "template",
+        template: {
+          name: input.templateName,
+          language: {
+            code: input.language,
+          },
+          components: [
+            {
+              type: "body",
+              parameters: input.parameters.map((value) => ({
+                type: "text",
+                text: value,
+              })),
+            },
+          ],
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    const metaMessageId = response.data?.messages?.[0]?.id;
+
+    let conversation = await prisma.whatsAppConversation.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        phoneNumber: input.to,
+      },
+    });
+
+    if (!conversation) {
+      conversation = await prisma.whatsAppConversation.create({
+        data: {
+          organizationId: user.organizationId,
+          phoneNumber: input.to,
+          metaPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+        },
+      });
+    }
+
+    await prisma.whatsAppMessage.create({
+      data: {
+        conversationId: conversation.id,
+        direction: "OUTBOUND",
+        message: `Template: ${input.templateName}`,
+        metaId: metaMessageId,
+      },
     });
 
     return res.status(200).json({
@@ -385,7 +505,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
  */
 whatsappRouter.get("/conversations", async (req, res, next) => {
   try {
-    const user = req.user as any;
+    const user = req.user!;
     if (!user?.organizationId) {
       return res.status(400).json({
         success: false,
@@ -476,7 +596,7 @@ whatsappRouter.get(
 
       const { id } = paramsSchema.parse(req.params);
 
-      const user = req.user as any;
+      const user = req.user!;
       if (!user?.organizationId) {
         return res.status(400).json({
           success: false,
