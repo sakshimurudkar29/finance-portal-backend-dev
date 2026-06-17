@@ -7,138 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Organization {
-  id                    String                   @id @default(cuid())
-  name                  String
-  slug                  String                   @unique
-  isActive              Boolean                  @default(true)
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
-  users                 User[]
-  members               OrganizationMembership[]
-  refreshTokens         RefreshToken[]
-  auditLogs             AuditLog[]
-  deals                 Deal[]
-  revenues              Revenue[]
-  expenses              Expense[]
-  financeExpenses       FinanceExpense[]
-  marketing             MarketingSpend[]
-  campaigns             Campaign[]
-  employees             Employee[]
-  knowledgeCategories KnowledgeCategory[]
-  knowledgeArticles   Knowledge[]
-  inventories           Inventory[]
-  chatSessions          ChatSession[]
-  leads                 Lead[]
-  contacts              Contact[]
-  companies             Company[]
-  savedFilters          SavedFilter[]
-  fileUploads           FileUpload[]
-  tasks                 Task[]
-  emails                Email[]
-  emailTemplates        EmailTemplate[]
-  invoices              Invoice[]
-  dealActivities        DealActivity[]
-  activities            Activity[]
-  whatsAppConversations WhatsAppConversation[]
-  calls                 Call[]
-  meetings              Meeting[]
-  teamMessages          TeamMessage[]
-  projects              Project[]
-  clients               Client[]
-}
-
-model Company {
-  id             String       @id @default(cuid())
-  name           String
-  industry       String?
-  website        String?
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contacts       Contact[]
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  Deal           Deal[]
-
-  @@index([organizationId])
-}
-
-model OrganizationMembership {
-  id             String   @id @default(cuid())
-  organizationId String
-  userId         String
-  roleId         String
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
-
-  @@unique([organizationId, userId])
-  @@index([organizationId, roleId])
-  @@index([userId])
-}
-
-model RefreshToken {
-  id             String    @id @default(cuid())
-  organizationId String?
-  userId         String
-  tokenHash      String    @unique
-  expiresAt      DateTime
-  revokedAt      DateTime?
-  createdAt      DateTime  @default(now())
-
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, organizationId])
-  @@index([expiresAt])
-}
-
-model User {
-  id                      String                   @id @default(cuid())
-  email                   String                   @unique
-  password                String
-  name                    String
-  role                    Role                     @relation(fields: [roleId], references: [id])
-  roleId                  String
-  organizationId          String?
-  organization            Organization?            @relation(fields: [organizationId], references: [id])
-  designation             String?
-  companyName             String?
-  companyAbout            String?
-  businessType            String?
-  employee                Employee?
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  auditLogs               AuditLog[]
-  chatSessions            ChatSession[]
-  memberships             OrganizationMembership[]
-  refreshTokens           RefreshToken[]
-  assignedDeals           Deal[] // OPTIONAL 
-  assignedLeads           Lead[]                   @relation("LeadAssignedTo")
-  createdLeadNotes        LeadNote[]               @relation("LeadNoteCreatedBy")
-  leadActivities          LeadActivity[]           @relation("LeadActivityCreatedBy")
-  leadAssignments         LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
-  savedLeadFilters        SavedFilter[]
-  assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
-  assignedTasks           Task[]                   @relation("TaskAssignedTo")
-  fileUploads             FileUpload[]
-  submittedExpenses       FinanceExpense[]
-  sentEmails              Email[]
-  projectMemberships      ProjectMember[]
-  activities              Activity[]               @relation("UserActivities")
-  dealNotes               DealNote[]
-  dealAssignmentsTo       DealAssignment[]         @relation("DealAssignedTo")
-  dealAssignmentsBy       DealAssignment[]         @relation("DealAssignedBy")
-  sentTeamMessages        TeamMessage[]            @relation("TeamMessageSender")
-  receivedTeamMessages    TeamMessage[]            @relation("TeamMessageReceiver")
-
-  @@index([organizationId])
-}
-
 enum FileUploadStatus {
   PROCESSING
   DONE
@@ -154,17 +22,13 @@ enum FileDetectedType {
 
 enum TaskStatus {
   TODO
-
   IN_PROGRESS
-
   DONE
 }
 
 enum TaskPriority {
   LOW
-
   MEDIUM
-
   HIGH
 }
 
@@ -174,6 +38,150 @@ enum ProjectStatus {
   ACTIVE
   ON_HOLD
   COMPLETED
+}
+
+enum ActivityEntityType {
+  LEAD
+  DEAL
+  CONTACT
+  COMPANY
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+model Organization {
+  id                    String                   @id @default(cuid())
+  name                  String
+  slug                  String                   @unique
+  isActive              Boolean                  @default(true)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  activities            Activity[]
+  auditLogs             AuditLog[]
+  calls                 Call[]
+  campaigns             Campaign[]
+  employees             Employee[]
+  inventories           Inventory[]
+  knowledgeCategories   KnowledgeCategory[]
+  knowledgeArticles     Knowledge[]
+  chatSessions          ChatSession[]
+  companies             Company[]
+  contacts              Contact[]
+  deals                 Deal[]
+  dealActivities        DealActivity[]
+  emails                Email[]
+  emailTemplates        EmailTemplate[]
+  expenses              Expense[]
+  fileUploads           FileUpload[]
+  financeExpenses       FinanceExpense[]
+  invoices              Invoice[]
+  leads                 Lead[]
+  marketing             MarketingSpend[]
+  meetings              Meeting[]
+  teamMessages          TeamMessage[]
+  projects              Project[]
+  clients               Client[]
+  members               OrganizationMembership[]
+  refreshTokens         RefreshToken[]
+  revenues              Revenue[]
+  savedFilters          SavedFilter[]
+  tasks                 Task[]
+  users                 User[]
+  whatsAppConversations WhatsAppConversation[]
+}
+
+model Company {
+  id             String       @id @default(cuid())
+  name           String
+  industry       String?
+  website        String?
+  organizationId String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contacts       Contact[]
+  Deal           Deal[]
+
+  @@index([organizationId])
+}
+
+model OrganizationMembership {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  roleId         String
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           Role         @relation(fields: [roleId], references: [id])
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, roleId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id             String        @id @default(cuid())
+  organizationId String?
+  userId         String
+  tokenHash      String        @unique
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId])
+  @@index([expiresAt])
+}
+
+model User {
+  id                      String                   @id @default(cuid())
+  email                   String                   @unique
+  password                String
+  name                    String
+  designation             String?
+  companyName             String?
+  companyAbout            String?
+  businessType            String?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  roleId                  String
+  organizationId          String?
+  activities              Activity[]               @relation("UserActivities")
+  auditLogs               AuditLog[]
+  chatSessions            ChatSession[]
+  assignedDeals           Deal[]
+  dealAssignmentsBy       DealAssignment[]         @relation("DealAssignedBy")
+  dealAssignmentsTo       DealAssignment[]         @relation("DealAssignedTo")
+  dealNotes               DealNote[]
+  sentEmails              Email[]
+  employee                Employee?
+  fileUploads             FileUpload[]
+  submittedExpenses       FinanceExpense[]
+  assignedLeads           Lead[]                   @relation("LeadAssignedTo")
+  leadActivities          LeadActivity[]           @relation("LeadActivityCreatedBy")
+  leadAssignments         LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
+  assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
+  createdLeadNotes        LeadNote[]               @relation("LeadNoteCreatedBy")
+  memberships             OrganizationMembership[]
+  projectMemberships      ProjectMember[]
+  sentTeamMessages        TeamMessage[]            @relation("TeamMessageSender")
+  receivedTeamMessages    TeamMessage[]            @relation("TeamMessageReceiver")
+  refreshTokens           RefreshToken[]
+  savedLeadFilters        SavedFilter[]
+  assignedTasks           Task[]                   @relation("TaskAssignedTo")
+  organization            Organization?            @relation(fields: [organizationId], references: [id])
+  role                    Role                     @relation(fields: [roleId], references: [id])
+
+  @@index([organizationId])
 }
 
 model FileUpload {
@@ -197,8 +205,8 @@ model FileUpload {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy     User             @relation(fields: [uploadedById], references: [id])
 
   @@index([organizationId])
   @@index([uploadedById])
@@ -208,13 +216,13 @@ model FileUpload {
 
 model AuditLog {
   id             String        @id @default(cuid())
-  user           User?         @relation(fields: [userId], references: [id])
   userId         String?
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id])
   action         String
   metadata       Json?
   createdAt      DateTime      @default(now())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  user           User?         @relation(fields: [userId], references: [id])
 
   @@index([organizationId, createdAt])
 }
@@ -223,36 +231,24 @@ model Role {
   id          String                   @id @default(cuid())
   name        String                   @unique
   description String?
-  users       User[]
-  memberships OrganizationMembership[]
   createdAt   DateTime                 @default(now())
   updatedAt   DateTime                 @updatedAt
-}
-
-enum ActivityEntityType {
-  LEAD
-  DEAL
-  CONTACT
-  COMPANY
+  memberships OrganizationMembership[]
+  users       User[]
 }
 
 model Activity {
-  id String @id @default(cuid())
-
+  id             String             @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  entityType ActivityEntityType // ADDED
-  entityId   String // ADDED
-
-  type    String
-  message String
-
-  createdById String?
-  createdBy   User?   @relation("UserActivities", fields: [createdById], references: [id], onDelete: SetNull)
-
-  metadata  Json?
-  createdAt DateTime @default(now())
+  entityType     ActivityEntityType
+  entityId       String
+  type           String
+  message        String
+  createdById    String?
+  metadata       Json?
+  createdAt      DateTime           @default(now())
+  createdBy      User?              @relation("UserActivities", fields: [createdById], references: [id])
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([entityType, entityId])
@@ -347,71 +343,58 @@ model ProjectMember {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([projectId, userId])
 }
 
 model DealActivity {
   id             String        @id @default(cuid())
   dealId         String
-  deal           Deal          @relation(fields: [dealId], references: [id], onDelete: Cascade)
   type           String
   message        String
   oldStage       DealStage?
   newStage       DealStage?
   createdAt      DateTime      @default(now())
-  Organization   Organization? @relation(fields: [organizationId], references: [id])
   organizationId String?
+  deal           Deal          @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  Organization   Organization? @relation(fields: [organizationId], references: [id])
 }
 
 model DealSnapshot {
   id       String   @id @default(cuid())
-  deal     Deal     @relation(fields: [dealId], references: [id])
   dealId   String
   asOfDate DateTime
   stage    String
   amount   Float
   currency String
+  deal     Deal     @relation(fields: [dealId], references: [id])
 }
 
-//Deal notes model
 model DealNote {
-  id String @id @default(cuid())
-
-  dealId String
-  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
-
+  id          String   @id @default(cuid())
+  dealId      String
   createdById String
-  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
-
-  note      String
-  createdAt DateTime @default(now())
+  note        String
+  createdAt   DateTime @default(now())
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  deal        Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@index([dealId, createdAt])
 }
 
-// OPTIONAL: Deal Assignment History
 model DealAssignment {
-  id String @id @default(cuid())
-
-  dealId String
-  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
-
+  id           String   @id @default(cuid())
+  dealId       String
   assignedToId String
-  assignedTo   User   @relation("DealAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict) // ✅ FIXED
-
   assignedById String?
-  assignedBy   User?   @relation("DealAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull) // ✅ FIXED
-
-  assignedAt DateTime @default(now())
+  assignedAt   DateTime @default(now())
+  assignedBy   User?    @relation("DealAssignedBy", fields: [assignedById], references: [id])
+  assignedTo   User     @relation("DealAssignedTo", fields: [assignedToId], references: [id])
+  deal         Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@index([dealId, assignedAt])
 }
 
 model Revenue {
   id             String        @id @default(cuid())
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id])
   externalId     String?       @unique
   sourceSystem   String
   date           DateTime
@@ -419,14 +402,14 @@ model Revenue {
   currency       String
   segment        String?
   createdAt      DateTime      @default(now())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId, date])
 }
 
 model Expense {
   id             String        @id @default(cuid())
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id])
   externalId     String?       @unique
   sourceSystem   String
   date           DateTime
@@ -434,64 +417,49 @@ model Expense {
   currency       String
   category       String?
   createdAt      DateTime      @default(now())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId, date])
 }
 
 model FinanceExpense {
-  id String @id @default(cuid())
-
+  id             String                 @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  submittedById String
-  submittedBy   User   @relation(fields: [submittedById], references: [id], onDelete: Cascade)
-
-  category FinanceExpenseCategory
-  status   FinanceExpenseStatus   @default(PENDING)
-
-  amount      Float
-  description String?
-
-  expenseDate DateTime
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  submittedById  String
+  category       FinanceExpenseCategory
+  status         FinanceExpenseStatus   @default(PENDING)
+  amount         Float
+  description    String?
+  expenseDate    DateTime
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submittedBy    User                   @relation(fields: [submittedById], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([submittedById])
   @@index([status])
 }
 
-enum CampaignStatus {
-  DRAFT
-  ACTIVE
-  PAUSED
-  COMPLETED
-}
-
 model Campaign {
-  id             String       @id @default(cuid())
+  id             String         @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  name      String
-  budget    Float
-  channel   String
-  startDate DateTime
-  endDate   DateTime
-  status    CampaignStatus @default(DRAFT)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  name           String
+  budget         Float
+  channel        String
+  startDate      DateTime
+  endDate        DateTime
+  status         CampaignStatus @default(DRAFT)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
 }
 
 model MarketingSpend {
   id             String        @id @default(cuid())
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id])
   externalId     String?       @unique
   sourceSystem   String
   date           DateTime
@@ -500,14 +468,14 @@ model MarketingSpend {
   amount         Float
   currency       String
   createdAt      DateTime      @default(now())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId, date])
 }
 
 model Inventory {
   id             String              @id @default(cuid())
-  organizationId String?
-  organization   Organization?       @relation(fields: [organizationId], references: [id])
   externalId     String?             @unique
   sourceSystem   String
   sku            String
@@ -517,6 +485,8 @@ model Inventory {
   unitCost       Float
   currency       String
   createdAt      DateTime            @default(now())
+  organizationId String?
+  organization   Organization?       @relation(fields: [organizationId], references: [id])
   snapshots      InventorySnapshot[]
 
   @@index([organizationId, createdAt])
@@ -524,10 +494,10 @@ model Inventory {
 
 model InventorySnapshot {
   id          String    @id @default(cuid())
-  inventory   Inventory @relation(fields: [inventoryId], references: [id])
   inventoryId String
   asOfDate    DateTime
   quantity    Int
+  inventory   Inventory @relation(fields: [inventoryId], references: [id])
 }
 
 model ForecastSnapshot {
@@ -553,13 +523,13 @@ model Recommendation {
 model ChatSession {
   id             String        @id @default(cuid())
   userId         String
-  organizationId String?
-  user           User          @relation(fields: [userId], references: [id])
-  organization   Organization? @relation(fields: [organizationId], references: [id])
   title          String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  organizationId String?
   messages       ChatMessage[]
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  user           User          @relation(fields: [userId], references: [id])
 
   @@index([organizationId, updatedAt])
 }
@@ -567,13 +537,14 @@ model ChatSession {
 model ChatMessage {
   id        String      @id @default(cuid())
   sessionId String
-  session   ChatSession @relation(fields: [sessionId], references: [id])
   role      String
   content   String
   provider  String?
   model     String?
   createdAt DateTime    @default(now())
+  session   ChatSession @relation(fields: [sessionId], references: [id])
 }
+
 
 enum LeadStatus {
   NEW
@@ -989,7 +960,6 @@ enum CallOutcome {
   NO_ANSWER
   VOICEMAIL
 }
-
 model Call {
   id             String       @id @default(cuid())
   organizationId String
@@ -1075,8 +1045,6 @@ model TeamMessage {
   @@index([createdAt])
   @@index([type])
 }
-
-
 model KnowledgeCategory {
   id             String   @id @default(cuid())
   name           String
