@@ -767,3 +767,119 @@ dealRouter.post(
     }
   )
 );
+
+
+/**
+ * @openapi
+ * /api/deals/export:
+ *   get:
+ *     tags:
+ *       - Deals
+ *     summary: Export deals as CSV
+ *     description: |
+ *       Downloads deals for the authenticated user's organization as a CSV file.
+ *       Supports optional filtering by stage and assigned user.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: stage
+ *         schema:
+ *           type: string
+ *           enum: [NEW, WARM, HOT, DEAD, WON, LOST]
+ *         description: Filter deals by stage
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *         description: Filter deals by assigned user ID
+ *     responses:
+ *       200:
+ *         description: CSV file containing deals data
+ *         headers:
+ *           Content-Type:
+ *             schema:
+ *               type: string
+ *               example: text/csv
+ *           Content-Disposition:
+ *             schema:
+ *               type: string
+ *               example: attachment; filename="deals-2026-06-17.csv"
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid organization
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+dealRouter.get("/export", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Invalid organization"));
+    }
+
+    const { stage, assignedToId } = req.query;
+
+    //properly define where
+    const where: Prisma.DealWhereInput = {
+      organizationId: user.organizationId,
+    };
+
+    //stage filter
+    if (stage && Object.values(DealStage).includes(stage as DealStage)) {
+      where.stage = stage as DealStage;
+    }
+
+    //assigned user filter
+    if (assignedToId && typeof assignedToId === "string") {
+      where.assignedToId = assignedToId;
+    }
+
+    const deals = await prisma.deal.findMany({
+      where,
+      include: {
+        contact: true,
+        company: true,
+        assignedTo: true,
+      },
+    });
+
+    const formatted = deals.map((d) => ({
+      id: d.id,
+      name: d.name,
+      amount: d.amount,
+      stage: d.stage,
+      contact: d.contact?.name || "N/A",
+      company: d.company?.name || "N/A",
+      assignedTo: d.assignedTo?.name || "N/A",
+      createdAt: d.createdAt.toISOString(),
+    }));
+    
+    if (formatted.length === 0) {
+      const emptyCSV = `id,name,amount,stage,contact,company,assignedTo,createdAt\n`;
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`deals-${new Date().toISOString()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const { generateCSV } = await import("../utils/csv");
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+
+    //dynamic filename 
+    res.attachment(`deals-${new Date().toISOString()}.csv`);
+
+    return res.send(csv);
+  } catch (err) {
+    return next(err);
+  }
+});
