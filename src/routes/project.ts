@@ -10,14 +10,30 @@ const createProjectSchema = z.object({
   description: z.string().optional(),
   clientId: z.string().optional(),
   status: z.enum([
-    "PLANNING",
-    "ACTIVE",
-    "ON_HOLD",
-    "COMPLETED",
-  ]).optional(),
+  "PLANNING",
+  "ACTIVE",
+  "ON_HOLD",
+  "COMPLETED",
+]).optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 });
+
+const updateProjectSchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  clientId: z.string().optional(),
+  status: z.enum([
+  "PLANNING",
+  "ACTIVE",
+  "ON_HOLD",
+  "COMPLETED",
+]).optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+});
+
+
 
 const addMemberSchema = z.object({
   userId: z.string(),
@@ -168,17 +184,49 @@ projectRouter.get("/:id", async (req, res, next) => {
  *         required: true
  *         schema:
  *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               clientId:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *               startDate:
+ *                 type: string
+ *               endDate:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Project updated successfully
  */
 projectRouter.patch("/:id", async (req, res, next) => {
   try {
+    const body = updateProjectSchema.parse(req.body);
+
     const project = await prisma.project.update({
       where: {
         id: req.params.id,
       },
-      data: req.body,
+      data: {
+        name: body.name,
+        description: body.description,
+        clientId: body.clientId,
+        status: body.status,
+        startDate: body.startDate
+          ? new Date(body.startDate)
+          : undefined,
+        endDate: body.endDate
+          ? new Date(body.endDate)
+          : undefined,
+      },
     });
 
     return res.json(project);
