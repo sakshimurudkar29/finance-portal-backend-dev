@@ -8,6 +8,9 @@ import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
 import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
+import { knowledgeRouter } from "./routes/knowledge";
+
+
 
 
 import {
@@ -270,6 +273,7 @@ app.use("/api/calls", requireAuth, callRouter);
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/message", requireAuth, messagesRouter);
+app.use("/knowledge", knowledgeRouter);
 
 
 
