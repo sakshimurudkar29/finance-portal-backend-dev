@@ -42,6 +42,8 @@ model Organization {
   calls                 Call[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
+  projects              Project[]
+  clients               Client[]
 }
 
 model Company {
@@ -186,12 +188,11 @@ model FileUpload {
   leadsCreated   Int              @default(0)
   rowsIngested   Int              @default(0)
   errorMessage   String?
-  entityType    String?
-  entityId      String?
+  entityType     String?
+  entityId       String?
   processedAt    DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
-  
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
@@ -254,7 +255,7 @@ model Activity {
   @@index([entityType, entityId])
 }
 
-enum DealStage {  //QUALIFIED,PROPOSAL,QUALIFIED  ---> old status used.
+enum DealStage {
   NEW
   WARM
   HOT
@@ -285,8 +286,8 @@ model Deal {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
-  leadId String?
-  lead   Lead?   @relation(fields: [leadId], references: [id])
+  leadId       String?
+  lead         Lead?   @relation(fields: [leadId], references: [id])
   createClient Boolean @default(false)
 
   createdAt       DateTime         @default(now())
@@ -301,25 +302,24 @@ model Deal {
   Task                  Task[]
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
-  invoices Invoice[] 
+  invoices              Invoice[]
 }
 
-
 model Project {
-  id             String          @id @default(cuid())
+  id             String        @id @default(cuid())
   organizationId String
   name           String
   description    String?
   clientId       String?
-  status         ProjectStatus   @default(PLANNING)
+  status         ProjectStatus @default(PLANNING)
   startDate      DateTime?
   endDate        DateTime?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  milestones     ProjectMilestone[]
-  members        ProjectMember[]
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  milestones   ProjectMilestone[]
+  members      ProjectMember[]
 
   @@index([organizationId])
 }
@@ -332,22 +332,21 @@ model ProjectMilestone {
   dueDate     DateTime?
   createdAt   DateTime  @default(now())
 
-  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
 }
 
 model ProjectMember {
-  id         String   @id @default(cuid())
-  projectId  String
-  userId     String
+  id        String @id @default(cuid())
+  projectId String
+  userId    String
 
-  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
 }
-
 
 model DealActivity {
   id             String        @id @default(cuid())
@@ -573,7 +572,7 @@ model ChatMessage {
   createdAt DateTime    @default(now())
 }
 
-enum LeadStatus {  //CONTACTED,QUALIFIED,CLOSED  ---> old status used.
+enum LeadStatus {
   NEW
   WARM
   HOT
@@ -635,8 +634,8 @@ model Invoice {
   clientName     String
   dueDate        DateTime
   status         InvoiceStatus
-  dealId         String?      
-  deal           Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  dealId         String?
+  deal           Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   items          InvoiceItem[]
@@ -838,9 +837,9 @@ model Contact {
 
   companyId String? // future use
 
-  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company  Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   clientId String?
-  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client   Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   organizationId String
 
@@ -867,10 +866,10 @@ model Client {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  contacts       Contact[]
+  contacts Contact[]
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([organizationId])
 }
