@@ -25,6 +25,8 @@ model Organization {
   marketing             MarketingSpend[]
   campaigns             Campaign[]
   employees             Employee[]
+  knowledgeCategories KnowledgeCategory[]
+  knowledgeArticles   Knowledge[]
   inventories           Inventory[]
   chatSessions          ChatSession[]
   leads                 Lead[]
@@ -1071,4 +1073,39 @@ model TeamMessage {
   @@index([channel])
   @@index([createdAt])
   @@index([type])
+}
+
+
+model KnowledgeCategory {
+  id             String   @id @default(cuid())
+  name           String
+  organizationId String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  articles  Knowledge[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model Knowledge {
+  id             String   @id @default(cuid())
+  title          String
+  content        String
+  tags           String[]
+  organizationId String
+
+  categoryId String?
+  category   KnowledgeCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([categoryId])
 }
