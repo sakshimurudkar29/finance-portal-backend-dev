@@ -1,9 +1,6 @@
 -- CreateEnum
 CREATE TYPE "TeamMessageType" AS ENUM ('DIRECT', 'CHANNEL');
 
--- AlterEnum
-ALTER TYPE "ActivityEntityType" ADD VALUE 'COMPANY';
-
 -- CreateTable
 CREATE TABLE "TeamMessage" (
     "id" TEXT NOT NULL,
