@@ -64,6 +64,17 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Get all categories
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Knowledge categories
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 type: object
  */
 knowledgeRouter.get("/categories", async (req, res, next) => {
 try {
@@ -90,6 +101,28 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Update category
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Category updated successfully
+ *       404:
+ *         description: Category not found
  */
 knowledgeRouter.patch("/categories/:id", async (req, res, next) => {
 try {
@@ -129,6 +162,19 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Delete category
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Category deleted successfully
+ *       404:
+ *         description: Category not found
  */
 knowledgeRouter.delete("/categories/:id", async (req, res, next) => {
 try {
@@ -161,6 +207,8 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Create knowledge article
+ *     security:
+ *       - bearerAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -181,6 +229,9 @@ return next(err);
  *                   type: string
  *               categoryId:
  *                 type: string
+ *     responses:
+ *       201:
+ *         description: Knowledge article created successfully
  */
 knowledgeRouter.post("/create", async (req, res, next) => {
 try {
@@ -213,6 +264,17 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Get all knowledge articles
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Knowledge articles
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 type: object
  */
 knowledgeRouter.get("/", async (req, res, next) => {
 try {
@@ -242,6 +304,18 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Search knowledge articles
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Search text
+ *     responses:
+ *       200:
+ *         description: Matching knowledge articles
  */
 knowledgeRouter.get("/search", async (req, res, next) => {
 try {
@@ -284,6 +358,19 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Get knowledge article by id
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Knowledge article
+ *       404:
+ *         description: Knowledge article not found
  */
 knowledgeRouter.get("/:id", async (req, res, next) => {
 try {
@@ -311,6 +398,36 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Update knowledge article
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *               content:
+ *                 type: string
+ *               tags:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               categoryId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Knowledge article updated successfully
+ *       404:
+ *         description: Knowledge article not found
  */
 knowledgeRouter.patch("/:id", async (req, res, next) => {
 try {
@@ -353,6 +470,19 @@ return next(err);
  *     tags:
  *       - Knowledge Base
  *     summary: Delete knowledge article
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Knowledge article deleted successfully
+ *       404:
+ *         description: Knowledge article not found
  */
 knowledgeRouter.delete("/:id", async (req, res, next) => {
 try {
