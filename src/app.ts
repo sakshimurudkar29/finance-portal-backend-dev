@@ -9,6 +9,7 @@ import { invoiceRouter } from "./routes/finance/invoice";
 import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
 import { knowledgeRouter } from "./routes/knowledge";
+import { clientPortalRouter } from "./routes/clientPortal";
 
 
 
@@ -274,6 +275,7 @@ app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge", requireAuth, requireOrganization, knowledgeRouter);
+app.use("/portal", clientPortalRouter);
 
 
 

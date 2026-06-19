@@ -6,6 +6,7 @@ import {
 } from "../lib/s3";
 import multer from "multer";
 import { randomUUID } from "crypto";
+import { AppError } from "../shared/error";
 
 
 export const documentRouter = Router();
@@ -34,6 +35,8 @@ const upload = multer({
  *               file:
  *                 type: string
  *                 format: binary
+ *               clientId:
+ *                 type: string
  *     responses:
  *       201:
  *         description: Document uploaded successfully
@@ -48,6 +51,23 @@ documentRouter.post("/upload", upload.single("file"), async (req, res, next) => 
       });
     }
 
+    const clientId = req.body.clientId
+      ? String(req.body.clientId)
+      : undefined;
+
+    if (clientId) {
+      const client = await prisma.client.findFirst({
+        where: {
+          id: clientId,
+          organizationId: req.user!.organizationId!,
+        },
+      });
+
+      if (!client) {
+        throw AppError.badRequest("Invalid clientId.");
+      }
+    }
+
     const { s3Key, s3Url } = await uploadFileToS3(
       file.buffer,
       file.originalname,
@@ -60,6 +80,7 @@ documentRouter.post("/upload", upload.single("file"), async (req, res, next) => 
     id: randomUUID(),
     organizationId: req.user!.organizationId!,
     uploadedById: req.user!.userId,
+    clientId,
     fileName: file.originalname,
     fileType: file.mimetype,
     fileSize: file.size,

@@ -2,11 +2,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import PDFDocument from "pdfkit";
+import { AppError } from "../../shared/error";
 
 
 export const invoiceRouter = Router();
 
 const createInvoiceSchema = z.object({
+  clientId: z.string().optional(),
   clientName: z.string(),
   dueDate: z.string(),
   status: z.enum(["DRAFT", "SENT", "PAID", "OVERDUE"]),
@@ -20,10 +22,24 @@ const createInvoiceSchema = z.object({
 });
 
 const updateInvoiceSchema = z.object({
+  clientId: z.string().optional(),
   clientName: z.string().optional(),
   dueDate: z.string().optional(),
   status: z.enum(["DRAFT", "SENT", "PAID", "OVERDUE"]).optional(),
 });
+
+async function validateClient(clientId: string, organizationId: string) {
+  const client = await prisma.client.findFirst({
+    where: {
+      id: clientId,
+      organizationId,
+    },
+  });
+
+  if (!client) {
+    throw AppError.badRequest("Invalid clientId.");
+  }
+}
 
 
 /**
@@ -47,6 +63,8 @@ const updateInvoiceSchema = z.object({
  *           schema:
  *             type: object
  *             properties:
+ *               clientId:
+ *                 type: string
  *               clientName:
  *                 type: string
  *               dueDate:
@@ -63,6 +81,10 @@ const updateInvoiceSchema = z.object({
 invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
   try {
     const input = updateInvoiceSchema.parse(req.body);
+
+    if (input.clientId) {
+      await validateClient(input.clientId, req.user!.organizationId!);
+    }
 
     const invoice = await prisma.invoice.findFirst({
       where: {
@@ -82,6 +104,7 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
         id: req.params.id,
       },
       data: {
+        ...(input.clientId && { clientId: input.clientId }),
         ...(input.clientName && { clientName: input.clientName }),
         ...(input.dueDate && { dueDate: new Date(input.dueDate) }),
         ...(input.status && { status: input.status }),
@@ -117,6 +140,8 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
  *               - dueDate
  *               - items
  *             properties:
+ *               clientId:
+ *                 type: string
  *               clientName:
  *                 type: string
  *               dueDate:
@@ -145,9 +170,14 @@ invoiceRouter.post("/create", async (req, res, next) => {
 
     const organizationId = req.user!.organizationId!;
 
+    if (input.clientId) {
+      await validateClient(input.clientId, organizationId);
+    }
+
 const invoice = await prisma.invoice.create({
   data: {
     organizationId,
+    clientId: input.clientId,
     clientName: input.clientName,
     dueDate: new Date(input.dueDate),
     status: input.status,

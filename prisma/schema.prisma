@@ -188,6 +188,7 @@ model FileUpload {
   id             String           @id
   organizationId String
   uploadedById   String
+  clientId       String?
   fileName       String
   fileType       String
   fileSize       Int
@@ -207,9 +208,11 @@ model FileUpload {
 
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   uploadedBy     User             @relation(fields: [uploadedById], references: [id])
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([uploadedById])
+  @@index([clientId])
   @@index([createdAt])
   @@index([status])
 }
@@ -316,10 +319,12 @@ model Project {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   milestones   ProjectMilestone[]
   members      ProjectMember[]
 
+  @@index([clientId])
   @@index([organizationId])
 }
 
@@ -605,6 +610,8 @@ model Invoice {
   id             String        @id @default(cuid())
   organizationId String
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientName     String
   dueDate        DateTime
   status         InvoiceStatus
@@ -614,6 +621,7 @@ model Invoice {
   updatedAt      DateTime      @updatedAt
   items          InvoiceItem[]
 
+  @@index([clientId])
   @@index([organizationId])
 }
 
@@ -836,16 +844,21 @@ model Client {
   id             String       @id @default(cuid())
   name           String
   email          String?
+  passwordHash   String?
   phone          String?
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  contacts Contact[]
+  contacts  Contact[]
+  projects  Project[]
+  invoices  Invoice[]
+  documents FileUpload[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([organizationId])
+  @@unique([organizationId, email])
 }
 
 model Task {

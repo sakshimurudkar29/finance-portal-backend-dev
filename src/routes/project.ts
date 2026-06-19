@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { AppError } from "../shared/error";
 
 export const projectRouter = Router();
 
@@ -38,6 +39,19 @@ const updateProjectSchema = z.object({
 const addMemberSchema = z.object({
   userId: z.string(),
 });
+
+async function validateClient(clientId: string, organizationId: string) {
+  const client = await prisma.client.findFirst({
+    where: {
+      id: clientId,
+      organizationId,
+    },
+  });
+
+  if (!client) {
+    throw AppError.badRequest("Invalid clientId.");
+  }
+}
 
 
 /**
@@ -77,6 +91,10 @@ const addMemberSchema = z.object({
 projectRouter.post("/create", async (req, res, next) => {
   try {
     const body = createProjectSchema.parse(req.body);
+
+    if (body.clientId) {
+      await validateClient(body.clientId, req.user!.organizationId!);
+    }
 
     const project = await prisma.project.create({
       data: {
@@ -210,6 +228,10 @@ projectRouter.get("/:id", async (req, res, next) => {
 projectRouter.patch("/:id", async (req, res, next) => {
   try {
     const body = updateProjectSchema.parse(req.body);
+
+    if (body.clientId) {
+      await validateClient(body.clientId, req.user!.organizationId!);
+    }
 
     const project = await prisma.project.update({
       where: {
