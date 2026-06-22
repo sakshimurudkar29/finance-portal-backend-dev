@@ -278,6 +278,7 @@ app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge", requireAuth, requireOrganization, knowledgeRouter);
 app.use("/portal", clientPortalRouter);
 
+app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 
 
 app.use(errorHandler);
