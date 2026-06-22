@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { Prisma, LeadStatus, LeadActivityType } from "@prisma/client";
+import { Prisma, LeadStatus, LeadActivityType, DealStage } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import {
@@ -858,14 +858,23 @@ leadsRouter.post(
             AppError.badRequest("Lead already converted/closed")
           );
         }
+        // PREVENT DUPLICATE DEAL
+        const existingDeal = await prisma.deal.findFirst({
+          where: { leadId: lead.id },
+        });
 
+        if (existingDeal) {
+          return next(
+            AppError.badRequest("Deal already exists for this lead")
+          );
+        }
         const result = await prisma.$transaction(async (tx) => {
 
           const deal = await tx.deal.create({
             data: {
               name: `Deal from ${lead.name}`,
               amount: 0,
-              stage: "NEW",
+              stage: lead.status as DealStage,
               sourceSystem: "CRM",
               currency: "INR",
               organizationId,

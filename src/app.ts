@@ -209,6 +209,7 @@ app.use("/api/company",     requireAuth, requireOrganization, companyRouter);
 app.use("/api/deals",       requireAuth, requireOrganization, dealRouter); 
 app.use("/activities",      requireAuth, requireOrganization, activityRouter);
 app.use("/crm",             requireAuth, requireOrganization, crmRouter);
+
 app.use(
   "/hr/employees",
   requireAuth,
