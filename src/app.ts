@@ -271,13 +271,14 @@ app.use('/tasks',requireAuth, taskRouter)
 app.use('/email',requireAuth, emailRouter)
 app.use('/hr/attendance',requireAuth, attendanceRouter)
 app.use("/whatsapp", requireAuth, whatsappRouter);
-app.use("/api/calls", requireAuth, callRouter);
+
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge", requireAuth, requireOrganization, knowledgeRouter);
 app.use("/portal", clientPortalRouter);
 
+app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 
 
 app.use(errorHandler);

@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import { sendEmail } from "../services/emailService";
 import { z } from "zod";
 import { replaceVariables } from "../lib/template";
+import { buildActivity } from "../lib/activityLogger";
 
 export const emailRouter = express.Router();
 
@@ -134,7 +135,7 @@ emailRouter.post("/send", async (req, res, next) => {
       body,
     });
 
-    const email = await prisma.email.create({
+ const email = await prisma.email.create({
       data: {
         organizationId,
 
@@ -154,6 +155,26 @@ emailRouter.post("/send", async (req, res, next) => {
         status: "SENT",
       },
     });
+
+    const entityType = input.leadId ? "LEAD" : input.dealId ? "DEAL" : input.contactId ? "CONTACT" : null;
+    const entityId = input.leadId ?? input.dealId ?? input.contactId ?? null;
+
+    if (entityType && entityId) {
+      try {
+        await prisma.activity.create({
+          data: buildActivity({
+            organizationId,
+            entityType,
+            entityId,
+            type: "EMAIL_SENT",
+            message: `Email sent: ${subject}`,
+            userId: user.userId,
+          }),
+        });
+      } catch (e) {
+        console.error("Activity log failed:", e);
+      }
+    }
 
     //ADDED: ACTIVITY LOGGING  
     const entityType = input.contactId

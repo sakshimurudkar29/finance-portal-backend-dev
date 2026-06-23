@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { CallOutcome } from "@prisma/client";
+import { withActivityLog } from "../middleware/activityMiddleware";
 
 export const callRouter = Router();
 
@@ -53,7 +54,12 @@ const getCallsSchema = z.object({
  *       201:
  *         description: Call logged successfully
  */
-callRouter.post('/log', async (req, res, next) => {
+callRouter.post('/log', withActivityLog({
+  entityType: "CONTACT",
+  type: "CALL_LOGGED",
+  message: (req: any, data: any) => `Call logged (${data.outcome}, ${data.duration}s)`,
+  getEntityId: (req: any, data: any) => data.contactId,
+})(async (req, res, next) => {
   try {
     const user = req.user!;
 
@@ -110,7 +116,7 @@ callRouter.post('/log', async (req, res, next) => {
     console.error("ERROR -----> ",err);
     return next(err);
   }
-});
+}));
 
 /**
  * @openapi
