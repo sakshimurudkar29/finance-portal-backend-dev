@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../../lib/prisma";
+import { generateCSV } from "../../utils/csv";
 
 export const attendanceRouter = Router();
 
@@ -204,6 +205,61 @@ attendanceRouter.get("/today-summary", async (req, res, next) => {
       presentToday,
       absentToday: totalEmployees - presentToday,
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /hr/attendance/export:
+ *   get:
+ *     tags: [HR]
+ *     summary: Export attendance as CSV
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CSV file
+ */
+attendanceRouter.get("/export", async (req, res, next) => {
+  try {
+    const attendance = await prisma.attendance.findMany({
+      include: {
+        employee: {
+          include: {
+            user: true,
+          },
+        },
+      },
+    });
+
+    const formatted = attendance.map((record) => ({
+      id: record.id,
+      employeeId: record.employeeId,
+      employeeName: record.employee.user.name,
+      attendanceDate: record.attendanceDate.toISOString(),
+      checkIn: record.checkIn?.toISOString() || "",
+      checkOut: record.checkOut?.toISOString() || "",
+      createdAt: record.createdAt.toISOString(),
+    }));
+
+    if (formatted.length === 0) {
+      const emptyCSV =
+        "id,employeeId,employeeName,attendanceDate,checkIn,checkOut,createdAt\n";
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`attendance-${Date.now()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+    res.attachment(`attendance-${Date.now()}.csv`);
+
+    return res.send(csv);
   } catch (err) {
     return next(err);
   }

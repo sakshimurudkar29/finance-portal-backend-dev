@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
+import { generateCSV } from "../utils/csv";
 
 export const projectRouter = Router();
 
@@ -143,6 +144,64 @@ projectRouter.get("/", async (req, res, next) => {
     });
 
     return res.json(projects);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /projects/export:
+ *   get:
+ *     tags:
+ *       - Projects
+ *     summary: Export projects as CSV
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CSV file generated
+ */
+projectRouter.get("/export", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+
+    const projects = await prisma.project.findMany({
+      where: {
+        organizationId,
+      },
+      include: {
+        client: true,
+      },
+    });
+
+    const formatted = projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      description: project.description || "",
+      client: project.client?.name || "",
+      status: project.status,
+      startDate: project.startDate?.toISOString() || "",
+      endDate: project.endDate?.toISOString() || "",
+      createdAt: project.createdAt.toISOString(),
+    }));
+
+    if (formatted.length === 0) {
+      const emptyCSV =
+        "id,name,description,client,status,startDate,endDate,createdAt\n";
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`projects-${Date.now()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+    res.attachment(`projects-${Date.now()}.csv`);
+
+    return res.send(csv);
   } catch (err) {
     return next(err);
   }
@@ -431,4 +490,5 @@ projectRouter.post("/:id/members", async (req, res, next) => {
     return next(err);
   }
 });
+
 

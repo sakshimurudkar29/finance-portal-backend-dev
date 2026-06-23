@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
+import { generateCSV } from "../../utils/csv";
 
 export const employeeRouter = Router();
 
@@ -275,6 +276,62 @@ employeeRouter.patch("/update-employee/:id", async (req, res, next) => {
     });
 
     return res.json(updatedEmployee);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /hr/employees/export:
+ *   get:
+ *     tags: [HR]
+ *     summary: Export employees as CSV
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CSV file
+ */
+employeeRouter.get("/export", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+
+    const employees = await prisma.employee.findMany({
+      where: {
+        organizationId,
+      },
+      include: {
+        user: true,
+      },
+    });
+
+    const formatted = employees.map((employee) => ({
+      id: employee.id,
+      name: employee.user.name,
+      email: employee.user.email,
+      department: employee.department,
+      joinDate: employee.joinDate.toISOString(),
+      salary: employee.salary,
+      createdAt: employee.createdAt.toISOString(),
+    }));
+
+    if (formatted.length === 0) {
+      const emptyCSV =
+        "id,name,email,department,joinDate,salary,createdAt\n";
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`employees-${Date.now()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+    res.attachment(`employees-${Date.now()}.csv`);
+
+    return res.send(csv);
   } catch (err) {
     return next(err);
   }
