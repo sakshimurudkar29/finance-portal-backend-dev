@@ -61,6 +61,8 @@ model Organization {
   isActive              Boolean                  @default(true)
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
+   
+  automationWorkflows   AutomationWorkflow[]
   activities            Activity[]
   auditLogs             AuditLog[]
   calls                 Call[]
@@ -1090,4 +1092,41 @@ model Knowledge {
 
   @@index([organizationId])
   @@index([categoryId])
+}
+
+enum AutomationTrigger {
+  LEAD_CREATED
+  DEAL_WON
+  LEAVE_APPLIED
+  TASK_OVERDUE
+}
+
+enum AutomationAction {
+  ASSIGN_USER
+  ROUND_ROBIN_ASSIGN
+  SEND_NOTIFICATION
+  NOTIFY_MANAGER
+  SEND_REMINDER
+}
+
+model AutomationWorkflow {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+
+  trigger        AutomationTrigger
+  action         AutomationAction
+
+  config         Json?    // dynamic config (userId, email, etc.)
+
+  isActive       Boolean  @default(true)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([trigger])
+  @@unique([organizationId, trigger, action])
 }

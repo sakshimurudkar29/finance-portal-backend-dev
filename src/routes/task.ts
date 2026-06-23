@@ -1,7 +1,9 @@
 import express from "express"
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { TaskPriority, TaskStatus } from "@prisma/client";
+import { TaskPriority, TaskStatus, AutomationTrigger } from "@prisma/client";
+import { runAutomation } from "../services/automation.service";
+
 
 export const taskRouter = express.Router();
 
@@ -335,6 +337,17 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
         assignedTo: true,
       },
     });
+
+    if (task.dueDate && new Date(task.dueDate).getTime() < Date.now()) {
+      try {
+        await runAutomation(AutomationTrigger.TASK_OVERDUE, {
+          taskId: task.id,
+          organizationId,
+        });
+      } catch (e) {
+        console.error("Automation failed:", e);
+      }
+    }
 
     return res.json(task);
   } catch (err) {

@@ -10,15 +10,11 @@ import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
 import { knowledgeRouter } from "./routes/knowledge";
 import { clientPortalRouter } from "./routes/clientPortal";
-
-
-
-
 import {
   requireAuth,
   requireOrganization,
   requireRole,
-} from "./middleware/auth";
+}                               from "./middleware/auth";
 import { authRouter }           from "./routes/auth";
 import { ingestionRouter }      from "./routes/ingestion";
 import { analyticsRouter }      from "./routes/analytics";
@@ -55,6 +51,7 @@ import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
 import { documentRouter } from "./routes/document";
+import { automationRouter } from "./routes/automation";
 
 
 const app = express();
@@ -211,6 +208,7 @@ app.use("/api/company",     requireAuth, requireOrganization, companyRouter);
 app.use("/api/deals",       requireAuth, requireOrganization, dealRouter); 
 app.use("/activities",      requireAuth, requireOrganization, activityRouter);
 app.use("/crm",             requireAuth, requireOrganization, crmRouter);
+app.use("/automation",      requireAuth, requireOrganization, automationRouter);
 
 app.use(
   "/hr/employees",

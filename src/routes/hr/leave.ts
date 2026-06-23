@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma";
+import { runAutomation } from "../../services/automation.service";
+import { AutomationTrigger } from "@prisma/client";
 
 export const leaveRouter = Router();
 
@@ -53,7 +55,15 @@ leaveRouter.post("/apply", async (req, res, next) => {
         type: input.type,
       },
     });
-
+    // ✅ ADDED: trigger automation AFTER leave creation
+    try {
+      await runAutomation(AutomationTrigger.LEAVE_APPLIED, {
+        leaveId: leaveRequest.id,
+        organizationId: employee.organizationId, // ✅ IMPORTANT
+      });
+    } catch (e) {
+      console.error("Automation failed:", e); // ✅ safe wrapper
+    }
     return res.status(201).json(leaveRequest);
   } catch (err) {
     return next(err);
