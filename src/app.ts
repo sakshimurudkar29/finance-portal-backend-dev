@@ -43,6 +43,7 @@ import { emailRouter }           from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
+import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
@@ -202,6 +203,7 @@ app.use("/recommendations", requireAuth, requireOrganization, recommendationRout
 app.use("/dashboard",       requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles",           rolesRouter);
 app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
+app.use("/reports", reportsRouter);
 app.use("/chat",            requireAuth, requireOrganization, chatRouter);
 app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact",     requireAuth, requireOrganization, contactRouter);

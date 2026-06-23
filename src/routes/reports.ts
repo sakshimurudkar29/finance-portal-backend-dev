@@ -10,6 +10,41 @@ interface ReportRequest {
   format: "csv" | "pdf";
 }
 
+
+/**
+ * @swagger
+ * /reports/generate:
+ *   post:
+ *     summary: Generate CSV or PDF reports
+ *     tags: [Reports]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               entity:
+ *                 type: string
+ *                 enum:
+ *                   - leads
+ *                   - deals
+ *                   - invoices
+ *                   - expenses
+ *                   - attendance
+ *               format:
+ *                 type: string
+ *                 enum:
+ *                   - csv
+ *                   - pdf
+ *     responses:
+ *       200:
+ *         description: Report generated successfully
+ *       400:
+ *         description: Invalid request
+ *       500:
+ *         description: Internal server error
+ */
 reportsRouter.post(
   "/generate",
   async (req: Request, res: Response): Promise<void> => {

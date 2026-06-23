@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma";
+import { generateCSV } from "../../utils/csv";
 
 export const expenseRouter = Router();
 
@@ -451,3 +452,59 @@ expenseRouter.get("/monthly-trend", async (req, res, next) => {
 });
 
 
+
+
+/**
+ * @openapi
+ * /finance/expenses/export:
+ *   get:
+ *     tags: [Finance]
+ *     summary: Export finance expenses as CSV
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: CSV file generated
+ */
+expenseRouter.get("/export", async (req, res, next) => {
+  try {
+    const expenses = await prisma.financeExpense.findMany({
+      where: {
+        organizationId: req.user!.organizationId!,
+      },
+      include: {
+        submittedBy: true,
+      },
+    });
+
+    const formatted = expenses.map((expense) => ({
+      id: expense.id,
+      category: expense.category,
+      status: expense.status,
+      amount: expense.amount,
+      description: expense.description || "",
+      submittedBy: expense.submittedBy.name,
+      expenseDate: expense.expenseDate.toISOString(),
+      createdAt: expense.createdAt.toISOString(),
+    }));
+
+    if (formatted.length === 0) {
+      const emptyCSV =
+        "id,category,status,amount,description,submittedBy,expenseDate,createdAt\n";
+
+      res.header("Content-Type", "text/csv");
+      res.attachment(`finance-expenses-${Date.now()}.csv`);
+
+      return res.send(emptyCSV);
+    }
+
+    const csv = generateCSV(formatted);
+
+    res.header("Content-Type", "text/csv");
+    res.attachment(`finance-expenses-${Date.now()}.csv`);
+
+    return res.send(csv);
+  } catch (err) {
+    return next(err);
+  }
+});
