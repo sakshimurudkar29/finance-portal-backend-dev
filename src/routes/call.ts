@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
@@ -57,9 +57,9 @@ const getCallsSchema = z.object({
 callRouter.post('/log', withActivityLog({
   entityType: "CONTACT",
   type: "CALL_LOGGED",
-  message: (req: any, data: any) => `Call logged (${data.outcome}, ${data.duration}s)`,
-  getEntityId: (req: any, data: any) => data.contactId,
-})(async (req, res, next) => {
+  message: (req: Request, data: any) => `Call logged (${data.outcome}, ${data.duration}s)`,
+  getEntityId: (req: Request, data: any) => data.contactId,
+})(async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
 
