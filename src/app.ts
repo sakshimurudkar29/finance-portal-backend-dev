@@ -14,28 +14,28 @@ import {
   requireAuth,
   requireOrganization,
   requireRole,
-}                               from "./middleware/auth";
-import { authRouter }           from "./routes/auth";
-import { ingestionRouter }      from "./routes/ingestion";
-import { analyticsRouter }      from "./routes/analytics";
+} from "./middleware/auth";
+import { authRouter } from "./routes/auth";
+import { ingestionRouter } from "./routes/ingestion";
+import { analyticsRouter } from "./routes/analytics";
 import { recommendationRouter } from "./routes/recommendations";
-import { dashboardRouter }      from "./routes/dashboard";
-import { rolesRouter }          from "./routes/roles";
-import { auditMiddleware }      from "./middleware/audit";
-import { errorHandler }         from "./middleware/errorHandler";
-import { requestIdMiddleware }  from "./middleware/requestId";
-import { apiRateLimiter }       from "./middleware/rateLimit";
-import { chatRouter }           from "./routes/chat";
-import { organizationsRouter }  from "./routes/organizations";
-import { leadsRouter }          from "./routes/lead";
-import { uploadsRouter }        from "./routes/uploads";        
-import { config }               from "./shared/config";
-import { httpLogger, logger }   from "./shared/logger";
-import { prisma }               from "./lib/prisma";
-import { openApiSpec }          from "./docs/swagger";
-import { employeeRouter }       from "./routes/hr/employee";
-import { taskRouter }           from "./routes/task";
-import { emailRouter }           from "./routes/email";
+import { dashboardRouter } from "./routes/dashboard";
+import { rolesRouter } from "./routes/roles";
+import { auditMiddleware } from "./middleware/audit";
+import { errorHandler } from "./middleware/errorHandler";
+import { requestIdMiddleware } from "./middleware/requestId";
+import { apiRateLimiter } from "./middleware/rateLimit";
+import { chatRouter } from "./routes/chat";
+import { organizationsRouter } from "./routes/organizations";
+import { leadsRouter } from "./routes/lead";
+import { uploadsRouter } from "./routes/uploads";
+import { config } from "./shared/config";
+import { httpLogger, logger } from "./shared/logger";
+import { prisma } from "./lib/prisma";
+import { openApiSpec } from "./docs/swagger";
+import { employeeRouter } from "./routes/hr/employee";
+import { taskRouter } from "./routes/task";
+import { emailRouter } from "./routes/email";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
@@ -43,7 +43,7 @@ import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
-import {whatsappRouter} from "./routes/whatsapp"
+import { whatsappRouter } from "./routes/whatsapp"
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
@@ -192,23 +192,23 @@ app.get("/health", async (_req, res, next) => {
   }
 });
 
-app.use("/auth",            authRouter);
-app.use("/organizations",   requireAuth, organizationsRouter);
-app.use("/ingestion",       requireAuth, requireOrganization, ingestionRouter);
-app.use("/analytics",       requireAuth, requireOrganization, analyticsRouter);
+app.use("/auth", authRouter);
+app.use("/organizations", requireAuth, organizationsRouter);
+app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
+app.use("/analytics", requireAuth, requireOrganization, analyticsRouter);
 app.use("/recommendations", requireAuth, requireOrganization, recommendationRouter);
-app.use("/dashboard",       requireAuth, requireOrganization, dashboardRouter);
-app.use("/roles",           rolesRouter);
-app.use("/leads",           requireAuth, requireOrganization, leadsRouter);
+app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
+app.use("/roles", rolesRouter);
+app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/reports", reportsRouter);
-app.use("/chat",            requireAuth, requireOrganization, chatRouter);
-app.use("/uploads",         requireAuth, requireOrganization, uploadsRouter);
-app.use("/api/contact",     requireAuth, requireOrganization, contactRouter);
-app.use("/api/company",     requireAuth, requireOrganization, companyRouter); 
-app.use("/api/deals",       requireAuth, requireOrganization, dealRouter); 
-app.use("/activities",      requireAuth, requireOrganization, activityRouter);
-app.use("/crm",             requireAuth, requireOrganization, crmRouter);
-app.use("/automation",      requireAuth, requireOrganization, automationRouter);
+app.use("/chat", requireAuth, requireOrganization, chatRouter);
+app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
+app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
+app.use("/api/company", requireAuth, requireOrganization, companyRouter);
+app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
+app.use("/activities", requireAuth, requireOrganization, activityRouter);
+app.use("/crm", requireAuth, requireOrganization, crmRouter);
+app.use("/automation", requireAuth, requireOrganization, automationRouter);
 
 app.use(
   "/hr/employees",
@@ -267,9 +267,9 @@ app.use(
   documentRouter
 );
 
-app.use('/tasks',requireAuth, taskRouter)
-app.use('/email',requireAuth, emailRouter)
-app.use('/hr/attendance',requireAuth, attendanceRouter)
+app.use('/tasks', requireAuth, taskRouter)
+app.use('/email', requireAuth, emailRouter)
+app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/whatsapp", requireAuth, whatsappRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
@@ -285,14 +285,19 @@ app.use(errorHandler);
 
 const port = config.port;
 
-app.listen(port, () => {
-  logger.info({ port, env: config.env }, "Zyoris backend listening");
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(port, () => {
+    logger.info({ port, env: config.env }, "Zyoris backend listening");
+  });
+}
 
 // Scheduled ingestion job - runs every hour
-cron.schedule("0 * * * *", () => {
-  import("./services/ingestionService")
-    .then(({ simulateIngestionRun }) => simulateIngestionRun())
-    .then((result) => logger.info({ result }, "Ingestion job completed"))
-    .catch((err) => logger.error({ err }, "Ingestion job failed"));
-});
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("0 * * * *", () => {
+    import("./services/ingestionService")
+      .then(({ simulateIngestionRun }) => simulateIngestionRun())
+      .then((result) => logger.info({ result }, "Ingestion job completed"))
+      .catch((err) => logger.error({ err }, "Ingestion job failed"));
+  });
+}
+export default app;
