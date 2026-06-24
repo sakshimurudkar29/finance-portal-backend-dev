@@ -2,9 +2,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
-import { DealStage, Prisma } from "@prisma/client";
+import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
+import { runAutomation } from "../services/automation.service";
+
 
 export const dealRouter = Router();
 
@@ -394,7 +396,17 @@ dealRouter.patch("/update-deal/:id",
             },
           });
         }
-
+         // trigger ONLY when moved to WON
+        if (input.stage === "WON") {
+          try {
+            await runAutomation(AutomationTrigger.DEAL_WON, {
+              dealId: existing.id, 
+              organizationId: user.organizationId,
+            });
+          } catch (e) {
+            console.error("Automation failed:", e); 
+          }
+        }
         return res.json(updated);
       } catch (err) {
         return next(err);

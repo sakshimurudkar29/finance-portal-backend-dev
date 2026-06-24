@@ -1,10 +1,12 @@
 import "dotenv/config"; 
 import { seedRoles } from "./seedRoles";
+import { seedAutomation } from "./seedAutomation";
 
 type SeedFunction = () => Promise<void>;
 
 const seeds: Record<string, SeedFunction> = {
-  roles: seedRoles
+  roles: seedRoles,
+  automation: seedAutomation,
 };
 
 async function main() {

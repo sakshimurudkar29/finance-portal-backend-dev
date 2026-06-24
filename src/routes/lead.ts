@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { Prisma, LeadStatus, LeadActivityType, DealStage } from "@prisma/client";
+import { Prisma, LeadStatus, LeadActivityType, DealStage, AutomationTrigger } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import {
@@ -13,6 +13,8 @@ import { canPerform } from "../services/permissionService";
 import { AppError, ErrorCode } from "../shared/error";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
+import { runAutomation } from "../services/automation.service";
+
 
 export const leadsRouter = Router();
 
@@ -282,6 +284,15 @@ leadsRouter.post("/create-leads",
           },
         });
       });
+
+      try {
+        await runAutomation(AutomationTrigger.LEAD_CREATED, {
+          leadId: created!.id,
+          organizationId,
+        });
+      } catch (e) {
+        console.error("Automation failed:", e);
+      }
 
       return res.status(201).json(created);
     } catch (err) {
