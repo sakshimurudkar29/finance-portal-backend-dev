@@ -285,14 +285,18 @@ app.use(errorHandler);
 
 const port = config.port;
 
-app.listen(port, () => {
-  logger.info({ port, env: config.env }, "Zyoris backend listening");
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(port, () => {
+    logger.info({ port, env: config.env }, "Zyoris backend listening");
+  });
 
-// Scheduled ingestion job - runs every hour
-cron.schedule("0 * * * *", () => {
-  import("./services/ingestionService")
-    .then(({ simulateIngestionRun }) => simulateIngestionRun())
-    .then((result) => logger.info({ result }, "Ingestion job completed"))
-    .catch((err) => logger.error({ err }, "Ingestion job failed"));
-});
+  // Scheduled ingestion job - runs every hour
+  cron.schedule("0 * * * *", () => {
+    import("./services/ingestionService")
+      .then(({ simulateIngestionRun }) => simulateIngestionRun())
+      .then((result) => logger.info({ result }, "Ingestion job completed"))
+      .catch((err) => logger.error({ err }, "Ingestion job failed"));
+  });
+}
+
+export default app;

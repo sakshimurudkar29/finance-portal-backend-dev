@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import jwt from "jsonwebtoken";
 import { AppError, ErrorCode } from "../shared/error";
 
@@ -25,11 +25,25 @@ export function signAccessToken(payload: Omit<AuthPayload, "tokenType">): string
   return jwt.sign({ ...payload, tokenType: "access" }, JWT_SECRET, { expiresIn: "2h" });
 }
 
-export function signRefreshToken(payload: Omit<AuthPayload, "tokenType">) {
-  const token = jwt.sign({ ...payload, tokenType: "refresh" }, JWT_REFRESH_SECRET, {
-    expiresIn: "30d",
-  });
-  return { token, hash: hashToken(token) };
+export function signRefreshToken(
+  payload: Omit<AuthPayload, "tokenType">
+) {
+  const token = jwt.sign(
+    {
+      ...payload,
+      tokenType: "refresh",
+      jti: randomUUID(),
+    },
+    JWT_REFRESH_SECRET,
+    {
+      expiresIn: "30d",
+    }
+  );
+
+  return {
+    token,
+    hash: hashToken(token),
+  };
 }
 
 export function signToken(payload: AuthPayload): string {
