@@ -52,7 +52,7 @@ import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
-
+import { insightsRouter } from "./routes/insights";
 
 const app = express();
 const selfOrigins = new Set([
@@ -201,6 +201,8 @@ app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/reports", reportsRouter);
+
+
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
@@ -209,6 +211,11 @@ app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
+app.use("/insights", requireAuth, requireOrganization, insightsRouter);
+
+
+
+
 
 app.use(
   "/hr/employees",
