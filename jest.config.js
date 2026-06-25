@@ -21,8 +21,6 @@ module.exports = {
 
   moduleFileExtensions: ["ts", "js", "json"],
 
-  setupFiles: ["<rootDir>/jest.setup.ts"],
-
   clearMocks: true,
 
   verbose: true,
