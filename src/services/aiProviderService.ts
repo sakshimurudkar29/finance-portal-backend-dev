@@ -88,6 +88,43 @@ class ClaudeProvider implements AIProvider {
   }
 }
 
+// ─── Groq Provider ────────
+class GroqProvider implements AIProvider {
+  name = "groq";
+
+  async chat(messages: ChatMessage[], systemPrompt: string): Promise<string> {
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) throw new Error("GROQ_API_KEY not set");
+
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+        messages: [
+          { role: "system", content: systemPrompt },
+          ...messages,
+        ],
+        max_tokens: 400,
+        temperature: 0.7,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Groq error: ${err}`);
+    }
+
+    const data = await res.json() as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data.choices?.[0]?.message?.content?.trim() ?? "";
+  }
+}
+
 // ─── Gemini Provider ────────
 class GeminiProvider implements AIProvider {
   name = "gemini";
@@ -149,6 +186,7 @@ export function getActiveProvider(): AIProvider {
   const provider = (process.env.AI_PROVIDER ?? "openai").toLowerCase();
   if (provider === "claude") return new ClaudeProvider();
   if (provider === "gemini") return new GeminiProvider();
+  if (provider === "groq") return new GroqProvider();
   return new OpenAIProvider();
 }
 
