@@ -291,7 +291,6 @@ if (process.env.NODE_ENV !== "test") {
   });
 }
 
-// Scheduled ingestion job - runs every hour
 if (process.env.NODE_ENV !== "test") {
   cron.schedule("0 * * * *", () => {
     import("./services/ingestionService")
@@ -300,4 +299,5 @@ if (process.env.NODE_ENV !== "test") {
       .catch((err) => logger.error({ err }, "Ingestion job failed"));
   });
 }
+
 export default app;
