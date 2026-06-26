@@ -13,6 +13,70 @@ Analyze it and return ONLY valid JSON (no markdown, no explanation) in this exac
 }
 winProbability must be a number between 0 and 1.`;
 
+/**
+ * @openapi
+ * /insights/dashboard:
+ *   get:
+ *     tags: [Insights]
+ *     summary: Get AI-generated sales insights for the dashboard widget
+ *     description: >
+ *       Returns AI-generated insights about leads needing follow-up and
+ *       deal win probabilities, generated using the active AI provider
+ *       (Groq, OpenAI, Claude, or Gemini depending on AI_PROVIDER).
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Insights generated successfully (or fallback empty insights if the AI provider is unavailable)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 leadsNeedingFollowUp:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       name:
+ *                         type: string
+ *                       reason:
+ *                         type: string
+ *                 dealInsights:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       name:
+ *                         type: string
+ *                       winProbability:
+ *                         type: number
+ *                         format: float
+ *                         minimum: 0
+ *                         maximum: 1
+ *                       reason:
+ *                         type: string
+ *                 generatedAt:
+ *                   type: string
+ *                   format: date-time
+ *                 fallback:
+ *                   type: boolean
+ *                   description: True if the AI provider failed and empty insights were returned instead
+ *                 message:
+ *                   type: string
+ *                   description: Present only when fallback is true
+ *       400:
+ *         description: Organization ID missing from authenticated user
+ *       502:
+ *         description: AI provider returned an unparseable response
+ */
+
+
+
 insightsRouter.get("/dashboard", async (req, res, next) => {
   try {
     const user = req.user!;
