@@ -1,12 +1,22 @@
-import "dotenv/config"; 
+import "dotenv/config";
+
 import { seedRoles } from "./seedRoles";
 import { seedAutomation } from "./seedAutomation";
+import { seedHR } from "./seedHR";
+import { seedFinance } from "./seedFinance";
+import { seedProjects } from "./seedProjects";
+import { seedClients } from "./seedClients";
+
 
 type SeedFunction = () => Promise<void>;
 
 const seeds: Record<string, SeedFunction> = {
   roles: seedRoles,
   automation: seedAutomation,
+  clients: seedClients,
+  hr: seedHR,
+  finance: seedFinance,
+  projects: seedProjects,
 };
 
 async function main() {
