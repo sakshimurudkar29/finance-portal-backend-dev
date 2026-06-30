@@ -4,7 +4,6 @@ import { prisma } from "../../lib/prisma";
 import PDFDocument from "pdfkit";
 import { AppError } from "../../shared/error";
 
-
 export const invoiceRouter = Router();
 
 const createInvoiceSchema = z.object({
@@ -41,12 +40,12 @@ async function validateClient(clientId: string, organizationId: string) {
   }
 }
 
-
 /**
  * @openapi
  * /finance/invoices/update-invoice/{id}:
  *   patch:
- *     tags: [Finance]
+ *     tags:
+ *       - Finance
  *     summary: Update invoice
  *     security:
  *       - bearerAuth: []
@@ -71,7 +70,11 @@ async function validateClient(clientId: string, organizationId: string) {
  *                 type: string
  *               status:
  *                 type: string
- *                 enum: [DRAFT, SENT, PAID, OVERDUE]
+ *                 enum:
+ *                   - DRAFT
+ *                   - SENT
+ *                   - PAID
+ *                   - OVERDUE
  *     responses:
  *       200:
  *         description: Invoice updated successfully
@@ -120,12 +123,12 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /finance/invoices/create:
  *   post:
- *     tags: [Finance]
+ *     tags:
+ *       - Finance
  *     summary: Create invoice
  *     security:
  *       - bearerAuth: []
@@ -174,36 +177,34 @@ invoiceRouter.post("/create", async (req, res, next) => {
       await validateClient(input.clientId, organizationId);
     }
 
-const invoice = await prisma.invoice.create({
-  data: {
-    organizationId,
-    clientId: input.clientId,
-    clientName: input.clientName,
-    dueDate: new Date(input.dueDate),
-    status: input.status,
-    items: {
-      create: input.items,
-    },
-  },
-  include: {
-    items: true,
-  },
-});
+    const invoice = await prisma.invoice.create({
+      data: {
+        organizationId,
+        clientId: input.clientId,
+        clientName: input.clientName,
+        dueDate: new Date(input.dueDate),
+        status: input.status,
+        items: {
+          create: input.items,
+        },
+      },
+      include: {
+        items: true,
+      },
+    });
 
-return res.status(201).json(invoice);
-
+    return res.status(201).json(invoice);
   } catch (err) {
     next(err);
   }
 });
 
-
-
 /**
  * @openapi
  * /finance/invoices/get-invoices:
  *   get:
- *     tags: [Finance]
+ *     tags:
+ *       - Finance
  *     summary: Get all invoices
  *     security:
  *       - bearerAuth: []
@@ -231,12 +232,12 @@ invoiceRouter.get("/get-invoices", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /finance/invoices/get-invoice/{id}:
  *   get:
- *     tags: [Finance]
+ *     tags:
+ *       - Finance
  *     summary: Get invoice by id
  *     security:
  *       - bearerAuth: []
@@ -276,12 +277,12 @@ invoiceRouter.get("/get-invoice/:id", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /finance/invoices/{id}/pdf:
  *   get:
- *     tags: [Finance]
+ *     tags:
+ *       - Finance
  *     summary: Download invoice PDF
  *     security:
  *       - bearerAuth: []
@@ -317,11 +318,7 @@ invoiceRouter.get("/:id/pdf", async (req, res, next) => {
 
     const doc = new PDFDocument();
 
-    res.setHeader(
-      "Content-Type",
-      "application/pdf"
-    );
-
+    res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename=invoice-${invoice.id}.pdf`
@@ -329,30 +326,250 @@ invoiceRouter.get("/:id/pdf", async (req, res, next) => {
 
     doc.pipe(res);
 
-    doc.fontSize(20).text("Invoice");
-    doc.moveDown();
+    const left = 50;
+    const right = 550;
+    let y = 50;
 
-    doc.text(`Invoice ID: ${invoice.id}`);
-    doc.text(`Client: ${invoice.clientName}`);
-    doc.text(`Status: ${invoice.status}`);
-    doc.text(`Due Date: ${invoice.dueDate.toDateString()}`);
 
-    doc.moveDown();
-    doc.text("Items:");
+      const formatCurrency = (amount: number) =>
+  `Rs. ${amount.toFixed(2)}`;
+     
 
-    let total = 0;
+    // ===========================
+    // HEADER
+    // ===========================
 
-    invoice.items.forEach((item) => {
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(26)
+      .fillColor("#1f4e79")
+      .text("ZYORIS", left, y, {
+        width: 500,
+        align: "center",
+      });
+
+    y += 30;
+
+    doc
+      .font("Helvetica")
+      .fontSize(11)
+      .fillColor("black")
+      .text("Enterprise CRM Platform", left, y, {
+        width: 500,
+        align: "center",
+      });
+
+    y += 25;
+
+    doc
+      .moveTo(left, y)
+      .lineTo(right, y)
+      .lineWidth(1.5)
+      .strokeColor("#1f4e79")
+      .stroke();
+
+    y += 25;
+
+    // ===========================
+    // TITLE
+    // ===========================
+
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(22)
+      .fillColor("#1f4e79")
+      .text("INVOICE", left, y);
+
+    y += 35;
+
+    // ===========================
+    // LEFT DETAILS
+    // ===========================
+
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(11)
+      .fillColor("black")
+      .text("Invoice ID:", left, y);
+
+    doc.font("Helvetica").text(invoice.id, 140, y);
+
+    y += 20;
+
+   doc.font("Helvetica-Bold").text("Status:", left, y);
+doc.font("Helvetica").text(invoice.status, 140, y);
+
+// ===========================
+// RIGHT DETAILS
+// ===========================
+
+let rightY = 140;
+
+doc.font("Helvetica-Bold").text("Issue Date:", 350, rightY);
+doc.font("Helvetica").text(invoice.createdAt.toLocaleDateString(), 440, rightY);
+
+rightY += 20;
+
+doc.font("Helvetica-Bold").text("Due Date:", 350, rightY);
+doc.font("Helvetica").text(invoice.dueDate.toLocaleDateString(), 440, rightY);
+
+// Start Bill To below both left and right sections
+y += 40;
+y = Math.max(y, rightY + 35);
+
+// ===========================
+// BILL TO
+// ===========================
+
+doc.font("Helvetica-Bold").fontSize(12).text("Bill To", left, y);
+
+y += 20;
+
+doc.font("Helvetica").fontSize(11).text(invoice.clientName, left, y);
+
+y += 25;
+
+    // ===========================
+    // TABLE HEADER
+    // ===========================
+
+    doc.rect(left, y, 500, 25).fill("#1f4e79");
+
+doc
+  .fillColor("white")
+  .font("Helvetica-Bold")
+  .fontSize(11);
+
+doc.text("Description", 60, y + 7, { lineBreak: false });
+doc.text("Qty", 300, y + 7, { lineBreak: false });
+doc.text("Price", 360, y + 7, { lineBreak: false });
+doc.text("Total", 460, y + 7);
+
+doc.fillColor("black");
+    y += 25;
+
+    // ===========================
+    // TABLE ROWS
+    // ===========================
+
+    let subtotal = 0;
+
+    doc.fillColor("black");
+
+    invoice.items.forEach((item, index) => {
       const amount = item.quantity * item.price;
-      total += amount;
+      subtotal += amount;
 
-      doc.text(
-        `${item.description} - Qty: ${item.quantity} - Price: ${item.price} - Total: ${amount}`
-      );
+      if (index % 2 === 0) {
+       doc.save();
+doc.rect(left, y, 500, 25).fill("#f4f4f4");
+doc.restore();
+doc.fillColor("black");
+      }
+
+      doc.font("Helvetica");
+
+    doc.text(item.description, 60, y + 7, {
+  width: 220,
+  ellipsis: true,
+  lineBreak: false,
+});
+     doc.text(item.quantity.toString(), 300, y + 7, {
+  width: 40,
+  align: "center",
+  lineBreak: false,
+});
+      doc.text(formatCurrency(item.price), 360, y + 7, {
+  width: 80,
+  align: "right",
+  lineBreak: false,
+});
+     doc.text(formatCurrency(amount), 450, y + 7, {
+  width: 90,
+  align: "right",
+});
+
+      y += 25;
     });
 
-    doc.moveDown();
-    doc.fontSize(16).text(`Grand Total: ${total}`);
+    // ===========================
+    // TOTALS
+    // ===========================
+
+    const tax = subtotal * 0.18;
+    const grandTotal = subtotal + tax;
+
+    y += 20;
+
+    doc.moveTo(320, y).lineTo(550, y).strokeColor("#999").stroke();
+
+    y += 15;
+
+    doc.font("Helvetica");
+
+    doc.text("Subtotal", 340, y);
+    doc.text(formatCurrency(subtotal), 450, y, {
+      width: 90,
+      align: "right",
+    });
+
+    y += 20;
+
+    doc.text("Tax (18%)", 340, y);
+    doc.text(formatCurrency(tax), 450, y, {
+      width: 90,
+      align: "right",
+    });
+
+    y += 30;
+
+    doc.rect(330, y - 5, 220, 30).fill("#1f4e79");
+
+    doc.fillColor("white").font("Helvetica-Bold").fontSize(14);
+
+    doc.text("Grand Total", 340, y + 4);
+
+    doc.text(formatCurrency(grandTotal), 430, y + 4, {
+      width: 110,
+      align: "right",
+    });
+
+    doc.fillColor("black");
+
+    // ===========================
+    // FOOTER
+    // ===========================
+
+    y += 70;
+
+    doc.fillColor("black");
+
+    doc.moveTo(left, y).lineTo(right, y).strokeColor("#cccccc").stroke();
+
+    y += 15;
+
+   doc
+  .font("Helvetica")
+  .fontSize(10)
+  .fillColor("#555555");
+
+doc.text("Thank you for choosing Zyoris.", left, y, {
+  width: 500,
+  align: "center",
+  lineBreak: false,
+});
+
+    y += 15;
+
+    doc.text(
+      "This is a computer generated invoice. No signature is required.",
+      left,
+      y,
+      {
+        width: 500,
+        align: "center",
+      }
+    );
 
     doc.end();
   } catch (err) {
