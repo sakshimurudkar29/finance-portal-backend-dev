@@ -32,7 +32,8 @@ const createLeadSchema = z.object({
 });
 
 const listSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
+  // page: z.coerce.number().int().positive().default(1),
+  cursor: z.string().optional(),
   limit: z.coerce.number().int().positive().max(100).default(20),
   status: z.nativeEnum(LeadStatus).optional(),
   city: z.string().optional(),
@@ -306,18 +307,22 @@ leadsRouter.post("/create-leads",
  * /leads/get-leads:
  *   get:
  *     tags: [Leads]
- *     summary: List leads with filters and pagination
+ *     summary: List leads using cursor-based pagination
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
- *         name: page
+ *         name: cursor
  *         schema:
- *           type: integer
+ *           type: string
+ *         required: false
+ *         description: Cursor returned from the previous request.
  *       - in: query
  *         name: limit
  *         schema:
  *           type: integer
+ *           default: 20
+ *           maximum: 100
  *       - in: query
  *         name: status
  *         schema:
@@ -352,53 +357,81 @@ leadsRouter.post("/create-leads",
  *           type: string
  *     responses:
  *       200:
- *         description: Paginated leads
+ *         description: Cursor paginated leads
  *       403:
  *         description: Insufficient role
  */
 leadsRouter.get("/get-leads", async (req, res, next) => {
   try {
     const user = req.user!;
+
     if (!canReadLeads(user)) {
-      return next(AppError.forbidden("You do not have permission to read leads."));
+      return next(
+        AppError.forbidden("You do not have permission to read leads.")
+      );
     }
+
     const organizationId = user.organizationId!;
     const input = listSchema.parse(req.query);
 
-    const page = input.page;
     const limit = input.limit;
-    const skip = (page - 1) * limit;
+    const cursor = input.cursor;
 
     const where = buildListWhere(
-      { userId: user.userId, role: user.role, organizationId },
+      {
+        userId: user.userId,
+        role: user.role,
+        organizationId,
+      },
       input
     );
 
-    const [data, total] = await Promise.all([
-      prisma.lead.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          tags: true,
-          assignedTo: { select: { id: true, name: true, email: true } },
-        },
-      }),
-      prisma.lead.count({ where }),
-    ]);
+    const leads = await prisma.lead.findMany({
+      where,
 
-    const totalPages = Math.max(1, Math.ceil(total / limit));
+      take: limit + 1,
+
+      ...(cursor && {
+        cursor: {
+          id: cursor,
+        },
+        skip: 1,
+      }),
+
+      orderBy: [
+        {
+          createdAt: "desc",
+        },
+        {
+          id: "desc",
+        },
+      ],
+
+      include: {
+        tags: true,
+        assignedTo: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    let nextCursor: string | null = null;
+
+    if (leads.length > limit) {
+      const nextLead = leads.pop();
+      nextCursor = nextLead?.id ?? null;
+    }
 
     return res.json({
-      data,
+      data: leads,
       pagination: {
-        page,
         limit,
-        total,
-        totalPages,
-        hasNext: page < totalPages,
-        hasPrev: page > 1,
+        nextCursor,
+        hasNext: nextCursor !== null,
       },
     });
   } catch (err) {

@@ -670,6 +670,8 @@ model Lead {
   @@index([organizationId, createdAt])
   @@index([email])
   @@index([phone])
+  @@index([organizationId, createdAt, id])          //Cursor Pagination Index
+  @@index([organizationId, status, createdAt, id])  //Faster filtering by status
 }
 
 model LeadTag {
