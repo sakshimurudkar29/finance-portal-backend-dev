@@ -95,6 +95,7 @@ model Organization {
   tasks                 Task[]
   users                 User[]
   whatsAppConversations WhatsAppConversation[]
+  leadImportJobs        LeadImportJob[]                  @relation("OrganizationLeadImports")
 }
 
 model Company {
@@ -182,6 +183,7 @@ model User {
   assignedTasks           Task[]                   @relation("TaskAssignedTo")
   organization            Organization?            @relation(fields: [organizationId], references: [id])
   role                    Role                     @relation(fields: [roleId], references: [id])
+  createdLeadImports     LeadImportJob[]           @relation("LeadImportCreatedBy")
 
   @@index([organizationId])
 }
@@ -256,7 +258,9 @@ model Activity {
   organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+  @@index([organizationId, createdAt])
   @@index([entityType, entityId])
+  @@index([createdById])
 }
 
 enum DealStage {
@@ -710,6 +714,7 @@ model LeadActivity {
 
   @@index([leadId, createdAt])
   @@index([type])
+  @@index([createdById])
 }
 
 model LeadStatusHistory {
@@ -1131,4 +1136,56 @@ model AutomationWorkflow {
   @@index([organizationId])
   @@index([trigger])
   @@unique([organizationId, trigger, action])
+}
+
+
+enum LeadImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+
+model LeadImportJob {
+  id String @id @default(cuid())
+
+  organizationId String
+  organization Organization @relation("OrganizationLeadImports", fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById String
+  createdBy User @relation("LeadImportCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  fileName String
+
+  uploadFilePath String?
+
+  status LeadImportStatus @default(PENDING)
+
+  totalRows Int @default(0)
+
+  processedRows Int @default(0)
+
+  successRows Int @default(0)
+
+  failedRows Int @default(0)
+
+  errorCsvPath String?
+
+  errorMessage String?
+
+  startedAt DateTime?
+
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([createdById])
+  @@index([status])
+  @@index([createdAt])
+  @@index([startedAt])
 }

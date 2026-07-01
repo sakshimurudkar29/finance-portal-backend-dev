@@ -1,0 +1,464 @@
+import { prisma } from "../../lib/prisma";
+import { AppError } from "../../shared/error";
+
+import {
+  ImportContext,
+} from "./types";
+
+import {
+  createImportJob,
+} from "./progress.service";
+
+import {
+  parseImportFile,
+  validateRows,
+} from "./csvValidation.service";
+
+import {
+  persistLeadBatch,
+} from "./leadPersistence.service";
+
+import {
+  logLeadImportBatch,
+} from "./activity.service";
+
+import {
+  generateErrorCsv,
+} from "./errorCsv.service";
+
+import {
+  saveImportFile,
+} from "./fileStorage.service";
+
+import {
+  completeImport,
+  failImport,
+  startImportJob,
+  updateProgress,
+} from "./progress.service";
+
+import {
+  getImportJobOrThrow,
+  getImportProgress,
+} from "./progress.service";
+
+import {
+  fileExists,
+  resolveImportFile,
+} from "./fileStorage.service";
+
+/**
+ * -------------------------------------------------------
+ * Configuration
+ * -------------------------------------------------------
+ */
+const IMPORT_BATCH_SIZE = 500;
+
+/**
+ * -------------------------------------------------------
+ * Public API
+ * -------------------------------------------------------
+ */
+export interface ImportLeadFileInput {
+  organizationId: string;
+
+  createdById: string;
+
+  file: Express.Multer.File;
+}
+
+/**
+ * Internal processing payload.
+ */
+interface ProcessImportInput {
+  context: ImportContext;
+
+  file: Express.Multer.File;
+}
+
+/**
+ * -------------------------------------------------------
+ * Split rows into batches.
+ * -------------------------------------------------------
+ */
+function createBatches<T>(
+  rows: T[],
+  batchSize = IMPORT_BATCH_SIZE
+): T[][] {
+  const batches: T[][] = [];
+
+  for (
+    let index = 0;
+    index < rows.length;
+    index += batchSize
+  ) {
+    batches.push(
+      rows.slice(
+        index,
+        index + batchSize
+      )
+    );
+  }
+
+  return batches;
+}
+
+/**
+ * -------------------------------------------------------
+ * Create Lead Import
+ *
+ * Creates the import job and immediately
+ * returns its identifier.
+ *
+ * The import itself runs asynchronously.
+ * -------------------------------------------------------
+ */
+export async function createLeadImport(
+  input: ImportLeadFileInput
+): Promise<{ jobId: string }> {
+  if (!input.file) {
+    throw AppError.badRequest(
+      "CSV file is required."
+    );
+  }
+
+  const job =
+    await createImportJob({
+      organizationId:
+        input.organizationId,
+
+      createdById:
+        input.createdById,
+
+      fileName:
+        input.file.originalname,
+    });
+
+  const context: ImportContext = {
+    jobId: job.id,
+
+    organizationId:
+      input.organizationId,
+
+    createdById:
+      input.createdById,
+  };
+
+  /**
+   * Fire-and-forget.
+   *
+   * We intentionally do not await this
+   * because imports execute in the
+   * background.
+   */
+  void importLeadsAsync({
+    context,
+    file: input.file,
+  });
+
+  return {
+    jobId: job.id,
+  };
+}
+
+/**
+ * -------------------------------------------------------
+ * Background Import Runner
+ * -------------------------------------------------------
+ */
+function importLeadsAsync(
+  input: ProcessImportInput
+): void {
+  setImmediate(async () => {
+    try {
+      await processImport(input);
+    } catch (error) {
+      console.error(
+        "[Lead Import]",
+        error
+      );
+    }
+  });
+}
+
+
+//  part 2
+
+/**
+ * -------------------------------------------------------
+ * Core Import Orchestrator
+ * -------------------------------------------------------
+ */
+async function processImport(
+  input: ProcessImportInput
+): Promise<void> {
+  const { context, file } = input;
+
+  try {
+    /**
+     * Move job to PROCESSING.
+     */
+    await startImportJob(context);
+
+    /**
+     * ---------------------------------------
+     * Parse uploaded CSV
+     * ---------------------------------------
+     */
+    const {
+      rows,
+      normalizedRows,
+    } = await parseImportFile(file);
+
+    /**
+     * ---------------------------------------
+     * Validate parsed rows
+     * ---------------------------------------
+     */
+    const {
+      validRows,
+      failedRows,
+      totalRows,
+    } = await validateRows(
+      context.organizationId,
+      rows,
+      normalizedRows
+    );
+
+    /**
+     * ---------------------------------------
+     * Split into 500-row batches
+     * ---------------------------------------
+     */
+    const batches =
+      createBatches(validRows);
+
+    /**
+     * ---------------------------------------
+     * Progress counters
+     * ---------------------------------------
+     */
+    let processedRows = 0;
+
+    let successRows = 0;
+
+    const failedCount =
+      failedRows.length;
+
+  
+    // let errorCsvPath:
+    //   | string
+    //   | undefined;
+    let errorCsvPath: string | null = null;
+
+    /**
+     * ---------------------------------------
+     * Process each batch
+     * ---------------------------------------
+     */
+    for (const batch of batches) {
+      await prisma.$transaction(
+        async (tx) => {
+          /**
+           * Persist CRM entities.
+           */
+          const leads =
+            await persistLeadBatch(
+              tx,
+              context,
+              batch
+            );
+
+          /**
+           * Create LeadActivity +
+           * Organization Activity
+           * using createMany().
+           */
+          await logLeadImportBatch(
+            tx,
+            context,
+            leads
+          );
+        }
+      );
+
+      /**
+       * -----------------------------------
+       * Update progress only after the
+       * transaction commits successfully.
+       * -----------------------------------
+       */
+      processedRows += batch.length;
+
+      successRows += batch.length;
+
+      await updateProgress(
+        context,
+        {
+          processedRows,
+
+          successRows,
+
+          failedRows:
+            failedCount,
+        }
+      );
+    }
+
+//part 3
+
+
+    /**
+     * ---------------------------------------
+     * Generate Error CSV
+     * ---------------------------------------
+     *
+     * Only generated when one or more rows
+     * failed validation.
+     */
+    const errorCsv =
+      generateErrorCsv(
+        failedRows
+      );
+
+    if (errorCsv) {
+      errorCsvPath =
+        await saveImportFile(
+          `${context.jobId}.csv`,
+          errorCsv
+        );
+    }
+
+    /**
+     * ---------------------------------------
+     * Complete Import
+     * ---------------------------------------
+     */
+    await completeImport(
+      context,
+      {
+        totalRows,
+
+        errorCsvPath,
+      }
+    );
+
+    return;
+  } catch (error) {
+    /**
+     * ---------------------------------------
+     * Mark Import As Failed
+     * ---------------------------------------
+     */
+    await failImport(
+      context,
+      error
+    );
+
+    throw error;
+  }
+}
+
+/// part 4
+
+/**
+ * -------------------------------------------------------
+ * Get Lead Import Status
+ *
+ * Used by:
+ * GET /leads/import/:jobId
+ * -------------------------------------------------------
+ */
+export async function getLeadImportStatus(
+  context: ImportContext
+) {
+  return getImportProgress(context);
+}
+
+/**
+ * -------------------------------------------------------
+ * Resolve Error CSV
+ *
+ * Used by:
+ * GET /leads/import/:jobId/errors
+ *
+ * Returns the absolute file path that the
+ * router can stream using res.download().
+ * -------------------------------------------------------
+ */
+export async function getLeadImportErrorFile(
+  context: ImportContext
+): Promise<string> {
+  const job =
+    await getImportJobOrThrow(
+      context.jobId,
+      context.organizationId
+    );
+
+  if (!job.errorCsvPath) {
+    throw AppError.notFound(
+      "No error CSV available for this import."
+    );
+  }
+
+  const exists =
+    await fileExists(
+      job.errorCsvPath
+    );
+
+  if (!exists) {
+    throw AppError.notFound(
+      "Error CSV file no longer exists."
+    );
+  }
+
+  return resolveImportFile(
+    job.errorCsvPath
+  );
+}
+
+/**
+ * -------------------------------------------------------
+ * Import Summary
+ *
+ * Useful for dashboards and admin panels.
+ * -------------------------------------------------------
+ */
+export async function getLeadImportSummary(
+  context: ImportContext
+) {
+  const [
+    job,
+    progress,
+  ] = await Promise.all([
+    getImportJobOrThrow(
+      context.jobId,
+      context.organizationId
+    ),
+
+    getImportProgress(context),
+  ]);
+
+  return {
+    ...progress,
+
+    fileName: job.fileName,
+
+    uploadFilePath:
+      job.uploadFilePath,
+
+    errorMessage:
+      job.errorMessage,
+
+    hasErrorCsv:
+      Boolean(
+        job.errorCsvPath
+      ),
+
+    createdAt:
+      job.createdAt,
+
+    updatedAt:
+      job.updatedAt,
+  };
+}

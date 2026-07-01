@@ -14,11 +14,28 @@ import { AppError, ErrorCode } from "../shared/error";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
+import { upload } from "../middleware/upload";
+import {
+  createLeadSchema,
+  listLeadSchema,
+  updateLeadSchema,
+  assignLeadSchema,
+  leadNoteSchema,
+  ListLeadInput,
+} from "../validators/lead.validator";
+import { validateImportUpload }
+from "../middleware/validateImportUpload";
+
+import {
+  createLeadImport,
+  getLeadImportStatus,
+  getLeadImportErrorFile,
+} from "../services/import/leadImport.service";
 
 
 export const leadsRouter = Router();
 
-const createLeadSchema = z.object({
+/*const createLeadSchema = z.object({
   name: z.string().min(1),
   phone: z.string().optional().nullable(),
   email: z.string().email().optional().nullable(),
@@ -63,11 +80,11 @@ const assignSchema = z.object({
 
 const noteSchema = z.object({
   note: z.string().min(1),
-});
+});*/
 
 function buildListWhere(
   user: { userId: string; role: string; organizationId: string },
-  input: z.infer<typeof listSchema>
+  input: z.infer<typeof listLeadSchema>
 ): Prisma.LeadWhereInput {
   const base = leadAccessWhere(user);
   const where: Prisma.LeadWhereInput = { ...base };
@@ -372,7 +389,7 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
     }
 
     const organizationId = user.organizationId!;
-    const input = listSchema.parse(req.query);
+    const input = listLeadSchema.parse(req.query);
 
     const limit = input.limit;
     const cursor = input.cursor;
@@ -719,7 +736,7 @@ leadsRouter.post("/assign-lead/:leadId",
       }
 
       const { leadId } = req.params;
-      const { assignedToId } = assignSchema.parse(req.body);
+      const { assignedToId } = assignLeadSchema.parse(req.body);
 
       const lead = await prisma.lead.findFirst({
         where: { id: leadId, organizationId },
@@ -803,7 +820,7 @@ leadsRouter.post("/add-note/:leadId",
       }
       const organizationId = user.organizationId!;
       const { leadId } = req.params;
-      const { note } = noteSchema.parse(req.body);
+      const { note } = leadNoteSchema.parse(req.body);
 
       const where: Prisma.LeadWhereInput = {
         ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
@@ -1068,7 +1085,7 @@ leadsRouter.get("/stats", async (req, res, next) => {
 
 /**
  * @openapi
- * /api/leads/export:
+ * /leads/export:
  *   get:
  *     tags:
  *       - Leads
@@ -1203,3 +1220,376 @@ leadsRouter.get("/export", async (req, res, next) => {
     return next(err);
   }
 });
+
+
+/**
+ * @openapi
+ * /leads/import:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Import leads from CSV
+ *     description: |
+ *       Starts a background lead import for the authenticated organization.
+ *
+ *       Features:
+ *       - Multi-tenant validation
+ *       - CSV validation
+ *       - Duplicate detection (CSV + Database)
+ *       - Assignee validation
+ *       - 500-row transactional batches
+ *       - Activity logging
+ *       - Progress tracking
+ *       - Error CSV generation
+ *
+ *       The request returns immediately with an Import Job ID.
+ *
+ *       Use:
+ *       GET /api/leads/import/{jobId}
+ *
+ *       to monitor progress.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - file
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *                 description: CSV file (Maximum 10 MB / 5000 rows)
+ *
+ *     responses:
+ *       202:
+ *         description: Import started successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Lead import started successfully.
+ *                 jobId:
+ *                   type: string
+ *                   example: cmabc123xyz456
+ *
+ *       400:
+ *         description: Invalid request or CSV file.
+ *
+ *       401:
+ *         description: Unauthorized.
+ *
+ *       413:
+ *         description: Uploaded file exceeds the maximum allowed size.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.post(
+  "/import",
+
+  upload.single("file"),
+
+  validateImportUpload,
+
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization."
+          )
+        );
+      }
+
+      const { jobId } =
+        await createLeadImport({
+          organizationId:
+            user.organizationId,
+
+          createdById:
+            user.userId,
+
+          file: req.file!,
+        });
+
+      return res.status(202).json({
+        success: true,
+
+        message:
+          "Lead import started successfully.",
+
+        jobId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+
+/**
+ * @openapi
+ * /leads/import/{jobId}:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Get Lead Import Job Status
+ *     description: |
+ *       Returns the current status and progress of a Lead CSV import job.
+ *
+ *       Possible status values:
+ *
+ *       - PENDING
+ *       - PROCESSING
+ *       - COMPLETED
+ *       - FAILED
+ *       - CANCELLED
+ *
+ *       The frontend can poll this endpoint while the
+ *       background import is running.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         description: Lead Import Job ID
+ *         schema:
+ *           type: string
+ *
+ *     responses:
+ *       200:
+ *         description: Lead import status retrieved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: cmabc123xyz456
+ *                     status:
+ *                       type: string
+ *                       enum:
+ *                         - PENDING
+ *                         - PROCESSING
+ *                         - COMPLETED
+ *                         - FAILED
+ *                         - CANCELLED
+ *                     totalRows:
+ *                       type: integer
+ *                       example: 500
+ *                     processedRows:
+ *                       type: integer
+ *                       example: 320
+ *                     successRows:
+ *                       type: integer
+ *                       example: 310
+ *                     failedRows:
+ *                       type: integer
+ *                       example: 10
+ *                     progress:
+ *                       type: number
+ *                       format: float
+ *                       example: 64
+ *                     errorCsvPath:
+ *                       type: string
+ *                       nullable: true
+ *                       example: uploads/import-errors/cmabc123xyz456.csv
+ *                     startedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *                     completedAt:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *
+ *       400:
+ *         description: Invalid organization.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       404:
+ *         description: Import job not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+
+leadsRouter.get(
+  "/import/:jobId",
+
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization."
+          )
+        );
+      }
+
+      const status =
+        await getLeadImportStatus({
+          jobId: req.params.jobId,
+
+          organizationId:
+            user.organizationId,
+
+          createdById:
+            user.userId,
+        });
+
+      return res.json({
+        success: true,
+
+        data: status,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/import/{jobId}/errors:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Download Lead Import Error CSV
+ *     description: |
+ *       Downloads the validation error report generated for a Lead CSV import.
+ *
+ *       The error report contains every CSV row that failed validation
+ *       together with the corresponding reason.
+ *
+ *       Typical columns include:
+ *
+ *       - row
+ *       - reason
+ *       - name
+ *       - email
+ *       - phone
+ *       - company
+ *       - city
+ *       - source
+ *       - status
+ *       - assignedToId
+ *       - tags
+ *       - note
+ *
+ *       If the import completed without validation failures,
+ *       or no error report exists, this endpoint returns **404**.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         description: Lead Import Job ID
+ *         schema:
+ *           type: string
+ *
+ *     responses:
+ *       200:
+ *         description: Error CSV downloaded successfully.
+ *         headers:
+ *           Content-Type:
+ *             schema:
+ *               type: string
+ *               example: text/csv
+ *           Content-Disposition:
+ *             schema:
+ *               type: string
+ *               example: attachment; filename="lead-import-errors-cmabc123xyz456.csv"
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *
+ *       400:
+ *         description: Invalid organization or invalid job ID.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       404:
+ *         description: Error CSV or import job not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get(
+  "/import/:jobId/errors",
+
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization."
+          )
+        );
+      }
+
+      const { jobId } = req.params;
+
+      if (!jobId.trim()) {
+        return next(
+          AppError.badRequest(
+            "Import job ID is required."
+          )
+        );
+      }
+
+      const filePath =
+        await getLeadImportErrorFile({
+          jobId,
+
+          organizationId:
+            user.organizationId,
+
+          createdById:
+            user.userId,
+        });
+
+      return res.download(
+        filePath,
+        `lead-import-errors-${jobId}.csv`
+      );
+    } catch (error) {
+      return next(error);
+    }
+  }
+);

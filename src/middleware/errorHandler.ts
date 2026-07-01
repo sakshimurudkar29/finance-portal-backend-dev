@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { Prisma } from "@prisma/client";
 import { logger } from "../shared/logger";
 import { AppError, ErrorCode } from "../shared/error";
+import multer from "multer";
 
 interface ErrorResponse {
   error: string;
@@ -75,6 +76,59 @@ export function errorHandler(
     };
 
     return res.status(400).json(body);
+  }
+  function isMulterError(
+    err: unknown
+  ): err is Error & { code: string } {
+    return (
+      err instanceof Error &&
+      "code" in err &&
+      typeof (err as { code: unknown }).code === "string"
+    );
+  }
+
+  if (isMulterError(err)) {
+    logger.warn(
+      {
+        requestId,
+        path: req.path,
+        code: err.code,
+      },
+      "File upload validation failed"
+    );
+
+    let appError: AppError;
+
+    switch (err.code) {
+      case "LIMIT_FILE_SIZE":
+        appError = AppError.badRequest(
+          "Maximum file size is 10 MB."
+        );
+        break;
+
+      case "LIMIT_FILE_COUNT":
+        appError = AppError.badRequest(
+          "Only one CSV file can be uploaded."
+        );
+        break;
+
+      case "LIMIT_UNEXPECTED_FILE":
+        appError = AppError.badRequest(
+          "Unexpected upload field."
+        );
+        break;
+
+      default:
+        appError = AppError.badRequest(err.message);
+        break;
+    }
+
+    return res.status(appError.statusCode).json({
+      error: appError.code,
+      message: appError.message,
+      requestId,
+      ...(appError.details ? { details: appError.details } : {}),
+    } satisfies ErrorResponse);
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     const appErr = mapPrismaError(err);
