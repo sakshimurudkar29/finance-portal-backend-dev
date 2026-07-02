@@ -1,0 +1,54 @@
+import { Request } from "express";
+import multer from "multer";
+import path from "path";
+
+import { AppError } from "../shared/error";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+
+const storage = multer.memoryStorage();
+
+const ALLOWED_EXTENSION = ".csv";
+
+const ALLOWED_MIME_TYPES = new Set([
+  "text/csv",
+  "application/vnd.ms-excel",
+  "application/csv",
+  "text/plain",
+]);
+
+export const upload = multer({
+  storage,
+
+  limits: {
+    fileSize: MAX_FILE_SIZE,
+    files: 1,
+  },
+
+  fileFilter: (
+    _req: Express.Request,
+    file: Express.Multer.File,
+    cb: (error: Error | null, acceptFile?: boolean) => void
+  ) => {
+    const extension = path
+      .extname(file.originalname)
+      .toLowerCase();
+
+    const isValidExtension =
+      extension === ALLOWED_EXTENSION;
+
+    const isValidMimeType =
+      ALLOWED_MIME_TYPES.has(file.mimetype);
+
+    if (isValidExtension || isValidMimeType) {
+      cb(null, true);
+      return;
+    }
+
+    cb(
+      AppError.badRequest(
+        "Only CSV files are allowed."
+      )
+    );
+  },
+});

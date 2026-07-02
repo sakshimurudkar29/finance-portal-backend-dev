@@ -1,0 +1,5 @@
+"row","reason","name","email","phone","company","city","source","status","assignedToId","tags","note"
+3,"Duplicate email found in CSV.","Duplicate Email","john@example.com","8888888888","XYZ Ltd","Bangalore","Website","NEW","","Duplicate","Duplicate Email"
+4,"Duplicate phone found in CSV.","Duplicate Phone","jane@example.com","9999999999","Tech Ltd","Pune","Referral","NEW","","Duplicate","Duplicate Phone"
+5,"Invalid email address.","Invalid Email","invalid-email","7777777777","Demo Ltd","Delhi","Website","NEW","","Email","Invalid Email"
+6,"Required","","missingname@example.com","6666666666","Company Ltd","Mumbai","Website","NEW","","Missing","Name Missing"
