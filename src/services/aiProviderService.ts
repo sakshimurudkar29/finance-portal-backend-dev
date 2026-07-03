@@ -125,6 +125,42 @@ class GroqProvider implements AIProvider {
   }
 }
 
+// ─── Ollama Provider (local, self-hosted, no API key) ────────
+class OllamaProvider implements AIProvider {
+  name = "ollama";
+
+  async chat(messages: ChatMessage[], systemPrompt: string): Promise<string> {
+    const baseUrl = process.env.OLLAMA_BASE_URL ?? "http://localhost:11434";
+    const model = process.env.OLLAMA_MODEL ?? "llama3.1";
+
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          ...messages,
+        ],
+        stream: false,
+        options: { temperature: 0.7 },
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Ollama error: ${err}`);
+    }
+
+    const data = await res.json() as {
+      message?: { content?: string };
+    };
+    return data.message?.content?.trim() ?? "";
+  }
+}
+
+
+
 // ─── Gemini Provider ────────
 class GeminiProvider implements AIProvider {
   name = "gemini";
@@ -187,6 +223,7 @@ export function getActiveProvider(): AIProvider {
   if (provider === "claude") return new ClaudeProvider();
   if (provider === "gemini") return new GeminiProvider();
   if (provider === "groq") return new GroqProvider();
+  if (provider === "ollama") return new OllamaProvider();
   return new OpenAIProvider();
 }
 
