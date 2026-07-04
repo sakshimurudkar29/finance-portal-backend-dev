@@ -53,6 +53,8 @@ import { projectRouter } from "./routes/project";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
+import { ollamaRouter } from "./routes/ollama";
+
 
 const app = express();
 const selfOrigins = new Set([
@@ -212,7 +214,7 @@ app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
-
+app.use("/ollama", requireAuth, ollamaRouter);
 
 
 
