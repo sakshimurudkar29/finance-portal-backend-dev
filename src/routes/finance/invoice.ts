@@ -3,6 +3,10 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import PDFDocument from "pdfkit";
 import { AppError } from "../../shared/error";
+import {
+  calculateInvoiceTotals,
+  updateInvoiceStatus,
+} from "../../services/finance/invoiceService";
 
 export const invoiceRouter = Router();
 
@@ -396,7 +400,12 @@ invoiceRouter.get("/:id/pdf", async (req, res, next) => {
 
     y += 20;
 
-   doc.font("Helvetica-Bold").text("Status:", left, y);
+  doc.font("Helvetica-Bold").text("Client:", left, y);
+doc.font("Helvetica").text(invoice.clientName, 140, y);
+
+y += 20;
+
+doc.font("Helvetica-Bold").text("Status:", left, y);
 doc.font("Helvetica").text(invoice.status, 140, y);
 
 // ===========================
@@ -413,7 +422,7 @@ rightY += 20;
 doc.font("Helvetica-Bold").text("Due Date:", 350, rightY);
 doc.font("Helvetica").text(invoice.dueDate.toLocaleDateString(), 440, rightY);
 
-// Start Bill To below both left and right sections
+// Start Bill To below both sections
 y += 40;
 y = Math.max(y, rightY + 35);
 
@@ -452,13 +461,14 @@ doc.fillColor("black");
     // TABLE ROWS
     // ===========================
 
-    let subtotal = 0;
+   const totals = calculateInvoiceTotals(invoice);
 
-    doc.fillColor("black");
+const subtotal = totals.subtotal;
 
-    invoice.items.forEach((item, index) => {
-      const amount = item.quantity * item.price;
-      subtotal += amount;
+doc.fillColor("black");
+
+invoice.items.forEach((item, index) => {
+  const amount = item.quantity * item.price;
 
       if (index % 2 === 0) {
        doc.save();
@@ -496,8 +506,8 @@ doc.fillColor("black");
     // TOTALS
     // ===========================
 
-    const tax = subtotal * 0.18;
-    const grandTotal = subtotal + tax;
+  const tax = totals.tax;
+const grandTotal = totals.grandTotal;
 
     y += 20;
 

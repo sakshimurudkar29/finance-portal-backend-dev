@@ -6,6 +6,7 @@ import cron from "node-cron";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
+import { paymentRouter } from "./routes/payment";
 import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
 import { knowledgeRouter } from "./routes/knowledge";
@@ -215,6 +216,10 @@ app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
+
+
+app.use("/payments", paymentRouter);
+
 
 
 

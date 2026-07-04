@@ -6,11 +6,12 @@ import { seedHR } from "./seedHR";
 import { seedFinance } from "./seedFinance";
 import { seedProjects } from "./seedProjects";
 import { seedClients } from "./seedClients";
-
+import { seedOrganization } from "./seedOrganization";
 
 type SeedFunction = () => Promise<void>;
 
 const seeds: Record<string, SeedFunction> = {
+  organization: seedOrganization,
   roles: seedRoles,
   automation: seedAutomation,
   clients: seedClients,
