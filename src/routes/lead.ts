@@ -31,6 +31,20 @@ import {
   getLeadImportStatus,
   getLeadImportErrorFile,
 } from "../services/import/leadImport.service";
+import {
+  mergeLead,
+} from "../services/duplicate/mergeLead.service";
+import {
+  mergeLeadSchema,
+} from "../validators/duplicate.validator";
+
+import {
+  listDuplicateLeadSchema,
+} from "../validators/duplicate.validator";
+import {
+  findLeadDuplicates,
+} from "../services/duplicate/duplicateFinder.service";
+
 
 
 export const leadsRouter = Router();
@@ -1588,6 +1602,368 @@ leadsRouter.get(
         filePath,
         `lead-import-errors-${jobId}.csv`
       );
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/duplicates:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: List Duplicate Leads
+ *     description: |
+ *       Returns groups of duplicate leads within the authenticated user's organization.
+ *
+ *       Duplicate detection is performed using:
+ *
+ *       - Email
+ *       - Phone Number
+ *
+ *       For each duplicate group, the oldest lead is suggested as the primary lead.
+ *
+ *       Supports optional searching and limiting of duplicate groups.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         description: Search duplicate groups by lead name, email, phone, or company.
+ *         schema:
+ *           type: string
+ *           example: john
+ *
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Maximum number of duplicate groups to return.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *
+ *     responses:
+ *       200:
+ *         description: Duplicate lead groups retrieved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       value:
+ *                         type: string
+ *                         example: john@gmail.com
+ *                       reason:
+ *                         type: string
+ *                         enum:
+ *                           - email
+ *                           - phone
+ *                       totalRecords:
+ *                         type: integer
+ *                         example: 3
+ *                       primaryLead:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           organizationId:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           email:
+ *                             type: string
+ *                             nullable: true
+ *                           phone:
+ *                             type: string
+ *                             nullable: true
+ *                           company:
+ *                             type: string
+ *                             nullable: true
+ *                           city:
+ *                             type: string
+ *                             nullable: true
+ *                           source:
+ *                             type: string
+ *                             nullable: true
+ *                           status:
+ *                             type: string
+ *                           assignedToId:
+ *                             type: string
+ *                             nullable: true
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                       duplicates:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             id:
+ *                               type: string
+ *                             organizationId:
+ *                               type: string
+ *                             name:
+ *                               type: string
+ *                             email:
+ *                               type: string
+ *                               nullable: true
+ *                             phone:
+ *                               type: string
+ *                               nullable: true
+ *                             company:
+ *                               type: string
+ *                               nullable: true
+ *                             city:
+ *                               type: string
+ *                               nullable: true
+ *                             source:
+ *                               type: string
+ *                               nullable: true
+ *                             status:
+ *                               type: string
+ *                             assignedToId:
+ *                               type: string
+ *                               nullable: true
+ *                             createdAt:
+ *                               type: string
+ *                               format: date-time
+ *                             updatedAt:
+ *                               type: string
+ *                               format: date-time
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     total:
+ *                       type: integer
+ *                       example: 8
+ *                     returned:
+ *                       type: integer
+ *                       example: 8
+ *                     limit:
+ *                       type: integer
+ *                       example: 100
+ *                     hasMore:
+ *                       type: boolean
+ *                       example: false
+ *
+ *       400:
+ *         description: Invalid query parameters.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: User does not have permission to view duplicate leads.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get(
+  "/duplicates",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canReadLeads(user)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to view duplicate leads."
+          )
+        );
+      }
+
+      const organizationId =
+        user.organizationId!;
+
+      const query =
+        listDuplicateLeadSchema.parse(
+          req.query
+        );
+
+      const result =
+        await findLeadDuplicates({
+          organizationId,
+          search:
+            query.search,
+          limit:
+            query.limit,
+        });
+
+      return res.json(result);
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/merge:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Merge Duplicate Leads
+ *     description: |
+ *       Merges a duplicate lead into a primary lead within the same organization.
+ *
+ *       The merge operation executes inside a single database transaction.
+ *
+ *       During the merge:
+ *
+ *       - Missing scalar fields are copied to the primary lead
+ *       - Lead Notes are transferred
+ *       - Lead Activities are transferred
+ *       - Organization Activities are transferred
+ *       - Lead Status History is transferred
+ *       - Lead Assignment History is transferred
+ *       - Tasks are transferred
+ *       - Meetings are transferred
+ *       - Emails are transferred
+ *       - Deals are transferred
+ *       - WhatsApp Conversations are transferred
+ *       - Lead Tags are merged without duplicates
+ *       - Merge audit activities are created
+ *       - The duplicate lead is permanently deleted
+ *
+ *       Both leads must belong to the authenticated user's organization.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - primaryLeadId
+ *               - duplicateLeadId
+ *             properties:
+ *               primaryLeadId:
+ *                 type: string
+ *                 example: cmczm92h90001abc123xyz456
+ *               duplicateLeadId:
+ *                 type: string
+ *                 example: cmczm92h90002abc123xyz789
+ *
+ *     responses:
+ *       200:
+ *         description: Duplicate lead merged successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Duplicate lead merged successfully.
+ *                 mergedLeadId:
+ *                   type: string
+ *                   example: cmczm92h90001abc123xyz456
+ *                 lead:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     organizationId:
+ *                       type: string
+ *                     name:
+ *                       type: string
+ *                     email:
+ *                       type: string
+ *                       nullable: true
+ *                     phone:
+ *                       type: string
+ *                       nullable: true
+ *                     company:
+ *                       type: string
+ *                       nullable: true
+ *                     city:
+ *                       type: string
+ *                       nullable: true
+ *                     source:
+ *                       type: string
+ *                       nullable: true
+ *                     status:
+ *                       type: string
+ *                     assignedToId:
+ *                       type: string
+ *                       nullable: true
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *                     updatedAt:
+ *                       type: string
+ *                       format: date-time
+ *
+ *       400:
+ *         description: Invalid request, validation failed, or both lead IDs are identical.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: User does not have permission to merge leads.
+ *
+ *       404:
+ *         description: Primary lead or duplicate lead not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.post(
+  "/merge",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canUpdateLead(user)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to merge leads."
+          )
+        );
+      }
+
+      const organizationId =
+        user.organizationId!;
+
+      const input =
+        mergeLeadSchema.parse(
+          req.body
+        );
+
+      const result =
+        await mergeLead({
+          organizationId,
+          mergedById:
+            user.userId,
+          primaryLeadId:
+            input.primaryLeadId,
+          duplicateLeadId:
+            input.duplicateLeadId,
+        });
+
+      return res.json(result);
     } catch (error) {
       return next(error);
     }
