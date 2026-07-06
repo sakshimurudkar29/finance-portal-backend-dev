@@ -24,6 +24,14 @@ export function canViewAllLeads(user: PermissionUser): boolean {
   return PRIVILEGED_ROLES.has(user.role);
 }
 
+export function canCreateActivity(user: PermissionUser): boolean { 
+  return canPerform(user, Action.ACTIVITY_CREATE); 
+}
+
+export function canReadActivity(user: PermissionUser): boolean { 
+  return canPerform(user, Action.ACTIVITY_READ); 
+}
+
 /**
  * Builds the Prisma `where` clause for lead queries based on the user's role.
  *
