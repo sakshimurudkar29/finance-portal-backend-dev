@@ -83,6 +83,7 @@ model Organization {
   financeExpenses       FinanceExpense[]
   invoices              Invoice[]
   leads                 Lead[]
+  leadScoreConfig       LeadScoreConfig?
   marketing             MarketingSpend[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
@@ -1188,4 +1189,25 @@ model LeadImportJob {
   @@index([status])
   @@index([createdAt])
   @@index([startedAt])
+}
+
+model LeadScoreConfig {
+  id                 String       @id @default(cuid())
+  organizationId     String       @unique
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  sourceWeights      Json
+  statusWeights      Json
+
+  emailWeight        Int          @default(2)
+  callWeight         Int          @default(5)
+  meetingWeight      Int          @default(10)
+  assignedWeight     Int          @default(5)
+
+  newLeadWeight      Int          @default(10)
+  agingPenaltyPerDay Int          @default(1)
+
+  createdAt          DateTime     @default(now())
+  
+  updatedAt          DateTime     @updatedAt
 }
