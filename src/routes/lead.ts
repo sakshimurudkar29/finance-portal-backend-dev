@@ -1,100 +1,40 @@
-import { Router } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import { Prisma, LeadStatus, LeadActivityType, DealStage, AutomationTrigger } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import {
-  leadAccessWhere,
-  resolveAssignedToId,
-  canChangeLeadPrivilegedFields,
-  canFilterByAssignee,
-} from "../services/permissionService";
-import { Action } from "../types/permissions";
+import { leadAccessWhere } from "../services/permissionService";
+import { resolveAssignedToId } from "../services/permissionService";
+import { canChangeLeadPrivilegedFields } from "../services/permissionService";
+import { canFilterByAssignee } from "../services/permissionService";
 import { canPerform } from "../services/permissionService";
-import { AppError, ErrorCode } from "../shared/error";
+import { Action } from "../types/permissions";
+import { AppError } from "../shared/error";
+import { ErrorCode } from "../shared/error";
 import { withActivityLog } from "../middleware/activityMiddleware";
-import { Request, Response, NextFunction } from "express";
-import { runAutomation } from "../services/automation.service";
 import { upload } from "../middleware/upload";
-import {
-  createLeadSchema,
-  listLeadSchema,
-  updateLeadSchema,
-  assignLeadSchema,
-  leadNoteSchema,
-  ListLeadInput,
-} from "../validators/lead.validator";
-import { validateImportUpload }
-from "../middleware/validateImportUpload";
-
-import {
-  createLeadImport,
-  getLeadImportStatus,
-  getLeadImportErrorFile,
-} from "../services/import/leadImport.service";
-import {
-  mergeLead,
-} from "../services/duplicate/mergeLead.service";
-import {
-  mergeLeadSchema,
-} from "../validators/duplicate.validator";
-
-import {
-  listDuplicateLeadSchema,
-} from "../validators/duplicate.validator";
-import {
-  findLeadDuplicates,
-} from "../services/duplicate/duplicateFinder.service";
-
-
+import { validateImportUpload } from "../middleware/validateImportUpload";
+import { runAutomation } from "../services/automation.service";
+import { createLeadSchema } from "../validators/lead.validator";
+import { listLeadSchema } from "../validators/lead.validator";
+import { updateLeadSchema } from "../validators/lead.validator";
+import { assignLeadSchema } from "../validators/lead.validator";
+import { leadNoteSchema } from "../validators/lead.validator";
+import { ListLeadInput } from "../validators/lead.validator";
+import { updateLeadScoreConfigSchema } from "../validators/lead.validator";
+import { createLeadImport } from "../services/import/leadImport.service";
+import { getLeadImportStatus } from "../services/import/leadImport.service";
+import { getLeadImportErrorFile } from "../services/import/leadImport.service";
+import { mergeLead } from "../services/duplicate/mergeLead.service";
+import { mergeLeadSchema } from "../validators/duplicate.validator";
+import { listDuplicateLeadSchema } from "../validators/duplicate.validator";
+import { findLeadDuplicates } from "../services/duplicate/duplicateFinder.service";
+import { getLeadScores } from "../services/leadScore.service";
+import { getLeadScore } from "../services/leadScore.service";
+import { getLeadScoreConfig } from "../services/leadScoreConfig.service";
+import { updateLeadScoreConfig } from "../services/leadScoreConfig.service";
 
 export const leadsRouter = Router();
 
-/*const createLeadSchema = z.object({
-  name: z.string().min(1),
-  phone: z.string().optional().nullable(),
-  email: z.string().email().optional().nullable(),
-  company: z.string().optional().nullable(),
-  city: z.string().optional().nullable(),
-  source: z.string().optional().nullable(),
-  status: z.nativeEnum(LeadStatus).optional(),
-  assignedToId: z.string().optional().nullable(),
-  tags: z.array(z.string().min(1)).optional().default([]),
-  note: z.string().optional().nullable(),
-});
-
-const listSchema = z.object({
-  // page: z.coerce.number().int().positive().default(1),
-  cursor: z.string().optional(),
-  limit: z.coerce.number().int().positive().max(100).default(20),
-  status: z.nativeEnum(LeadStatus).optional(),
-  city: z.string().optional(),
-  source: z.string().optional(),
-  assignedToId: z.string().optional(),
-  q: z.string().optional(),
-  tags: z.string().optional(),
-  createdFrom: z.string().optional(),
-  createdTo: z.string().optional(),
-});
-
-const updateLeadSchema = z.object({
-  name: z.string().min(1).optional(),
-  phone: z.string().optional().nullable(),
-  email: z.string().email().optional().nullable(),
-  company: z.string().optional().nullable(),
-  city: z.string().optional().nullable(),
-  source: z.string().optional().nullable(),
-  status: z.nativeEnum(LeadStatus).optional(),
-  assignedToId: z.string().optional().nullable(),
-  tags: z.array(z.string().min(1)).optional(),
-});
-
-const assignSchema = z.object({
-  assignedToId: z.string().min(1),
-});
-
-const noteSchema = z.object({
-  note: z.string().min(1),
-});*/
 
 function buildListWhere(
   user: { userId: string; role: string; organizationId: string },
@@ -346,8 +286,6 @@ leadsRouter.post("/create-leads",
  *         name: cursor
  *         schema:
  *           type: string
- *         required: false
- *         description: Cursor returned from the previous request.
  *       - in: query
  *         name: limit
  *         schema:
@@ -386,6 +324,11 @@ leadsRouter.post("/create-leads",
  *         name: createdTo
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: sort
+ *         schema:
+ *           type: string
+ *           enum: [score]
  *     responses:
  *       200:
  *         description: Cursor paginated leads
@@ -398,7 +341,9 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
 
     if (!canReadLeads(user)) {
       return next(
-        AppError.forbidden("You do not have permission to read leads.")
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
       );
     }
 
@@ -416,6 +361,29 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       },
       input
     );
+
+    // ADDED
+    const sort =
+      typeof req.query.sort === "string"
+        ? req.query.sort
+        : undefined;
+
+    // ADDED
+    if (sort === "score") {
+      const scoredLeads =
+        await getLeadScores(
+          organizationId
+        );
+
+      return res.json({
+        data: scoredLeads,
+        pagination: {
+          limit: scoredLeads.length,
+          nextCursor: null,
+          hasNext: false,
+        },
+      });
+    }
 
     const leads = await prisma.lead.findMany({
       where,
@@ -1966,6 +1934,215 @@ leadsRouter.post(
       return res.json(result);
     } catch (error) {
       return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/get-lead-score/{leadId}:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get Lead Score
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead score calculated successfully.
+ *       404:
+ *         description: Lead not found.
+ *       403:
+ *         description: Insufficient permissions.
+ */
+leadsRouter.get(
+  "/get-lead-score/:leadId",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canReadLeads(user)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to read leads."
+          )
+        );
+      }
+
+      const organizationId =
+        user.organizationId!;
+
+      const { leadId } =
+        req.params;
+
+      const score =
+        await getLeadScore(
+          organizationId,
+          leadId
+        );
+
+      return res.json({
+        success: true,
+        data: score,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/admin/lead-score-config:
+ *   get:
+ *     tags:
+ *       - Lead Score
+ *     summary: Get lead score configuration
+ *     description: Returns the lead scoring configuration for the authenticated organization.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Lead score configuration retrieved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       500:
+ *         description: Internal Server Error
+ */
+leadsRouter.get(
+  "/admin/lead-score-config",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canPerform(user, Action.LEAD_UPDATE_ALL)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to manage lead scoring."
+          )
+        );
+      }
+
+      const config =
+        await getLeadScoreConfig(
+          user.organizationId!
+        );
+
+      return res.json({
+        success: true,
+        data: config,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/admin/lead-score-config:
+ *   patch:
+ *     tags:
+ *       - Lead Score
+ *     summary: Update lead score configuration
+ *     description: Updates the scoring weights for the authenticated organization.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               sourceWeights:
+ *                 type: object
+ *                 additionalProperties:
+ *                   type: integer
+ *               statusWeights:
+ *                 type: object
+ *                 additionalProperties:
+ *                   type: integer
+ *               emailWeight:
+ *                 type: integer
+ *               callWeight:
+ *                 type: integer
+ *               meetingWeight:
+ *                 type: integer
+ *               assignedWeight:
+ *                 type: integer
+ *               newLeadWeight:
+ *                 type: integer
+ *               agingPenaltyPerDay:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Lead score configuration updated successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *       400:
+ *         description: Validation Error
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       500:
+ *         description: Internal Server Error
+ */
+leadsRouter.patch(
+  "/admin/lead-score-config",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canPerform(user, Action.LEAD_UPDATE_ALL)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to manage lead scoring."
+          )
+        );
+      }
+
+      const input =
+        updateLeadScoreConfigSchema.parse(
+          req.body
+        );
+
+      const config =
+        await updateLeadScoreConfig(
+          user.organizationId!,
+          input
+        );
+
+      return res.json({
+        success: true,
+        data: config,
+      });
+    } catch (err) {
+      return next(err);
     }
   }
 );

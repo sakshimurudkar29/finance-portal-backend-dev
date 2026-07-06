@@ -184,12 +184,71 @@ export const leadNoteSchema = z.object({
     .min(1),
 });
 
+export const getLeadScoreSchema = z.object({
+  leadId: z
+    .string()
+    .trim()
+    .min(1),
+});
+
+export const updateLeadScoreConfigSchema = z.object({
+  sourceWeights: z
+    .record(z.string(), z.coerce.number().int().min(0))
+    .optional(),
+
+  statusWeights: z
+    .record(z.string(), z.coerce.number().int())
+    .optional(),
+
+  emailWeight: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+
+  callWeight: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+
+  meetingWeight: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+
+  assignedWeight: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+
+  newLeadWeight: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+
+  agingPenaltyPerDay: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional(),
+});
+
+
 /**
  * --------------------------------------------------
  * Exported Types
  * --------------------------------------------------
  */
+export type GetLeadScoreInput =
+  z.infer<typeof getLeadScoreSchema>;
 
+export type UpdateLeadScoreConfigInput =
+  z.infer<typeof updateLeadScoreConfigSchema>;
+  
 export type CreateLeadInput =
   z.infer<typeof createLeadSchema>;
 
