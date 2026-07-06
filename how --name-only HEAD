@@ -1,0 +1,225 @@
+[33m8933be2[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mm2-feature/lead-scoring-engine[m[33m, [m[1;32mm2-feature/lead-delete-activity-api[m[33m)[m feat: add lead delete and activity create APIs
+[33m1be619b[m[33m ([m[1;31morigin/m2-feature/lead-scoring-engine[m[33m)[m feat: Impelemented Lead Scoring Engine & needed apis
+[33mb1d60b2[m[33m ([m[1;31morigin/dev[m[33m, [m[1;32mdev[m[33m)[m Merge pull request #80 from workpuneetkumar-sketch/m2-feature/crm-duplicate-merge
+[33m2fcbcb2[m[33m ([m[1;31morigin/m2-feature/crm-duplicate-merge[m[33m, [m[1;32mm2-feature/crm-duplicate-merge[m[33m)[m feat: lead and contact duplicate get and merge endpoints
+[33m66e546c[m Merge pull request #79 from workpuneetkumar-sketch/feature/payment-architecture
+[33m6d99b6e[m feat(payment): add mock payment flow and invoice reconciliation
+[33mb3d2490[m Merge pull request #78 from workpuneetkumar-sketch/feat/ollama-inference-apis
+[33m8cac3f3[m[33m ([m[1;31morigin/feat/ollama-inference-apis[m[33m)[m Add Swagger docs for Ollama inference routes
+[33m1119f78[m Integrate Ollama inference APIs (status, models, generate, embeddings)
+[33m2b7958f[m Merge pull request #77 from workpuneetkumar-sketch/feat/ai-provider-abstraction
+[33m556533c[m Add Ollama provider for local open-source model support
+[33mf0162c9[m Merge pull request #76 from workpuneetkumar-sketch/m2-feature/leads-bulk-import
+[33me2f6e86[m[33m ([m[1;31morigin/m2-feature/leads-bulk-import[m[33m, [m[1;32mm2-feature/leads-bulk-import[m[33m)[m feat: Implemented Lead Import and Needed Endpoints
+[33me1f1f2d[m Merge pull request #75 from workpuneetkumar-sketch/m2/invoice-pdf-v2
+[33m8988ba6[m Merge pull request #74 from workpuneetkumar-sketch/m2-feature/crm-bugfixes-pagination
+[33me70b629[m Improve invoice PDF layout and formatting
+[33m2a9ec0c[m[33m ([m[1;31morigin/m2-feature/crm-bugfixes-pagination[m[33m, [m[1;32mm2-feature/crm-bugfixes-pagination[m[33m)[m Lead list query optimization & pagination cursor-based for 10k+ leads
+[33m2e5e2fb[m Merge pull request #73 from workpuneetkumar-sketch/feature/prod-seed-data
+[33mcf8e87d[m Add production seed data for HR, clients, finance and projects
+[33ma3383a2[m Merge pull request #72 from workpuneetkumar-sketch/feat/ai-insights-widget
+[33m4b3c3d2[m Add Swagger documentation for /insights/dashboard
+[33mec1e897[m Merge pull request #71 from workpuneetkumar-sketch/feat/ai-insights-widget
+[33m78c20e3[m Add AI insights endpoint using Groq for sales dashboard widget
+[33mc9e853f[m Merge pull request #70 from workpuneetkumar-sketch/feature/business-smoke-tests
+[33m70dbb82[m Fix Jest configuration after merge
+[33m5601ba5[m Merge remote-tracking branch 'origin/dev' into feature/business-smoke-tests
+[33m5c06522[m Add business smoke tests using Jest and Supertest
+[33m6578e2c[m Merge pull request #69 from workpuneetkumar-sketch/feature/crm-smoke-test
+[33mf68b0bc[m[33m ([m[1;31morigin/feature/crm-smoke-test[m[33m, [m[1;32mfeature/crm-smoke-test[m[33m)[m Add CRM smoke tests with safe DB handling
+[33mbc73a72[m Merge pull request #68 from workpuneetkumar-sketch/feature/automation-engine
+[33mb5f1b56[m[33m ([m[1;31morigin/feature/automation-engine[m[33m, [m[1;32mfeature/automation-engine[m[33m)[m feat: add automation engine with triggers and workflow rules
+[33mecb73b9[m Merge pull request #67 from workpuneetkumar-sketch/feature/client-portal-auth
+[33m7c9b8e7[m[33m ([m[1;31morigin/feature/client-portal-auth[m[33m)[m Remove database backup file
+[33m8865f2a[m Remove generated test artifacts
+[33m730d4d2[m Add business module CSV export endpoints
+[33mb0020bb[m Add CSV and PDF report generation
+[33mae20cf9[m Add CSV report generation for leads deals invoices expenses and attendance
+[33m24f6fd6[m fixed the call ts code issue
+[33m9dc2b31[m Merge pull request #66 from workpuneetkumar-sketch/feat/contacts
+[33m02d5a4e[m[33m ([m[1;31morigin/feat/contacts[m[33m)[m Remove duplicate /api/calls route registration from merge
+[33m5780bba[m Add activity logging for email and call; fix missing auth on /api/calls
+[33m108a45f[m Merge pull request #65 from workpuneetkumar-sketch/feature/ai-context-api
+[33m411feee[m[33m ([m[1;31morigin/feature/ai-context-api[m[33m, [m[1;32mfeature/ai-context-api[m[33m)[m feat: ai-context API + fix lead-to-deal conversion
+[33md45c033[m Merge pull request #64 from workpuneetkumar-sketch/feature/client-portal-auth
+[33m99f0999[m Remove accidental file
+[33m5d818b1[m Add client portal authentication and dashboard
+[33md1b22ae[m fixed the message line
+[33m8eb3966[m Merge pull request #63 from workpuneetkumar-sketch/feature/knowledge-base-api
+[33md760b50[m Fix knowledge base API issues
+[33m28bfeb1[m Merge pull request #61 from workpuneetkumar-sketch/feature/document-management-api
+[33m263dc16[m[33m ([m[1;31morigin/feature/document-management-api[m[33m)[m Fix project update API and project swagger
+[33m0b61004[m Fix project update API and add project statuses
+[33mb28ae77[m Merge pull request #62 from workpuneetkumar-sketch/feature/knowledge-base-api
+[33m7ddbceb[m Add knowledge base API with categories and search
+[33m6e59aed[m fixed the migration
+[33m6847e37[m Merge pull request #60 from workpuneetkumar-sketch/bug-fixed
+[33m0efb03e[m bug fixed
+[33md4358a9[m Merge pull request #59 from workpuneetkumar-sketch/mon-tue-task
+[33mb16f8e4[m Merge branch 'dev' into mon-tue-task
+[33mcef1d59[m whatsapp-email-route
+[33m8e70122[m Merge pull request #58 from workpuneetkumar-sketch/feature/lead-deal-contact-exports
+[33m0896af4[m[33m ([m[1;31morigin/feature/lead-deal-contact-exports[m[33m, [m[1;32mfeature/lead-deal-contact-exports[m[33m)[m feat: Implemented lead, Deal, and Contact export
+[33m24c2c63[m Merge pull request #57 from workpuneetkumar-sketch/feature/contact-client-link
+[33m70ec8f5[m[33m ([m[1;31morigin/feature/contact-client-link[m[33m, [m[1;32mfeature/contact-client-link[m[33m)[m feat: Designed Client model, when deal stage WON client record  maintain(link with contact)
+[33mdb1865c[m Merge pull request #56 from workpuneetkumar-sketch/feature/document-management-api
+[33m355d494[m Add document management APIs
+[33m6fe8c13[m Merge pull request #55 from workpuneetkumar-sketch/feature/project-api
+[33m6a77cce[m Add project and milestone management APIs
+[33m995cf9a[m Merge pull request #54 from workpuneetkumar-sketch/feature/deal-to-invoice
+[33me1e0b48[m[33m ([m[1;31morigin/message-route-jai[m[33m)[m message route
+[33m478cdfc[m[33m ([m[1;31morigin/feature/deal-to-invoice[m[33m, [m[1;32mfeature/deal-to-invoice[m[33m)[m feat: Implemented Deal-to-Invoice Endpoint with & added relation
+[33ma18b3c4[m fixed the status migration
+[33meb922bf[m Merge pull request #53 from workpuneetkumar-sketch/feature/lead-deal-activityStatus-fix
+[33m91187b5[m feat: Update LeadStatus & DealStages enum datatype
+[33m927e100[m Merge pull request #52 from workpuneetkumar-sketch/whatsapp-route-fix
+[33m1dc20d3[m whatsapp route fix
+[33m3db08a1[m Merge pull request #51 from workpuneetkumar-sketch/feature/crm-search-activity-links
+[33mfe8812e[m Update .env.example with placeholder values
+[33m932aded[m feat: Implemented CRM Global Search API & Activity Llogs for email, cell, meeting.
+[33m8dd5014[m feat: Implemented globle crm search api and acitvitylogs for email & cell
+[33mf2b6050[m Added the route for communication apis
+[33m5dc4e09[m Added the route for communication api
+[33m1c834fc[m Added the route for communication
+[33md6b6627[m Merge pull request #50 from workpuneetkumar-sketch/communication-route-added
+[33md873185[m communication route added
+[33mb8eb77a[m imported the meeting routes
+[33mbc1493b[m fixed the route
+[33ma68e56f[m fixed prisma schema relation
+[33m1a9b520[m env changed
+[33meb750bb[m Merge pull request #49 from workpuneetkumar-sketch/meeting-route-addes
+[33ma13dbdf[m[33m ([m[1;31morigin/meeting-route-addes[m[33m)[m Merge branch 'dev' into meeting-route-addes
+[33m5bb7089[m meeting routed added
+[33m738c80c[m added fake creds for aws in env example file
+[33m1b5cec8[m Merge pull request #47 from workpuneetkumar-sketch/feature/marketing-campaign-api
+[33m0e69508[m Add marketing campaign management APIs
+[33m8189827[m Merge pull request #46 from workpuneetkumar-sketch/feature/finance-expense-api
+[33me1b39d7[m Complete finance dashboard metrics
+[33maf547ca[m Add finance expense analytics and dashboard APIs
+[33m7765402[m fixed the prisma issue
+[33me7c24fe[m Merge pull request #45 from workpuneetkumar-sketch/whatsapp-and-call-route
+[33mc789db8[m Merge branch 'dev' into whatsapp-and-call-route
+[33m22f08dd[m whatsapp and call route
+[33m1c0850a[m Merge pull request #42 from workpuneetkumar-sketch/feature/finance-expense-api
+[33mfc9cf6c[m Merge origin/dev into feature/finance-expense-api
+[33mb7757e8[m Add finance expense module APIs
+[33mff505fc[m Merge pull request #41 from workpuneetkumar-sketch/feature/crm-stats
+[33m510305a[m feat: implement deal pipeline stats and lead stats APIs with aggregation and normalization
+[33m08141c0[m Add invoice swagger documentation
+[33m868de74[m add webhook
+[33mb7f883a[m Added the relation
+[33m9be30ed[m Merge pull request #40 from workpuneetkumar-sketch/whatsapp-route-jai
+[33m4329a4b[m Merge branch 'dev' into whatsapp-route-jai
+[33m0cbfdab[m whatsapp-route-jai
+[33mad4f701[m Merge pull request #39 from workpuneetkumar-sketch/feature/finance-expense-api
+[33mbd976c1[m Fix schema conflict resolution
+[33m5327534[m Add finance invoice API and PDF generation
+[33mbc434e4[m Merge pull request #38 from workpuneetkumar-sketch/feature/crm-csv-import
+[33m775ed52[m[33m ([m[1;31morigin/feature/crm-csv-import[m[33m)[m Implemeted csv file import endpoints for contact & ccompany
+[33m4bcfa5f[m Merge pull request #37 from workpuneetkumar-sketch/feature/lead-to-deal
+[33mcae570b[m Added lead-to-deal convert API
+[33m46be13c[m Merge pull request #36 from workpuneetkumar-sketch/bug-fix-schema
+[33mba69e96[m Merge branch 'dev' into bug-fix-schema
+[33mb32c71b[m Merge pull request #34 from workpuneetkumar-sketch/added-webhook
+[33ma019df0[m added webhook
+[33m6b908b3[m update task
+[33ma4ef8fb[m add webhook
+[33mda3efba[m Merge pull request #33 from workpuneetkumar-sketch/feature/deals-assign-notes
+[33mc57a9bb[m feat(deals): add assign, notes, Design saved filtersmodel
+[33m321d61e[m update task
+[33mc5d5758[m Update employee creation flow with user mapping and password hashing
+[33mafbd827[m Update employee creation flow with user mapping
+[33mf26bbde[m fix
+[33mc09de6b[m Merge pull request #32 from workpuneetkumar-sketch/feature/hr-employee-swagger
+[33m82a7dd7[m[33m ([m[1;31morigin/feature/hr-employee-swagger[m[33m)[m Add Swagger documentation for employee APIs
+[33m3253338[m push
+[33m6121fe5[m Merge pull request #31 from workpuneetkumar-sketch/fix-jai
+[33m5016e34[m Merge branch 'dev' into fix-jai
+[33m047d684[m update-attendance-route
+[33m31dea46[m Added the activity route
+[33m3b07ef9[m Merge pull request #30 from workpuneetkumar-sketch/feature/hr-rbac-stats
+[33ma932260[m Merge branch 'dev' into feature/hr-rbac-stats
+[33m35abb80[m[33m ([m[1;31morigin/feature/hr-rbac-stats[m[33m)[m Add HR stats API and RBAC protection
+[33me4ce527[m Merge pull request #29 from workpuneetkumar-sketch/email-sync-route-jai
+[33m6a9dedc[m email sync and error solved
+[33m2580826[m Merge pull request #28 from workpuneetkumar-sketch/feature/lead-convert-activities
+[33m28ede32[m[33m ([m[1;31morigin/feature/lead-convert-activities[m[33m)[m feat: add lead-to-deal conversion and activity logging system
+[33mc8a55db[m Added the deal route source
+[33m847cd67[m Merge pull request #26 from workpuneetkumar-sketch/feature/hr-leave-api
+[33m66bee82[m Merge branch 'dev' into feature/hr-leave-api
+[33m1267434[m fixes linted issues
+[33m54c02b7[m fix the deal migration
+[33m03e0bf1[m Merge pull request #25 from workpuneetkumar-sketch/feature/deals-api
+[33m5b6cdb7[m Merge branch 'dev' into feature/deals-api
+[33m20b6f1e[m Merge pull request #27 from workpuneetkumar-sketch/email-templete-route-jai
+[33m7972510[m email-templete-route-jai
+[33md4dcfc9[m Add HR Leave Management API
+[33m9c2df0f[m feat: implement CRM Deals module with APIs, stage tracking, and multi-tenant support
+[33m9fe827b[m fix the inline issue
+[33m5df38e1[m Merge pull request #23 from workpuneetkumar-sketch/created-email-route-jai
+[33m2d5106d[m Merge branch 'dev' into created-email-route-jai
+[33mea2d3d4[m Merge pull request #24 from workpuneetkumar-sketch/feature/hr-attendance-api
+[33mbb27afe[m Add HR Attendance API
+[33m042c47b[m resolve-conflig
+[33m40dae6b[m added-email-service
+[33mac6bb5f[m fixed the schema relation
+[33m7b38b6f[m Merge pull request #21 from workpuneetkumar-sketch/created-task-route-jai
+[33m3264733[m Merge branch 'dev' into created-task-route-jai
+[33m22e753c[m Implemented Company model with CRUD APIs
+[33m3c99dc6[m company api implementation
+[33mcf9e752[m Add HR Employee API and HR models
+[33mf8beccf[m company api implementation
+[33me79f32e[m Merge pull request #22 from workpuneetkumar-sketch/feature/companies-api-v2
+[33m1fa928b[m[33m ([m[1;31morigin/feature/companies-api-v2[m[33m)[m Implemented Company model with CRUD APIs
+[33m341efba[m company api implementation
+[33m2f153c4[m company api implementation
+[33m9e940ff[m company api implementation
+[33m58eaccb[m Merge latest dev changes
+[33mf61c57a[m Merge pull request #20 from workpuneetkumar-sketch/feature/hr-employee-api
+[33mac68e41[m Add HR Employee API and HR models
+[33m5e5e28e[m Add task route
+[33m80de15f[m[33m ([m[1;31morigin/feature/companies-api[m[33m)[m Merge pull request #18 from workpuneetkumar-sketch/feature/contacts-api
+[33mc310885[m chore: trigger PR
+[33m6794b0e[m Merge pull request #16 from workpuneetkumar-sketch/feat/getValueTeam
+[33m2b7ddcf[m Added the team member list of organisations
+[33m2d6198d[m Merge pull request #15 from workpuneetkumar-sketch/feat/CSV
+[33md14fbc8[m Added the file upload and auto lead creation module
+[33ma4fd323[m Merge pull request #14 from workpuneetkumar-sketch/fix/roleAPI
+[33m5d87396[m Added a new API for roles
+[33md591ed8[m Merge pull request #13 from workpuneetkumar-sketch/fix/createORG
+[33m91fb3dd[m Fixed the organisation API and Register API to coincide the relations
+[33m45b403d[m Merge pull request #12 from workpuneetkumar-sketch/feature/ESLINT
+[33m7ecdcac[m Global eslint rules are added
+[33mdf12eaf[m Merge pull request #11 from workpuneetkumar-sketch/feature/globalErrorHandling
+[33m6aaaaac[m Implemented the Global error handling in all over the modules and testing is done
+[33m82bab3f[m Added the CORS
+[33mde92e5c[m fix the server swagger issue
+[33m30b185c[m Merge pull request #10 from workpuneetkumar-sketch/feat/swagger
+[33md41cb50[m Added the Swagger document
+[33m4d2cf86[m Added a comment
+[33mee6649c[m deleted the front end codes
+[33m83abcac[m edited the env example
+[33m51c330c[m Added all the files in backend structure
+[33m9255fc4[m Merge pull request #7 from workpuneetkumar-sketch/fix/leadPermissions
+[33m4259d97[m Added the role permission for the create leads and organisations
+[33me4b15e7[m Merge pull request #6 from workpuneetkumar-sketch/feature/grainedPermission
+[33mafa6f87[m Added the lead module for grained permissions value respect to user prosprective
+[33mb56f876[m Merge pull request #5 from workpuneetkumar-sketch/feature/leadModule
+[33mebcc39c[m Added the lead module for the application
+[33m798ebbd[m Merge pull request #4 from workpuneetkumar-sketch/fix/tokenKey
+[33meced8e3[m fixed the accesstoken key error
+[33m7a06361[m Merge pull request #3 from workpuneetkumar-sketch/feature/saas
+[33m778443f[m Added the Organization module for the users
+[33m588b63e[m Merge pull request #2 from workpuneetkumar-sketch/feature/ZiiBot
+[33me04c859[m Added the ZII BOT logic in backend for AI replies
+[33m8f69bf1[m Merge pull request #1 from workpuneetkumar-sketch/feat/getApiRoles
+[33m47d3192[m Added the fetch roles data and makes the default register role is USER
+[33mf4fe5cc[m Added the role table, seeder and migration and validation for the user register
+[33mcd828d5[m Added the env example code
+[33m4a93ea9[m[33m ([m[1;31morigin/staging[m[33m, [m[1;31morigin/production[m[33m)[m Docker commited
+[33ma02119b[m Main branch push
+[33m3be3c54[m Disable all rate limits for demo
+[33m54c4488[m Disable auth rate limit for demo
+[33m5e78c4d[m Fix Shell nav role typing
+[33m01b54b9[m Fix backend build for Render
+[33m6521cae[m Initial commit

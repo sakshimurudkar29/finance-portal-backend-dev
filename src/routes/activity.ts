@@ -57,11 +57,104 @@ router.get("/get-activities", async (req: any, res) => {
  * @swagger
  * /activities/create-activity:
  *   post:
- *     summary: Create Activity
- *     tags: [Activities]
+ *     tags:
+ *       - Activities
+ *     summary: Create a new activity
+ *     description: Creates a new activity for a Lead, Deal, Contact, or Company within the authenticated user's organization.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - entityType
+ *               - entityId
+ *               - type
+ *               - message
+ *             properties:
+ *               entityType:
+ *                 type: string
+ *                 enum:
+ *                   - LEAD
+ *                   - DEAL
+ *                   - CONTACT
+ *                   - COMPANY
+ *                 example: LEAD
+ *               entityId:
+ *                 type: string
+ *                 example: cmxxxxxxxxxxxxxxxx
+ *               type:
+ *                 type: string
+ *                 example: NOTE
+ *               message:
+ *                 type: string
+ *                 example: Customer contacted successfully.
+ *               metadata:
+ *                 type: object
+ *                 additionalProperties: true
+ *                 example:
+ *                   source: Swagger
+ *                   priority: High
  *     responses:
  *       201:
- *         description: Activity created
+ *         description: Activity created successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: cmxxxxxxxxxxxxxxxx
+ *                     organizationId:
+ *                       type: string
+ *                       example: ORG-94478
+ *                     entityType:
+ *                       type: string
+ *                       example: LEAD
+ *                     entityId:
+ *                       type: string
+ *                       example: cmxxxxxxxxxxxxxxxx
+ *                     type:
+ *                       type: string
+ *                       example: NOTE
+ *                     message:
+ *                       type: string
+ *                       example: Customer contacted successfully.
+ *                     metadata:
+ *                       type: object
+ *                     createdById:
+ *                       type: string
+ *                       example: cmxxxxxxxxxxxxxxxx
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
+ *                     createdBy:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: cmxxxxxxxxxxxxxxxx
+ *                         name:
+ *                           type: string
+ *                           example: John Doe
+ *       400:
+ *         description: Validation error.
+ *       401:
+ *         description: Unauthorized.
+ *       403:
+ *         description: You do not have permission to create activities.
+ *       500:
+ *         description: Internal server error.
  */
 router.post("/create-activity", async (req: any, res, next) => {
   try {
