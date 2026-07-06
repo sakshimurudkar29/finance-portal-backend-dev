@@ -844,7 +844,7 @@ model Contact {
   calls                 Call[]
   meetings              Meeting[]
 
-  @@unique([email, organizationId])
+  @@index([email])                              //@@unique([email, organizationId])
   @@index([organizationId])
   @@index([companyId])
 }

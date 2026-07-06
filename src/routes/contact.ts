@@ -1,13 +1,26 @@
 import { Router } from "express";
-import multer from "multer";              
-import csv from "csv-parser";             
-import { Readable } from "stream";        
+import multer from "multer";
+import csv from "csv-parser";
+import { Readable } from "stream";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { canPerform } from "../services/permissionService";
 import { Action } from "../types/permissions";
 import { AppError } from "../shared/error";
 import { Prisma } from "@prisma/client";
+import {
+  mergeContactSchema,
+  listDuplicateContactSchema,
+} from "../validators/contactDuplicate.validator";
+
+import {
+  mergeContact,
+} from "../services/duplicate-contact/mergeContact.service";
+
+import {
+  findContactDuplicates,
+} from "../services/duplicate-contact/contactDuplicateFinder.service";
+
 
 export const contactRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -260,7 +273,7 @@ contactRouter.post("/create", async (req, res, next) => {
     const input = createContactSchema.parse(req.body);
 
 
-   
+
     // VALIDATE companyId
     if (input.companyId) {
       const company = await prisma.company.findFirst({
@@ -275,7 +288,7 @@ contactRouter.post("/create", async (req, res, next) => {
         return next(AppError.badRequest("Invalid companyId"));
       }
     }
-   
+
 
 
     //CREATE CONTACT same and safe
@@ -636,7 +649,7 @@ contactRouter.get("/export", async (req, res, next) => {
       company: c.company?.name || "N/A",
       createdAt: c.createdAt.toISOString(),
     }));
-     if (formatted.length === 0) {
+    if (formatted.length === 0) {
       const emptyCSV = `id,name,email,phone,company,createdAt\n`;
 
       res.header("Content-Type", "text/csv");
@@ -658,3 +671,329 @@ contactRouter.get("/export", async (req, res, next) => {
     return next(err);
   }
 });
+
+//get duplicate contacts
+/**
+ * @openapi
+ * /api/contact/duplicates:
+ *   get:
+ *     tags:
+ *       - Contact
+ *     summary: List Duplicate Contacts
+ *     description: |
+ *       Returns groups of duplicate contacts within the authenticated user's organization.
+ *
+ *       Duplicate detection is performed using:
+ *
+ *       - Email
+ *       - Phone Number
+ *
+ *       For each duplicate group, the oldest contact is suggested as the primary contact.
+ *
+ *       Supports optional searching and limiting of duplicate groups.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         description: Search duplicate groups by contact name, email, or phone.
+ *         schema:
+ *           type: string
+ *           example: john
+ *
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Maximum number of duplicate groups to return.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 500
+ *           default: 100
+ *
+ *     responses:
+ *       200:
+ *         description: Duplicate contact groups retrieved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       value:
+ *                         type: string
+ *                         example: john@gmail.com
+ *                       reason:
+ *                         type: string
+ *                         enum:
+ *                           - email
+ *                           - phone
+ *                       totalRecords:
+ *                         type: integer
+ *                         example: 3
+ *                       primaryContact:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           organizationId:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           email:
+ *                             type: string
+ *                             nullable: true
+ *                           phone:
+ *                             type: string
+ *                             nullable: true
+ *                           companyId:
+ *                             type: string
+ *                             nullable: true
+ *                           clientId:
+ *                             type: string
+ *                             nullable: true
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
+ *                           updatedAt:
+ *                             type: string
+ *                             format: date-time
+ *                       duplicates:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             id:
+ *                               type: string
+ *                             organizationId:
+ *                               type: string
+ *                             name:
+ *                               type: string
+ *                             email:
+ *                               type: string
+ *                               nullable: true
+ *                             phone:
+ *                               type: string
+ *                               nullable: true
+ *                             companyId:
+ *                               type: string
+ *                               nullable: true
+ *                             clientId:
+ *                               type: string
+ *                               nullable: true
+ *                             createdAt:
+ *                               type: string
+ *                               format: date-time
+ *                             updatedAt:
+ *                               type: string
+ *                               format: date-time
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     total:
+ *                       type: integer
+ *                       example: 5
+ *                     returned:
+ *                       type: integer
+ *                       example: 5
+ *                     limit:
+ *                       type: integer
+ *                       example: 100
+ *                     hasMore:
+ *                       type: boolean
+ *                       example: false
+ *
+ *       400:
+ *         description: Invalid query parameters.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: User does not have permission to view duplicate contacts.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+contactRouter.get(
+  "/duplicates",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canPerform(
+          user,
+          Action.LEAD_READ_ALL
+        )
+      ) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to view duplicate contacts."
+          )
+        );
+      }
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const query =
+        listDuplicateContactSchema.parse(
+          req.query
+        );
+
+      const result =
+        await findContactDuplicates({
+          organizationId:
+            user.organizationId,
+          search:
+            query.search,
+          limit:
+            query.limit,
+        });
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+//merge contacts
+/**
+ * @openapi
+ * /api/contact/merge:
+ *   post:
+ *     tags:
+ *       - Contact
+ *     summary: Merge Duplicate Contacts
+ *     description: |
+ *       Merges two duplicate contacts within the authenticated user's organization.
+ *
+ *       During the merge:
+ *
+ *       - Nullable fields are merged into the primary contact.
+ *       - Emails are reassigned.
+ *       - Calls are reassigned.
+ *       - Meetings are reassigned.
+ *       - Deals are reassigned.
+ *       - WhatsApp conversations are reassigned.
+ *       - The duplicate contact is deleted.
+ *       - An organization activity is created.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - primaryContactId
+ *               - duplicateContactId
+ *             properties:
+ *               primaryContactId:
+ *                 type: string
+ *                 example: cmf3m9v0v0001abc123xyz789
+ *               duplicateContactId:
+ *                 type: string
+ *                 example: cmf3m9v0v0002abc123xyz789
+ *
+ *     responses:
+ *       200:
+ *         description: Duplicate contact merged successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 mergedContactId:
+ *                   type: string
+ *                 message:
+ *                   type: string
+ *                   example: Duplicate contact merged successfully.
+ *                 contact:
+ *                   type: object
+ *
+ *       400:
+ *         description: Invalid request.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: User does not have permission to merge contacts.
+ *
+ *       404:
+ *         description: Contact not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+contactRouter.post(
+  "/merge",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canPerform(
+          user,
+          Action.LEAD_UPDATE_ALL
+        )
+      ) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to merge contacts."
+          )
+        );
+      }
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const input =
+        mergeContactSchema.parse(
+          req.body
+        );
+
+      const result =
+        await mergeContact({
+          organizationId:
+            user.organizationId,
+          mergedById:
+            user.userId,
+          primaryContactId:
+            input.primaryContactId,
+          duplicateContactId:
+            input.duplicateContactId,
+        });
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
