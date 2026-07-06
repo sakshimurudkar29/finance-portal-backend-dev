@@ -237,12 +237,21 @@ export const updateLeadScoreConfigSchema = z.object({
     .optional(),
 });
 
+export const deleteLeadSchema = z.object({
+  leadId: z
+    .string()
+    .trim()
+    .min(1),
+});
 
 /**
  * --------------------------------------------------
  * Exported Types
  * --------------------------------------------------
  */
+export type DeleteLeadInput =
+  z.infer<typeof deleteLeadSchema>;
+  
 export type GetLeadScoreInput =
   z.infer<typeof getLeadScoreSchema>;
 

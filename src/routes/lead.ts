@@ -32,6 +32,7 @@ import { getLeadScores } from "../services/leadScore.service";
 import { getLeadScore } from "../services/leadScore.service";
 import { getLeadScoreConfig } from "../services/leadScoreConfig.service";
 import { updateLeadScoreConfig } from "../services/leadScoreConfig.service";
+import { deleteLeadSchema } from "../validators/lead.validator";
 
 export const leadsRouter = Router();
 
@@ -2146,3 +2147,90 @@ leadsRouter.patch(
     }
   }
 );
+
+/**
+ * @openapi
+ * /leads/delete-lead/{leadId}:
+ *   delete:
+ *     tags:
+ *       - Leads
+ *     summary: Delete Lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead deleted successfully.
+ *       404:
+ *         description: Lead not found.
+ */
+leadsRouter.delete(
+  "/delete-lead/:leadId",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!canPerform(user, Action.LEAD_DELETE)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to delete leads."
+          )
+        );
+      }
+
+      const { leadId } = deleteLeadSchema.parse(req.params);
+
+      const lead = await prisma.lead.findFirst({
+        where: {
+          id: leadId,
+          organizationId: user.organizationId!,
+        },
+        select: {
+          id: true,
+          name: true,
+        },
+      });
+
+      if (!lead) {
+        return next(
+          AppError.notFound(
+            "Lead not found.",
+            ErrorCode.LEAD_NOT_FOUND
+          )
+        );
+      }
+
+      await prisma.$transaction(async (tx) => {
+        await tx.lead.delete({
+          where: {
+            id: lead.id,
+          },
+        });
+
+        await tx.activity.create({
+          data: {
+            organizationId: user.organizationId!,
+            entityType: "LEAD",
+            entityId: lead.id,
+            type: "DELETED",
+            message: `Lead "${lead.name}" deleted`,
+            createdById: user.userId,
+          },
+        });
+      });
+
+      return res.json({
+        success: true,
+        message: "Lead deleted successfully.",
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+

@@ -14,6 +14,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.CEO]: new Set([
@@ -23,6 +25,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.CFO]: new Set([
@@ -32,6 +36,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.MANAGER]: new Set([
@@ -41,6 +47,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.SALES_HEAD]: new Set([
@@ -50,6 +58,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.OPERATIONS_HEAD]: new Set([
@@ -59,6 +69,8 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_ASSIGN,
     Action.LEAD_DELETE,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.SALES_USER]: new Set([
@@ -66,11 +78,14 @@ export const ROLE_PERMISSION_MAP: Record<string, Set<Action>> = {
     Action.LEAD_READ_OWN,
     Action.LEAD_UPDATE_OWN,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_CREATE,
+    Action.ACTIVITY_READ,
   ]),
 
   [Role.USER]: new Set([
     Action.LEAD_READ_OWN,
     Action.LEAD_ADD_NOTE,
+    Action.ACTIVITY_READ,
   ]),
 };
 
