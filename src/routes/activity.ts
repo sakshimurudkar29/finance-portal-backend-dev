@@ -3,6 +3,8 @@ import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { canCreateActivity } from "../services/permissionService";
 import { createActivitySchema } from "../validators/activity.validator";
+import { activityTimelineSchema } from "../validators/activity.validator";
+import { getActivityTimeline } from "../services/activityTimeline.service";
 
 const router = express.Router();
 
@@ -198,5 +200,174 @@ router.post("/create-activity", async (req: any, res, next) => {
     return next(error);
   }
 });
+
+/**
+ * @swagger
+ * /activities/timeline:
+ *   get:
+ *     summary: Get unified activity timeline
+ *     tags: [Activities]
+ *     description: |
+ *       Returns a unified timeline for the specified entity by combining:
+ *
+ *       - Activities
+ *       - Emails
+ *       - Calls
+ *       - Meetings
+ *       - WhatsApp Messages
+ *       - Lead Notes
+ *
+ *       Results are sorted by latest timestamp and support cursor-based pagination.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: entityType
+ *         required: true
+ *         description: CRM entity type.
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - LEAD
+ *             - DEAL
+ *             - CONTACT
+ *             - COMPANY
+ *           example: LEAD
+ *
+ *       - in: query
+ *         name: entityId
+ *         required: true
+ *         description: Entity ID.
+ *         schema:
+ *           type: string
+ *           example: cmr7n9516001p96pw3a4p4rki
+ *
+ *       - in: query
+ *         name: cursor
+ *         required: false
+ *         description: Cursor returned from previous response.
+ *         schema:
+ *           type: string
+ *
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Number of timeline items to return.
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *           minimum: 1
+ *           maximum: 100
+ *           example: 20
+ *
+ *       - in: query
+ *         name: types
+ *         required: false
+ *         description: |
+ *           Comma-separated timeline sources.
+ *
+ *           Supported values:
+ *           - ACTIVITY
+ *           - EMAIL
+ *           - CALL
+ *           - MEETING
+ *           - WHATSAPP
+ *           - NOTE
+ *         schema:
+ *           type: string
+ *           default: EMAIL,CALL,MEETING
+ *           example: ACTIVITY,EMAIL,CALL,MEETING,WHATSAPP,NOTE
+ *
+ *     responses:
+ *       200:
+ *         description: Timeline fetched successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         example: cmxxxxxxxxxxxxxxxx
+ *                       source:
+ *                         type: string
+ *                         example: EMAIL
+ *                       type:
+ *                         type: string
+ *                         example: EMAIL
+ *                       title:
+ *                         type: string
+ *                         example: Follow-up Email
+ *                       description:
+ *                         type: string
+ *                         example: Customer replied with requested documents.
+ *                       actor:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                             example: cmxxxxxxxxxxxxxxxx
+ *                           name:
+ *                             type: string
+ *                             example: Waquar Ali
+ *                       timestamp:
+ *                         type: string
+ *                         format: date-time
+ *                       metadata:
+ *                         type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     limit:
+ *                       type: integer
+ *                       example: 20
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                       example: cmxxxxxxxxxxxxxxxx
+ *                     hasNext:
+ *                       type: boolean
+ *                       example: true
+ *       400:
+ *         description: Validation error.
+ *       401:
+ *         description: Unauthorized.
+ *       500:
+ *         description: Internal server error.
+ */
+router.get(
+  "/timeline",
+  async (req: any, res, next) => {
+    try {
+      const user = req.user;
+
+      const input =
+        activityTimelineSchema.parse(
+          req.query
+        );
+
+      const timeline =
+        await getActivityTimeline(
+          user.organizationId,
+          input
+        );
+
+      return res.status(200).json({
+        success: true,
+        ...timeline,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
 
 export default router;
