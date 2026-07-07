@@ -33,6 +33,8 @@ import { getLeadScore } from "../services/leadScore.service";
 import { getLeadScoreConfig } from "../services/leadScoreConfig.service";
 import { updateLeadScoreConfig } from "../services/leadScoreConfig.service";
 import { deleteLeadSchema } from "../validators/lead.validator";
+import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadViewSchema, listSavedViewsSchema } from "../validators/lead.validator";
+import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
 
 export const leadsRouter = Router();
 
@@ -2234,3 +2236,772 @@ leadsRouter.delete(
   }
 );
 
+
+/**
+ * @openapi
+ * /leads/search:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Search Leads
+ *     description: |
+ *       Searches leads using a keyword across multiple lead fields.
+ *
+ *       Search is performed on:
+ *
+ *       - Name
+ *       - Email
+ *       - Phone
+ *       - Company
+ *       - City
+ *       - Source
+ *
+ *       Supports:
+ *
+ *       - Cursor pagination
+ *       - Dynamic sorting
+ *       - Multi-tenant isolation
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *         description: Search keyword.
+ *
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: Cursor returned from previous request.
+ *
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *           maximum: 100
+ *         description: Number of records to return.
+ *
+ *       - in: query
+ *         name: sortBy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - createdAt
+ *             - updatedAt
+ *             - name
+ *             - company
+ *             - city
+ *             - status
+ *             - source
+ *         description: Sort field.
+ *
+ *       - in: query
+ *         name: sortOrder
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - asc
+ *             - desc
+ *         description: Sort direction.
+ *
+ *     responses:
+ *       200:
+ *         description: Leads fetched successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     limit:
+ *                       type: integer
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                     hasNext:
+ *                       type: boolean
+ *
+ *       400:
+ *         description: Invalid query parameters.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get("/search", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const input = searchLeadSchema.parse(req.query);
+
+    const result = await searchLeads(
+      user.organizationId!,
+      input
+    );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/filter:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Advanced Lead Filters
+ *     description: |
+ *       Returns leads matching one or more filter criteria.
+ *
+ *       Supports filtering by:
+ *
+ *       - Status
+ *       - Source
+ *       - City
+ *       - Company
+ *       - Email
+ *       - Phone
+ *       - Assigned User
+ *       - Tags
+ *       - Created Date Range
+ *       - Updated Date Range
+ *
+ *       Supports:
+ *
+ *       - Cursor pagination
+ *       - Dynamic sorting
+ *       - Multi-tenant isolation
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - NEW
+ *             - WARM
+ *             - HOT
+ *             - DEAD
+ *             - WON
+ *             - LOST
+ *         description: Filter by lead status.
+ *
+ *       - in: query
+ *         name: source
+ *         schema:
+ *           type: string
+ *         description: Filter by lead source.
+ *
+ *       - in: query
+ *         name: city
+ *         schema:
+ *           type: string
+ *         description: Filter by city.
+ *
+ *       - in: query
+ *         name: company
+ *         schema:
+ *           type: string
+ *         description: Filter by company.
+ *
+ *       - in: query
+ *         name: email
+ *         schema:
+ *           type: string
+ *         description: Filter by email.
+ *
+ *       - in: query
+ *         name: phone
+ *         schema:
+ *           type: string
+ *         description: Filter by phone.
+ *
+ *       - in: query
+ *         name: assignedToId
+ *         schema:
+ *           type: string
+ *         description: Filter by assigned user.
+ *
+ *       - in: query
+ *         name: tags
+ *         schema:
+ *           type: string
+ *         description: Comma-separated tag list.
+ *
+ *       - in: query
+ *         name: createdFrom
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Created date start.
+ *
+ *       - in: query
+ *         name: createdTo
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Created date end.
+ *
+ *       - in: query
+ *         name: updatedFrom
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Updated date start.
+ *
+ *       - in: query
+ *         name: updatedTo
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Updated date end.
+ *
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: Cursor returned from previous request.
+ *
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *           maximum: 100
+ *         description: Number of records to return.
+ *
+ *       - in: query
+ *         name: sortBy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - createdAt
+ *             - updatedAt
+ *             - name
+ *             - company
+ *             - city
+ *             - status
+ *             - source
+ *         description: Sort field.
+ *
+ *       - in: query
+ *         name: sortOrder
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - asc
+ *             - desc
+ *         description: Sort direction.
+ *
+ *     responses:
+ *       200:
+ *         description: Filtered leads returned successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     limit:
+ *                       type: integer
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                     hasNext:
+ *                       type: boolean
+ *
+ *       400:
+ *         description: Invalid filter parameters.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get("/filter", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const input = advancedFilterSchema.parse(
+      req.query
+    );
+
+    const result =
+      await advancedLeadFilters(
+        user.organizationId!,
+        input
+      );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/views:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Create Saved Lead View
+ *     description: |
+ *       Creates a reusable saved lead view for the authenticated user.
+ *
+ *       The saved view stores filter criteria that can later be
+ *       listed, updated, deleted or applied.
+ *
+ *       Shared views are visible to all users within the organization.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *               - filterJson
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: Hot Leads
+ *               filterJson:
+ *                 type: object
+ *                 description: Saved filter configuration.
+ *                 example:
+ *                   status: HOT
+ *                   city: Hyderabad
+ *                   source: Website
+ *                   sortBy: createdAt
+ *                   sortOrder: desc
+ *                   limit: 20
+ *               isShared:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Makes the saved view available to the organization.
+ *
+ *     responses:
+ *       201:
+ *         description: Saved view created successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *
+ *       400:
+ *         description: Invalid request body.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.post("/views", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    const input = saveLeadViewSchema.parse(req.body);
+
+    const result = await createSavedView(
+      user.organizationId!,
+      user.userId,
+      input
+    );
+
+    return res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/views:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: List Saved Lead Views
+ *     description: |
+ *       Returns all saved lead views available to the authenticated user.
+ *
+ *       By default the response includes:
+ *
+ *       - User's private views
+ *       - Shared organization views
+ *
+ *       The optional isShared parameter can be used to return
+ *       only shared or only private views.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: isShared
+ *         required: false
+ *         schema:
+ *           type: boolean
+ *         description: Filter saved views by shared status.
+ *
+ *     responses:
+ *       200:
+ *         description: Saved views retrieved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   id:
+ *                     type: string
+ *                   name:
+ *                     type: string
+ *                   filterJson:
+ *                     type: object
+ *                   isShared:
+ *                     type: boolean
+ *                   organizationId:
+ *                     type: string
+ *                   userId:
+ *                     type: string
+ *                   createdAt:
+ *                     type: string
+ *                     format: date-time
+ *                   updatedAt:
+ *                     type: string
+ *                     format: date-time
+ *
+ *       400:
+ *         description: Invalid query parameters.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get("/views", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    const input =
+      listSavedViewsSchema.parse(req.query);
+
+    const result =
+      await listSavedViews(
+        user.organizationId!,
+        user.userId,
+        input.isShared
+      );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/views/{viewId}:
+ *   put:
+ *     tags:
+ *       - Leads
+ *     summary: Update Saved Lead View
+ *     description: |
+ *       Updates an existing saved lead view owned by the authenticated user.
+ *
+ *       Any combination of the following fields can be updated:
+ *
+ *       - Name
+ *       - Filter configuration
+ *       - Shared status
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: path
+ *         name: viewId
+ *         required: true
+ *         description: Saved View ID.
+ *         schema:
+ *           type: string
+ *
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: Updated Hot Leads
+ *
+ *               filterJson:
+ *                 type: object
+ *                 description: Updated filter configuration.
+ *                 example:
+ *                   status: HOT
+ *                   source: Website
+ *                   city: Hyderabad
+ *                   sortBy: createdAt
+ *                   sortOrder: desc
+ *
+ *               isShared:
+ *                 type: boolean
+ *                 example: true
+ *
+ *     responses:
+ *       200:
+ *         description: Saved view updated successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *
+ *       400:
+ *         description: Invalid request body.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       404:
+ *         description: Saved view not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.put("/views/:viewId", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    const input =
+      updateLeadViewSchema.parse(req.body);
+
+    const result =
+      await updateSavedView(
+        user.organizationId!,
+        user.userId,
+        req.params.viewId,
+        input
+      );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/views/{viewId}:
+ *   delete:
+ *     tags:
+ *       - Leads
+ *     summary: Delete Saved Lead View
+ *     description: |
+ *       Permanently deletes a saved lead view owned by the authenticated user.
+ *
+ *       Shared and private views can only be deleted by their owner.
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: path
+ *         name: viewId
+ *         required: true
+ *         description: Saved View ID.
+ *         schema:
+ *           type: string
+ *
+ *     responses:
+ *       200:
+ *         description: Saved view deleted successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *
+ *       400:
+ *         description: Invalid request.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       404:
+ *         description: Saved view not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.delete("/views/:viewId", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    const result =
+      await deleteSavedView(
+        user.organizationId!,
+        user.userId,
+        req.params.viewId
+      );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/views/{viewId}/apply:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Apply Saved Lead View
+ *     description: |
+ *       Applies a previously saved lead view and returns the filtered
+ *       lead list using the stored filter configuration.
+ *
+ *       The endpoint supports:
+ *
+ *       - Private saved views owned by the authenticated user
+ *       - Shared organization views
+ *       - Cursor-based pagination
+ *       - Dynamic sorting stored in the saved view
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: path
+ *         name: viewId
+ *         required: true
+ *         description: Saved View ID.
+ *         schema:
+ *           type: string
+ *
+ *     responses:
+ *       200:
+ *         description: Saved view applied successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     limit:
+ *                       type: integer
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                     hasNext:
+ *                       type: boolean
+ *
+ *       400:
+ *         description: Invalid request.
+ *
+ *       401:
+ *         description: Authentication required.
+ *
+ *       403:
+ *         description: Insufficient permissions.
+ *
+ *       404:
+ *         description: Saved view not found.
+ *
+ *       500:
+ *         description: Internal server error.
+ */
+leadsRouter.get("/views/:viewId/apply", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    const result =
+      await applySavedView(
+        user.organizationId!,
+        user.userId,
+        req.params.viewId
+      );
+
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
