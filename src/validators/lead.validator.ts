@@ -244,11 +244,193 @@ export const deleteLeadSchema = z.object({
     .min(1),
 });
 
+export const searchLeadSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .optional(),
+
+  cursor: z
+    .string()
+    .trim()
+    .optional(),
+
+  limit: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(100)
+    .default(20),
+
+  sortBy: z
+    .enum([
+      "createdAt",
+      "updatedAt",
+      "name",
+      "company",
+      "city",
+      "status",
+      "source",
+    ])
+    .default("createdAt"),
+
+  sortOrder: z
+    .enum(["asc", "desc"])
+    .default("desc"),
+});
+
+export const advancedFilterSchema = z.object({
+  cursor: z
+    .string()
+    .trim()
+    .optional(),
+
+  limit: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(100)
+    .default(20),
+
+  status: z
+    .nativeEnum(LeadStatus)
+    .optional(),
+
+  source: z
+    .string()
+    .trim()
+    .optional(),
+
+  city: z
+    .string()
+    .trim()
+    .optional(),
+
+  company: z
+    .string()
+    .trim()
+    .optional(),
+
+  email: z
+    .string()
+    .trim()
+    .optional(),
+
+  phone: z
+    .string()
+    .trim()
+    .optional(),
+
+  assignedToId: z
+    .string()
+    .trim()
+    .optional(),
+
+  tags: z
+    .string()
+    .trim()
+    .optional(),
+
+  createdFrom: z
+    .string()
+    .optional(),
+
+  createdTo: z
+    .string()
+    .optional(),
+
+  updatedFrom: z
+    .string()
+    .optional(),
+
+  updatedTo: z
+    .string()
+    .optional(),
+
+  sortBy: z
+    .enum([
+      "createdAt",
+      "updatedAt",
+      "name",
+      "company",
+      "city",
+      "status",
+      "source",
+    ])
+    .default("createdAt"),
+
+  sortOrder: z
+    .enum(["asc", "desc"])
+    .default("desc"),
+});
+
+export const saveLeadViewSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1),
+
+  filterJson: z.record(z.any()),
+
+  isShared: z
+    .boolean()
+    .optional()
+    .default(false),
+});
+
+export const updateLeadViewSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .optional(),
+
+  filterJson: z
+    .record(z.any())
+    .optional(),
+
+  isShared: z
+    .boolean()
+    .optional(),
+});
+
+export const deleteLeadViewSchema = z.object({
+  viewId: z
+    .string()
+    .trim()
+    .min(1),
+});
+
+export const listSavedViewsSchema = z.object({
+  isShared: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+});
+
 /**
  * --------------------------------------------------
  * Exported Types
  * --------------------------------------------------
  */
+export type SearchLeadInput =
+  z.infer<typeof searchLeadSchema>;
+
+export type AdvancedFilterInput =
+  z.infer<typeof advancedFilterSchema>;
+
+export type SaveLeadViewInput =
+  z.infer<typeof saveLeadViewSchema>;
+
+export type UpdateLeadViewInput =
+  z.infer<typeof updateLeadViewSchema>;
+
+export type DeleteLeadViewInput =
+  z.infer<typeof deleteLeadViewSchema>;
+
+export type ListSavedViewsInput =
+  z.infer<typeof listSavedViewsSchema>;
+  
 export type DeleteLeadInput =
   z.infer<typeof deleteLeadSchema>;
   
