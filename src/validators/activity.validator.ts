@@ -26,5 +26,40 @@ export const createActivitySchema = z.object({
     .optional(),
 });
 
+export const activityTimelineSchema = z.object({
+  entityType: z.nativeEnum(ActivityEntityType),
+
+  entityId: z
+    .string()
+    .trim()
+    .min(1),
+
+  cursor: z
+    .string()
+    .trim()
+    .optional(),
+
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(20),
+
+  types: z
+    .string()
+    .trim()
+    .transform((value) =>
+      value
+        .split(",")
+        .map((v) => v.trim().toUpperCase())
+        .filter(Boolean)
+    )
+    .optional(),
+});
+
 export type CreateActivityInput =
   z.infer<typeof createActivitySchema>;
+
+export type ActivityTimelineInput =
+  z.infer<typeof activityTimelineSchema>;
