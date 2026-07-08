@@ -3,13 +3,21 @@ import { prisma } from "../lib/prisma";
 import express from "express";
 import axios from "axios";
 import { AppError } from "../shared/error";
+import { requireAuth } from "../middleware/auth";
+import { getIO } from "../lib/socket";
 
 export const whatsappRouter = express.Router();
 
 const sendMessageSchema = z.object({
   to: z.string().min(10),
-  message: z.string().min(1),
-});
+  message: z.string().optional(),
+  mediaType: z.enum(["IMAGE", "DOCUMENT", "AUDIO", "VIDEO", "STICKER"]).optional(),
+  mediaUrl: z.string().url().optional(),
+  mediaCaption: z.string().optional(),
+}).refine(
+  (data) => data.message || (data.mediaType && data.mediaUrl),
+  { message: "Either 'message' or both 'mediaType' and 'mediaUrl' are required." }
+);
 
 const sendTemplateSchema = z.object({
   to: z.string().min(10),
@@ -31,6 +39,11 @@ const metaWebhookSchema = z.object({
   entry: z.array(z.any()).optional(),
 }).passthrough();
 
+const assignConversationSchema = z.object({
+  assignedToId: z.string().nullable(),
+});
+
+// NOTE: No requireAuth on this route — Meta calls it directly for webhook verification.
 whatsappRouter.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
@@ -51,7 +64,7 @@ whatsappRouter.get('/webhook', (req, res) => {
  * /whatsapp/send:
  *   post:
  *     tags: [WhatsApp]
- *     summary: Send WhatsApp message
+ *     summary: Send WhatsApp message (text or media)
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -62,33 +75,58 @@ whatsappRouter.get('/webhook', (req, res) => {
  *             type: object
  *             required:
  *               - to
- *               - message
  *             properties:
  *               to:
  *                 type: string
  *               message:
  *                 type: string
+ *               mediaType:
+ *                 type: string
+ *                 enum: [IMAGE, DOCUMENT, AUDIO, VIDEO, STICKER]
+ *               mediaUrl:
+ *                 type: string
+ *               mediaCaption:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Message sent successfully
  */
-
-
-whatsappRouter.post("/send", async (req, res, next) => {
+whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
   try {
-    const { to, message } = sendMessageSchema.parse(req.body);
+    const { to, message, mediaType, mediaUrl, mediaCaption } = sendMessageSchema.parse(req.body);
+
+    const metaMediaTypeMap: Record<string, string> = {
+      IMAGE: "image",
+      DOCUMENT: "document",
+      AUDIO: "audio",
+      VIDEO: "video",
+      STICKER: "sticker",
+    };
+
+    const payload = mediaType && mediaUrl
+      ? {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to,
+          type: metaMediaTypeMap[mediaType],
+          [metaMediaTypeMap[mediaType]]: {
+            link: mediaUrl,
+            ...(mediaCaption && mediaType !== "STICKER" && mediaType !== "AUDIO" ? { caption: mediaCaption } : {}),
+          },
+        }
+      : {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to,
+          type: "text",
+          text: {
+            body: message,
+          },
+        };
 
     const response = await axios.post(
       `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-      {
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to,
-        type: "text",
-        text: {
-          body: message,
-        },
-      },
+      payload,
       {
         headers: {
           Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
@@ -140,9 +178,22 @@ whatsappRouter.post("/send", async (req, res, next) => {
       data: {
         conversationId: conversation.id,
         direction: "OUTBOUND",
-        message,
+        message: message ?? (mediaCaption || `[${mediaType}]`),
         metaId: metaMessageId,
+        mediaType: mediaType as any,
+        mediaUrl,
+        mediaCaption,
       },
+    });
+
+    getIO().to(`org:${organizationId}`).emit("whatsapp:message", {
+      conversationId: conversation.id,
+      direction: "OUTBOUND",
+      message: message ?? (mediaCaption || `[${mediaType}]`),
+      mediaType,
+      mediaUrl,
+      mediaCaption,
+      createdAt: new Date().toISOString(),
     });
 
     await prisma.whatsAppConversation.update({
@@ -196,7 +247,7 @@ whatsappRouter.post("/send", async (req, res, next) => {
  *       200:
  *         description: Template sent successfully
  */
-whatsappRouter.post("/send-template", async (req, res, next) => {
+whatsappRouter.post("/send-template", requireAuth, async (req, res, next) => {
   try {
     const user = req.user!;
 
@@ -309,11 +360,29 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
     const customerName =
       change?.contacts?.[0]?.profile?.name;
 
-    const message =
-      change?.messages?.[0]?.text?.body;
+    const incomingMessage = change?.messages?.[0];
+    const messageType = incomingMessage?.type;
+
+    const metaMediaTypeReverseMap: Record<string, string> = {
+      image: "IMAGE",
+      document: "DOCUMENT",
+      audio: "AUDIO",
+      video: "VIDEO",
+      sticker: "STICKER",
+    };
+
+    const isMediaMessage = messageType && metaMediaTypeReverseMap[messageType];
+
+    const message = isMediaMessage
+      ? (incomingMessage?.[messageType]?.caption ?? "")
+      : incomingMessage?.text?.body;
+
+    const mediaType = isMediaMessage ? metaMediaTypeReverseMap[messageType] : undefined;
+    const mediaMetaId = isMediaMessage ? incomingMessage?.[messageType]?.id : undefined;
+    const mediaMimeType = isMediaMessage ? incomingMessage?.[messageType]?.mime_type : undefined;
 
     const metaId =
-      change?.messages?.[0]?.id;
+      incomingMessage?.id;
 
     const metaPhoneNumberId =
       change?.metadata?.phone_number_id;
@@ -461,13 +530,40 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         });
     }
 
+    let resolvedMediaUrl: string | undefined;
+
+    if (mediaMetaId) {
+      try {
+        const mediaLookup = await axios.get(
+          `https://graph.facebook.com/v23.0/${mediaMetaId}`,
+          { headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` } }
+        );
+        resolvedMediaUrl = mediaLookup.data?.url;
+      } catch (mediaErr) {
+        console.error("Failed to resolve WhatsApp media URL:", mediaErr);
+      }
+    }
+
     await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
         direction: "INBOUND",
         message: message || "",
         metaId,
+        mediaType: mediaType as any,
+        mediaUrl: resolvedMediaUrl,
+        mediaMimeType,
       },
+    });
+
+    getIO().to(`org:${organizationId}`).emit("whatsapp:message", {
+      conversationId: conversation.id,
+      direction: "INBOUND",
+      message: message || "",
+      mediaType,
+      mediaUrl: resolvedMediaUrl,
+      mediaMimeType,
+      createdAt: new Date().toISOString(),
     });
 
     await prisma.whatsAppConversation.update({
@@ -503,7 +599,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
  *       200:
  *         description: List of conversations
  */
-whatsappRouter.get("/conversations", async (req, res, next) => {
+whatsappRouter.get("/conversations", requireAuth, async (req, res, next) => {
   try {
     const user = req.user!;
     if (!user?.organizationId) {
@@ -519,43 +615,50 @@ whatsappRouter.get("/conversations", async (req, res, next) => {
           organizationId: user.organizationId,
         },
         include: {
-  _count: {
-    select: {
-      messages: true,
-    },
-  },
-  messages: {
-    take: 1,
-    orderBy: {
-      createdAt: "desc",
-    },
-  },
-  lead: {
-    select: {
-      id: true,
-      name: true,
-      phone: true,
-      email: true,
-      status: true,
-    },
-  },
-  contact: {
-    select: {
-      id: true,
-      name: true,
-      phone: true,
-      email: true,
-    },
-  },
-  deal: {
-    select: {
-      id: true,
-      name: true,
-      stage: true,
-      amount: true,
-    },
-  },
-},
+          _count: {
+            select: {
+              messages: true,
+            },
+          },
+          messages: {
+            take: 1,
+            orderBy: {
+              createdAt: "desc",
+            },
+          },
+          lead: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              email: true,
+              status: true,
+            },
+          },
+          contact: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              email: true,
+            },
+          },
+          deal: {
+            select: {
+              id: true,
+              name: true,
+              stage: true,
+              amount: true,
+            },
+          },
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
         orderBy: {
           updatedAt: "desc",
         },
@@ -588,6 +691,7 @@ whatsappRouter.get("/conversations", async (req, res, next) => {
  */
 whatsappRouter.get(
   "/conversations/:id/messages",
+  requireAuth,
   async (req, res, next) => {
     try {
       const paramsSchema = z.object({
@@ -605,44 +709,51 @@ whatsappRouter.get(
       }
 
       const conversation =
-  await prisma.whatsAppConversation.findFirst({
-    where: {
-      id,
-      organizationId: user.organizationId,
-    },
-    include: {
-      lead: {
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          email: true,
-          status: true,
-        },
-      },
-      contact: {
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          email: true,
-        },
-      },
-      deal: {
-        select: {
-          id: true,
-          name: true,
-          stage: true,
-          amount: true,
-        },
-      },
-      messages: {
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-    },
-  });
+        await prisma.whatsAppConversation.findFirst({
+          where: {
+            id,
+            organizationId: user.organizationId,
+          },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                name: true,
+                phone: true,
+                email: true,
+                status: true,
+              },
+            },
+            contact: {
+              select: {
+                id: true,
+                name: true,
+                phone: true,
+                email: true,
+              },
+            },
+            deal: {
+              select: {
+                id: true,
+                name: true,
+                stage: true,
+                amount: true,
+              },
+            },
+            assignedTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+            messages: {
+              orderBy: {
+                createdAt: "asc",
+              },
+            },
+          },
+        });
 
       if (!conversation) {
         return res.status(404).json({
@@ -657,3 +768,81 @@ whatsappRouter.get(
     }
   }
 );
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/assign:
+ *   patch:
+ *     tags: [WhatsApp]
+ *     summary: Assign or unassign a WhatsApp conversation to a user
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *                 description: User ID to assign to, or null to unassign
+ *     responses:
+ *       200:
+ *         description: Conversation assignment updated
+ *       404:
+ *         description: Conversation not found
+ */
+whatsappRouter.patch("/conversations/:id/assign", requireAuth, async (req, res, next) => {
+  try {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+    const { assignedToId } = assignConversationSchema.parse(req.body);
+
+    const user = req.user!;
+    if (!user?.organizationId) {
+      return res.status(400).json({ success: false, message: "Organization ID missing" });
+    }
+
+    const existing = await prisma.whatsAppConversation.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    if (assignedToId) {
+      const targetUser = await prisma.user.findFirst({
+        where: { id: assignedToId, organizationId: user.organizationId },
+      });
+      if (!targetUser) {
+        return res.status(400).json({ success: false, message: "Target user not found in this organization" });
+      }
+    }
+
+    const updated = await prisma.whatsAppConversation.update({
+      where: { id },
+      data: { assignedToId },
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    getIO().to(`org:${user.organizationId}`).emit("whatsapp:conversation-assigned", {
+      conversationId: updated.id,
+      assignedTo: updated.assignedTo,
+    });
+
+    return res.status(200).json({ success: true, conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
