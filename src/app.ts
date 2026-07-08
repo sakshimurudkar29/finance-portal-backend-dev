@@ -40,6 +40,7 @@ import { employeeRouter } from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
 import { emailRouter } from "./routes/email";
 import { payslipRouter } from "./routes/hr/payslip";
+import { reportingRouter } from "./routes/finance/reporting";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
@@ -294,6 +295,8 @@ app.use(
   requireOrganization,
   documentRouter
 );
+
+app.use("/finance/reports", reportingRouter);
 
 app.use(
     "/uploads",
