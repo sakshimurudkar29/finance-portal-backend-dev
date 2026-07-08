@@ -1,29 +1,47 @@
-export function createMockOrder(
-  invoiceId: string,
-  amount: number
+import crypto from "crypto";
+import { razorpay } from "../../lib/razorpay";
+
+export async function createOrder(
+  amount: number,
+  invoiceId: string
 ) {
-  return {
-    orderId: `order_mock_${Date.now()}`,
-    invoiceId,
-    amount,
+  const order = await razorpay.orders.create({
+    amount: Math.round(amount * 100),
     currency: "INR",
-    receipt: `receipt_${Date.now()}`,
-    status: "created",
-    createdAt: new Date().toISOString(),
+    receipt: `invoice_${invoiceId}`,
+    notes: {
+      invoiceId,
+    }, 
+  });
+
+  return {
+    orderId: order.id,
+    amount: Number(order.amount) / 100,
+    currency: order.currency,
+    receipt: order.receipt,
+    status: order.status,
+    createdAt: new Date(),
   };
 }
 
-export function verifyMockPayment(
+export function verifyPayment(
   orderId: string,
   paymentId: string,
   signature: string
 ) {
+  const generatedSignature = crypto
+    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+
+  const verified = generatedSignature === signature;
+
   return {
-    verified: true,
+    verified,
     orderId,
     paymentId,
     signature,
-    status: "PAID",
+    status: verified ? "PAID" : "FAILED",
     verifiedAt: new Date().toISOString(),
   };
 }

@@ -777,8 +777,33 @@ model Employee {
 
   attendance    Attendance[]
   leaveRequests LeaveRequest[]
+  payslips      Payslip[]
 
   @@index([organizationId])
+}
+
+model Payslip {
+  id             String   @id @default(cuid())
+  employeeId     String
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  month          Int
+  year           Int
+
+  basicSalary    Float
+  hra            Float
+  allowances     Float
+  bonus          Float
+  deductions     Float
+  netSalary      Float
+
+  pdfUrl         String?
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([employeeId])
+  @@unique([employeeId, month, year])
 }
 
 model Attendance {

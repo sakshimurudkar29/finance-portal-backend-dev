@@ -1,7 +1,8 @@
 import { Router } from "express";
+import crypto from "crypto";
 import {
-  createMockOrder,
-  verifyMockPayment,
+  createOrder,
+  verifyPayment,
 } from "../services/payment/paymentService";
 import { prisma } from "../lib/prisma";
 
@@ -14,7 +15,7 @@ export const paymentRouter = Router();
  *   post:
  *     tags:
  *       - Payments
- *     summary: Create a mock Razorpay order
+ *     summary: Create a Razorpay order
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -44,7 +45,7 @@ paymentRouter.post("/create-order", async (req, res) => {
     });
   }
 
-  const order = createMockOrder(invoiceId, amount);
+  const order = await createOrder(amount, invoiceId);
 
   return res.json({
     success: true,
@@ -59,7 +60,7 @@ paymentRouter.post("/create-order", async (req, res) => {
  *   post:
  *     tags:
  *       - Payments
- *     summary: Verify mock payment
+ *     summary: Verify Razorpay payment
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -74,8 +75,8 @@ paymentRouter.post("/create-order", async (req, res) => {
  *               - paymentId
  *               - signature
  *             properties:
- *             invoiceId:
- *              type: string
+ *               invoiceId:
+ *               type: string
  *               orderId:
  *                 type: string
  *               paymentId:
@@ -96,13 +97,20 @@ paymentRouter.post("/verify", async (req, res) => {
     });
   }
 
-  const payment = verifyMockPayment(
-    orderId,
-    paymentId,
-    signature
-  );
+  const payment = verifyPayment(
+  orderId,
+  paymentId,
+  signature
+);
 
-  await prisma.invoice.update({
+if (!payment.verified) {
+  return res.status(400).json({
+    success: false,
+    message: "Payment verification failed.",
+  });
+}
+
+await prisma.invoice.update({
   where: {
     id: invoiceId,
   },
@@ -126,7 +134,7 @@ paymentRouter.post("/verify", async (req, res) => {
  *   post:
  *     tags:
  *       - Payments
- *     summary: Handle mock Razorpay webhook
+ *     summary: Handle Razorpay webhook
  *     requestBody:
  *       required: true
  *       content:
@@ -148,35 +156,55 @@ paymentRouter.post("/verify", async (req, res) => {
  */
 paymentRouter.post("/webhook", async (req, res) => {
   try {
-    const { event, invoiceId } = req.body;
+    const signature = req.headers["x-razorpay-signature"] as string;
 
-    if (!event || !invoiceId) {
+    if (!signature) {
       return res.status(400).json({
         success: false,
-        message: "event and invoiceId are required",
+        message: "Missing Razorpay signature.",
       });
     }
 
-    if (event === "payment.captured") {
-      await prisma.invoice.update({
-        where: {
-          id: invoiceId,
-        },
-        data: {
-          status: "PAID",
-        },
+    const body = req.body;
+    
+    const payload=JSON.parse(body.toString());
+
+    const expectedSignature = crypto
+      .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET!)
+      .update(body)
+      .digest("hex");
+
+    if (signature !== expectedSignature) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid webhook signature.",
       });
     }
+
+    const event = payload.event;
+
+    const invoiceId =
+          payload.payload.payment.entity.notes.invoiceId;
+
+    if (event === "payment.captured" && invoiceId) {
+  await prisma.invoice.update({
+    where: {
+      id: invoiceId,
+    },
+    data: {
+      status: "PAID",
+    },
+  });
+}
 
     return res.json({
       success: true,
-      message: "Webhook processed successfully",
-      event,
+      message: "Webhook processed successfully.",
     });
-  } catch (err) {
+  } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Webhook processing failed",
+      message: "Webhook processing failed.",
     });
   }
 });
