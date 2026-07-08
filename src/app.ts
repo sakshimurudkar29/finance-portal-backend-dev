@@ -2,7 +2,9 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import cron from "node-cron";
+import cron from "node-cron"; 
+import path from "path";
+import fs from "fs";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
@@ -37,6 +39,7 @@ import { openApiSpec } from "./docs/swagger";
 import { employeeRouter } from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
 import { emailRouter } from "./routes/email";
+import { payslipRouter } from "./routes/hr/payslip";
 import { companyRouter } from "./routes/company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
@@ -144,7 +147,18 @@ app.use(
 );
 
 app.use(requestIdMiddleware);
+app.use(
+  "/payments/webhook",
+  express.raw({
+    type: "application/json",
+  })
+);
+
 app.use(express.json());
+app.use(
+  "/uploads",
+  express.static(path.join(process.cwd(), "uploads"))
+);
 app.use(httpLogger);
 app.use(auditMiddleware);
 app.use(apiRateLimiter);
@@ -281,9 +295,16 @@ app.use(
   documentRouter
 );
 
+app.use(
+    "/uploads",
+
+    express.static(path.join(process.cwd(), "uploads"))
+)
+
 app.use('/tasks', requireAuth, taskRouter)
 app.use('/email', requireAuth, emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
+app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
 app.use("/whatsapp", requireAuth, whatsappRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
