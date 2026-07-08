@@ -55,19 +55,20 @@ enum CampaignStatus {
 }
 
 model Organization {
-  id                    String                   @id @default(cuid())
-  name                  String
-  slug                  String                   @unique
-  isActive              Boolean                  @default(true)
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
-   
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
   automationWorkflows   AutomationWorkflow[]
   activities            Activity[]
   auditLogs             AuditLog[]
   calls                 Call[]
   campaigns             Campaign[]
   employees             Employee[]
+  shifts                Shift[]
   inventories           Inventory[]
   knowledgeCategories   KnowledgeCategory[]
   knowledgeArticles     Knowledge[]
@@ -96,7 +97,7 @@ model Organization {
   tasks                 Task[]
   users                 User[]
   whatsAppConversations WhatsAppConversation[]
-  leadImportJobs        LeadImportJob[]                  @relation("OrganizationLeadImports")
+  leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
 }
 
 model Company {
@@ -185,7 +186,7 @@ model User {
   assignedWhatsAppConversations WhatsAppConversation[] @relation("WhatsAppAssignedTo")
   organization            Organization?            @relation(fields: [organizationId], references: [id])
   role                    Role                     @relation(fields: [roleId], references: [id])
-  createdLeadImports     LeadImportJob[]           @relation("LeadImportCreatedBy")
+  createdLeadImports      LeadImportJob[]          @relation("LeadImportCreatedBy")
 
   @@index([organizationId])
 }
@@ -212,9 +213,9 @@ model FileUpload {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  uploadedBy     User             @relation(fields: [uploadedById], references: [id])
-  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([uploadedById])
@@ -327,7 +328,7 @@ model Project {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client       Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   milestones   ProjectMilestone[]
   members      ProjectMember[]
@@ -558,7 +559,6 @@ model ChatMessage {
   session   ChatSession @relation(fields: [sessionId], references: [id])
 }
 
-
 enum LeadStatus {
   NEW
   WARM
@@ -618,8 +618,8 @@ model Invoice {
   id             String        @id @default(cuid())
   organizationId String
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  clientId String?
-  client   Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientId       String?
+  client         Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientName     String
   dueDate        DateTime
   status         InvoiceStatus
@@ -676,8 +676,8 @@ model Lead {
   @@index([organizationId, createdAt])
   @@index([email])
   @@index([phone])
-  @@index([organizationId, createdAt, id])          //Cursor Pagination Index
-  @@index([organizationId, status, createdAt, id])  //Faster filtering by status
+  @@index([organizationId, createdAt, id]) //Cursor Pagination Index
+  @@index([organizationId, status, createdAt, id]) //Faster filtering by status
 }
 
 model LeadTag {
@@ -780,31 +780,34 @@ model Employee {
   leaveRequests LeaveRequest[]
   payslips      Payslip[]
 
+  shiftId String?
+  shift   Shift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
   @@index([organizationId])
 }
 
 model Payslip {
-  id             String   @id @default(cuid())
-  employeeId     String
-  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
-  month          Int
-  year           Int
+  month Int
+  year  Int
 
-  basicSalary    Float
-  hra            Float
-  allowances     Float
-  bonus          Float
-  deductions     Float
-  netSalary      Float
+  basicSalary Float
+  hra         Float
+  allowances  Float
+  bonus       Float
+  deductions  Float
+  netSalary   Float
 
-  pdfUrl         String?
+  pdfUrl String?
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@index([employeeId])
   @@unique([employeeId, month, year])
+  @@index([employeeId])
 }
 
 model Attendance {
@@ -814,6 +817,9 @@ model Attendance {
   attendanceDate DateTime
   checkIn        DateTime?
   checkOut       DateTime?
+
+  shiftId String?
+  shift   Shift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -846,6 +852,24 @@ model LeaveRequest {
   @@index([status])
 }
 
+model Shift {
+  id        String @id @default(cuid())
+  name      String
+  startTime String
+  endTime   String
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  employees   Employee[]
+  attendances Attendance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
 model Contact {
   id String @id @default(cuid())
 
@@ -871,7 +895,7 @@ model Contact {
   calls                 Call[]
   meetings              Meeting[]
 
-  @@index([email])                              //@@unique([email, organizationId])
+  @@index([email]) //@@unique([email, organizationId])
   @@index([organizationId])
   @@index([companyId])
 }
@@ -893,8 +917,8 @@ model Client {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([organizationId])
   @@unique([organizationId, email])
+  @@index([organizationId])
 }
 
 model Task {
@@ -1025,6 +1049,7 @@ enum CallOutcome {
   NO_ANSWER
   VOICEMAIL
 }
+
 model Call {
   id             String       @id @default(cuid())
   organizationId String
@@ -1110,14 +1135,15 @@ model TeamMessage {
   @@index([createdAt])
   @@index([type])
 }
+
 model KnowledgeCategory {
-  id             String   @id @default(cuid())
+  id             String @id @default(cuid())
   name           String
   organizationId String
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  articles  Knowledge[]
+  articles Knowledge[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1160,27 +1186,26 @@ enum AutomationAction {
 }
 
 model AutomationWorkflow {
-  id             String   @id @default(cuid())
+  id             String @id @default(cuid())
   organizationId String
   name           String
 
-  trigger        AutomationTrigger
-  action         AutomationAction
+  trigger AutomationTrigger
+  action  AutomationAction
 
-  config         Json?    // dynamic config (userId, email, etc.)
+  config Json? // dynamic config (userId, email, etc.)
 
-  isActive       Boolean  @default(true)
+  isActive Boolean @default(true)
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, trigger, action])
   @@index([organizationId])
   @@index([trigger])
-  @@unique([organizationId, trigger, action])
 }
-
 
 enum LeadImportStatus {
   PENDING
@@ -1190,15 +1215,14 @@ enum LeadImportStatus {
   CANCELLED
 }
 
-
 model LeadImportJob {
   id String @id @default(cuid())
 
   organizationId String
-  organization Organization @relation("OrganizationLeadImports", fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation("OrganizationLeadImports", fields: [organizationId], references: [id], onDelete: Cascade)
 
   createdById String
-  createdBy User @relation("LeadImportCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy   User   @relation("LeadImportCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   fileName String
 
@@ -1234,22 +1258,22 @@ model LeadImportJob {
 }
 
 model LeadScoreConfig {
-  id                 String       @id @default(cuid())
-  organizationId     String       @unique
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  sourceWeights      Json
-  statusWeights      Json
+  sourceWeights Json
+  statusWeights Json
 
-  emailWeight        Int          @default(2)
-  callWeight         Int          @default(5)
-  meetingWeight      Int          @default(10)
-  assignedWeight     Int          @default(5)
+  emailWeight    Int @default(2)
+  callWeight     Int @default(5)
+  meetingWeight  Int @default(10)
+  assignedWeight Int @default(5)
 
-  newLeadWeight      Int          @default(10)
-  agingPenaltyPerDay Int          @default(1)
+  newLeadWeight      Int @default(10)
+  agingPenaltyPerDay Int @default(1)
 
-  createdAt          DateTime     @default(now())
-  
-  updatedAt          DateTime     @updatedAt
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 }

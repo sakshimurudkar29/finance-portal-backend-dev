@@ -22,10 +22,13 @@ export const attendanceRouter = Router();
 attendanceRouter.post("/check-in", async (req, res, next) => {
   try {
     const employee = await prisma.employee.findUnique({
-      where: {
-        userId: req.user!.userId,
-      },
-    });
+  where: {
+    userId: req.user!.userId,
+  },
+  include: {
+    shift: true,
+  },
+});
 
     if (!employee) {
       return res.status(404).json({
@@ -35,10 +38,11 @@ attendanceRouter.post("/check-in", async (req, res, next) => {
 
     const attendance = await prisma.attendance.create({
       data: {
-        employeeId: employee.id,
-        attendanceDate: new Date(),
-        checkIn: new Date(),
-      },
+  employeeId: employee.id,
+  shiftId: employee.shiftId,
+  attendanceDate: new Date(),
+  checkIn: new Date(),
+},
     });
 
     return res.status(201).json(attendance);
@@ -153,6 +157,7 @@ attendanceRouter.get("/get-attendance", async (req, res, next) => {
         employee: {
           include: {
             user: true,
+            shift: true,
           },
         },
       },
@@ -229,20 +234,24 @@ attendanceRouter.get("/export", async (req, res, next) => {
         employee: {
           include: {
             user: true,
+            shift: true,
           },
         },
       },
     });
 
     const formatted = attendance.map((record) => ({
-      id: record.id,
-      employeeId: record.employeeId,
-      employeeName: record.employee.user.name,
-      attendanceDate: record.attendanceDate.toISOString(),
-      checkIn: record.checkIn?.toISOString() || "",
-      checkOut: record.checkOut?.toISOString() || "",
-      createdAt: record.createdAt.toISOString(),
-    }));
+  id: record.id,
+  employeeId: record.employeeId,
+  employeeName: record.employee.user.name,
+  shift: record.employee.shift?.name || "",
+  shiftStart: record.employee.shift?.startTime || "",
+  shiftEnd: record.employee.shift?.endTime || "",
+  attendanceDate: record.attendanceDate.toISOString(),
+  checkIn: record.checkIn?.toISOString() || "",
+  checkOut: record.checkOut?.toISOString() || "",
+  createdAt: record.createdAt.toISOString(),
+}));
 
     if (formatted.length === 0) {
       const emptyCSV =
@@ -264,4 +273,6 @@ attendanceRouter.get("/export", async (req, res, next) => {
     return next(err);
   }
 });
+
+
 

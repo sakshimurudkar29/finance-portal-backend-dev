@@ -30,6 +30,7 @@ import { requestIdMiddleware } from "./middleware/requestId";
 import { apiRateLimiter } from "./middleware/rateLimit";
 import { chatRouter } from "./routes/chat";
 import { organizationsRouter } from "./routes/organizations";
+import { shiftRouter } from "./routes/hr/shift";
 import { leadsRouter } from "./routes/lead";
 import { uploadsRouter } from "./routes/uploads";
 import { config } from "./shared/config";
@@ -219,7 +220,7 @@ app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/reports", reportsRouter);
-
+app.use("/hr/shifts", shiftRouter);
 
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
