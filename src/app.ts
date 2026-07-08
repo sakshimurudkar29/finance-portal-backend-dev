@@ -305,7 +305,7 @@ app.use('/tasks', requireAuth, taskRouter)
 app.use('/email', requireAuth, emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
-app.use("/whatsapp", requireAuth, whatsappRouter);
+app.use("/whatsapp", whatsappRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
@@ -318,10 +318,16 @@ app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 
 app.use(errorHandler);
 
+import { createServer } from "http";
+import { initSocket } from "./lib/socket";
+
+const httpServer = createServer(app);
+initSocket(httpServer);
+
 const port = config.port;
 
 if (process.env.NODE_ENV !== "test") {
-  app.listen(port, () => {
+  httpServer.listen(port, () => {
     logger.info({ port, env: config.env }, "Zyoris backend listening");
   });
 }
