@@ -4,6 +4,8 @@ import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { CallOutcome } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
+import { transcribeCall } from "../services/callTranscriptionService";
+
 
 export const callRouter = Router();
 
@@ -12,6 +14,10 @@ const createCallSchema = z.object({
   duration: z.coerce.number().min(0),
   outcome: z.nativeEnum(CallOutcome),
   notes: z.string().optional().nullable(),
+  recordingUrl: z.string().url().optional(),
+  recordingDuration: z.coerce.number().optional(),
+  recordingFormat: z.string().optional(),
+  recordingSizeBytes: z.coerce.number().optional(),
 });
 
 const getCallsSchema = z.object({
@@ -87,9 +93,16 @@ callRouter.post('/log', withActivityLog({
         duration: input.duration,
         outcome: input.outcome,
         notes: input.notes,
+        recordingUrl: input.recordingUrl,
+        recordingDuration: input.recordingDuration,
+        recordingFormat: input.recordingFormat,
+        recordingSizeBytes: input.recordingSizeBytes,
+        createdById: user.userId,
+        transcriptionStatus: input.recordingUrl ? "PENDING" : null,
       },
       include: {
         contact: true,
+        createdBy: { select: { id: true, name: true, email: true } },
       },
     });
 
@@ -185,11 +198,18 @@ callRouter.get('/get-calls', async (req, res, next) => {
 
     const skip = (page - 1) * limit;
 
-    const [calls, total] = await Promise.all([
+   const [calls, total] = await Promise.all([
       prisma.call.findMany({
         where,
         include: {
           contact: true,
+          createdBy: { select: { id: true, name: true, email: true } },
+          callNotes: {
+            orderBy: { createdAt: 'desc' },
+            include: {
+              createdBy: { select: { id: true, name: true, email: true } },
+            },
+          },
         },
         orderBy: {
           createdAt: 'desc',
@@ -209,6 +229,187 @@ callRouter.get('/get-calls', async (req, res, next) => {
         totalPages: Math.ceil(total / limit),
       },
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const addCallNoteSchema = z.object({
+  note: z.string().min(1),
+});
+
+/**
+ * @openapi
+ * /api/calls/{id}/notes:
+ *   post:
+ *     tags: [Calls]
+ *     summary: Add a timeline note to a call
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - note
+ *             properties:
+ *               note:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Note added successfully
+ *       404:
+ *         description: Call not found
+ */
+callRouter.post('/:id/notes', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest('Organization ID missing'));
+    }
+
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+    const { note } = addCallNoteSchema.parse(req.body);
+
+    const call = await prisma.call.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+
+    if (!call) {
+      return next(AppError.notFound('Call not found'));
+    }
+
+    const callNote = await prisma.callNote.create({
+      data: {
+        callId: id,
+        createdById: user.userId,
+        note,
+      },
+      include: {
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    return res.status(201).json(callNote);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /api/calls/{id}/transcribe:
+ *   post:
+ *     tags: [Calls]
+ *     summary: Trigger AI transcription for a call recording
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       202:
+ *         description: Transcription started
+ *       400:
+ *         description: Call has no recording to transcribe
+ *       404:
+ *         description: Call not found
+ */
+callRouter.post('/:id/transcribe', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest('Organization ID missing'));
+    }
+
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+
+    const call = await prisma.call.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+
+    if (!call) {
+      return next(AppError.notFound('Call not found'));
+    }
+
+    if (!call.recordingUrl) {
+      return next(AppError.badRequest('This call has no recording to transcribe'));
+    }
+
+    // Fire and forget — don't block the response on transcription completing
+    transcribeCall(id).catch((err) => {
+      console.error(`Transcription failed for call ${id}:`, err);
+    });
+
+    return res.status(202).json({
+      success: true,
+      message: 'Transcription started',
+      callId: id,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/calls/{id}/transcription-status:
+ *   get:
+ *     tags: [Calls]
+ *     summary: Get the current transcription status/result for a call
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Transcription status and text (if completed)
+ *       404:
+ *         description: Call not found
+ */
+callRouter.get('/:id/transcription-status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest('Organization ID missing'));
+    }
+
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+
+    const call = await prisma.call.findFirst({
+      where: { id, organizationId: user.organizationId },
+      select: {
+        id: true,
+        transcriptionStatus: true,
+        transcriptText: true,
+        transcriptionError: true,
+      },
+    });
+
+    if (!call) {
+      return next(AppError.notFound('Call not found'));
+    }
+
+    return res.status(200).json(call);
   } catch (err) {
     return next(err);
   }
