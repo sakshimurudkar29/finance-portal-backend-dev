@@ -184,6 +184,8 @@ model User {
   savedLeadFilters        SavedFilter[]
   assignedTasks           Task[]                   @relation("TaskAssignedTo")
   assignedWhatsAppConversations WhatsAppConversation[] @relation("WhatsAppAssignedTo")
+  createdCalls     Call[]     @relation("CallCreatedBy")
+  createdCallNotes CallNote[] @relation("CallNoteCreatedBy")
   organization            Organization?            @relation(fields: [organizationId], references: [id])
   role                    Role                     @relation(fields: [roleId], references: [id])
   createdLeadImports      LeadImportJob[]          @relation("LeadImportCreatedBy")
@@ -1050,6 +1052,12 @@ enum CallOutcome {
   VOICEMAIL
 }
 
+enum TranscriptionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
 model Call {
   id             String       @id @default(cuid())
   organizationId String
@@ -1062,11 +1070,41 @@ model Call {
   outcome  CallOutcome
   notes    String?
 
+  // Recording metadata
+  recordingUrl       String?
+  recordingDuration  Int?
+  recordingFormat    String?
+  recordingSizeBytes Int?
+
+  // AI transcription
+  transcriptionStatus TranscriptionStatus?
+  transcriptText      String?
+  transcriptionError  String?
+
+  createdById String?
+  createdBy   User?   @relation("CallCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  callNotes CallNote[]
 
   @@index([organizationId])
   @@index([contactId])
   @@index([createdAt])
+  @@index([transcriptionStatus])
+}
+
+model CallNote {
+  id          String   @id @default(cuid())
+  callId      String
+  call        Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User     @relation("CallNoteCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  note        String
+  createdAt   DateTime @default(now())
+
+  @@index([callId, createdAt])
 }
 
 model Meeting {
