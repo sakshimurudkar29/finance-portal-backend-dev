@@ -76,7 +76,7 @@ paymentRouter.post("/create-order", async (req, res) => {
  *               - signature
  *             properties:
  *               invoiceId:
- *               type: string
+ *                 type: string
  *               orderId:
  *                 type: string
  *               paymentId:
@@ -86,6 +86,19 @@ paymentRouter.post("/create-order", async (req, res) => {
  *     responses:
  *       200:
  *         description: Payment verified successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 message:
+ *                   type: string
+ *                 invoiceStatus:
+ *                   type: string
+ *                 data:
+ *                   type: object
  */
 paymentRouter.post("/verify", async (req, res) => {
   const { invoiceId, orderId, paymentId, signature } = req.body;
