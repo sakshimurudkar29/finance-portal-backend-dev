@@ -5,6 +5,7 @@ import { Readable } from "stream";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
+import { bulkCompanyUpdateSchema, bulkDeleteSchema } from "../validators/bulk.validator";
 
 export const companyRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -547,3 +548,149 @@ companyRouter.get("/:id/contacts", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /api/company/bulk-update:
+ *   patch:
+ *     tags: [Company]
+ *     summary: Bulk update companies
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - data
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               data:
+ *                 type: object
+ *                 properties:
+ *                   industry:
+ *                     type: string
+ *                     nullable: true
+ *                   website:
+ *                     type: string
+ *                     nullable: true
+ *     responses:
+ *       200:
+ *         description: Companies updated successfully
+ */
+companyRouter.patch(
+  "/bulk-update",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const {
+        ids,
+        data,
+      } =
+        bulkCompanyUpdateSchema.parse(
+          req.body
+        );
+
+      const result =
+        await prisma.company.updateMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+          data,
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/company/bulk-delete:
+ *   delete:
+ *     tags: [Company]
+ *     summary: Bulk delete companies
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Companies deleted successfully
+ */
+companyRouter.delete(
+  "/bulk-delete",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const { ids } =
+        bulkDeleteSchema.parse(
+          req.body
+        );
+
+      const result =
+        await prisma.company.deleteMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
