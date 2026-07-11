@@ -20,6 +20,9 @@ import {
 import {
   findContactDuplicates,
 } from "../services/duplicate-contact/contactDuplicateFinder.service";
+import {
+  validateCompany,
+} from "../services/relationshipValidation.service";
 
 
 export const contactRouter = Router();
@@ -276,17 +279,10 @@ contactRouter.post("/create", async (req, res, next) => {
 
     // VALIDATE companyId
     if (input.companyId) {
-      const company = await prisma.company.findFirst({
-        where: {
-          id: input.companyId,
-          organizationId: user.organizationId, //ensures same org
-        },
-      });
-
-      //if company not found or belongs to another org
-      if (!company) {
-        return next(AppError.badRequest("Invalid companyId"));
-      }
+      await validateCompany(
+        input.companyId,
+        user.organizationId
+      );
     }
 
 
@@ -369,6 +365,20 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
         skip,
         take: limit,
         orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          companyId: true,
+          createdAt: true,
+          company: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
       }),
       prisma.contact.count({ where }),
     ]);
@@ -425,6 +435,28 @@ contactRouter.get("/get-contact/:id", async (req, res, next) => {
         id,
         organizationId: user.organizationId,
       },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        companyId: true,
+        createdAt: true,
+        updatedAt: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            industry: true,
+          },
+        },
+        client: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
     });
 
     if (!contact) {
@@ -480,6 +512,13 @@ contactRouter.patch("/update-contact/:id", async (req, res, next) => {
     }
 
     const input = updateContactSchema.parse(req.body);
+    
+    if (input.companyId !== undefined) {
+      await validateCompany(
+        input.companyId,
+        user.organizationId
+      );
+    }
 
     const existing = await prisma.contact.findFirst({
       where: {
@@ -635,8 +674,17 @@ contactRouter.get("/export", async (req, res, next) => {
 
     const contacts = await prisma.contact.findMany({
       where,
-      include: {
-        company: true,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        createdAt: true,
+        company: {
+          select: {
+            name: true,
+          },
+        },
       },
     });
 
