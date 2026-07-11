@@ -1,7 +1,7 @@
 import { Router } from "express";
-import multer from "multer";                
-import csv from "csv-parser";               
-import { Readable } from "stream";        
+import multer from "multer";
+import csv from "csv-parser";
+import { Readable } from "stream";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
@@ -134,11 +134,11 @@ companyRouter.post("/import", upload.single("file"), async (req, res, next) => {
     });
 
     return res.json({
-      message: "Companies import completed", 
-      totalRows: rows.length,               
-      inserted: validRows.length,          
-      rejected: rejectedRows.length,        
-      rejectedRows,                         
+      message: "Companies import completed",
+      totalRows: rows.length,
+      inserted: validRows.length,
+      rejected: rejectedRows.length,
+      rejectedRows,
     });
 
   } catch (err) {
@@ -253,7 +253,24 @@ companyRouter.get("/get-companies", async (req, res, next) => {
     }
 
     const [companies, total] = await Promise.all([
-      prisma.company.findMany({ where, skip, take: limit }),
+      prisma.company.findMany({
+        where,
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          industry: true,
+          website: true,
+          createdAt: true,
+          _count: {
+            select: {
+              contacts: true,
+              Deal: true,
+            },
+          },
+        },
+      }),
       prisma.company.count({ where }),
     ]);
 
@@ -302,6 +319,35 @@ companyRouter.get("/get-company/:id", async (req, res, next) => {
       where: {
         id,
         organizationId: user.organizationId,
+      },
+      select: {
+        id: true,
+        name: true,
+        industry: true,
+        website: true,
+        createdAt: true,
+        updatedAt: true,
+        contacts: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        Deal: {
+          select: {
+            id: true,
+            name: true,
+            amount: true,
+            stage: true,
+          },
+        },
+        _count: {
+          select: {
+            contacts: true,
+            Deal: true,
+          },
+        },
       },
     });
 
@@ -420,6 +466,31 @@ companyRouter.delete("/delete-company/:id", async (req, res, next) => {
       return next(AppError.notFound("Company not found"));
     }
 
+    const relations = await prisma.company.findFirst({
+      where: {
+        id,
+      },
+      select: {
+        _count: {
+          select: {
+            contacts: true,
+            Deal: true,
+          },
+        },
+      },
+    });
+
+    if (
+      relations?._count.contacts ||
+      relations?._count.Deal
+    ) {
+      return next(
+        AppError.badRequest(
+          "Company has active relationships"
+        )
+      );
+    }
+
     await prisma.company.delete({ where: { id } });
 
     return res.json({ success: true });
@@ -461,6 +532,13 @@ companyRouter.get("/:id/contacts", async (req, res, next) => {
       where: {
         companyId: id,
         organizationId: user.organizationId,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        createdAt: true,
       },
     });
 

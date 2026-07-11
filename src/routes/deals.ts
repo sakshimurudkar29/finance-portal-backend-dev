@@ -6,6 +6,7 @@ import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
+import { validateDealRelations, } from "../services/relationshipValidation.service";
 
 
 export const dealRouter = Router();
@@ -93,6 +94,12 @@ dealRouter.post("/create",
         }
 
         const input = createDealSchema.parse(req.body);
+
+        await validateDealRelations(
+          user.organizationId,
+          input.contactId,
+          input.companyId
+        );
 
         const deal = await prisma.deal.create({
           data: {
@@ -184,10 +191,32 @@ dealRouter.get("/get-deals", async (req, res, next) => {
         where,
         skip,
         take: limit,
-        include: {
-          contact: true,
-          company: true,
-          assignedTo: true,
+        select: {
+          id: true,
+          name: true,
+          amount: true,
+          stage: true,
+          createdAt: true,
+          contact: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+          company: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
         },
       }),
       prisma.deal.count({ where }),
@@ -239,13 +268,51 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
         id,
         organizationId: user.organizationId,
       },
-      include: {
-        contact: true,
-        company: true,
-        assignedTo: true,
-        activities: true,
-
-        whatsappConversations: true, // add if relation exists
+      select: {
+        id: true,
+        name: true,
+        amount: true,
+        stage: true,
+        currency: true,
+        closeDate: true,
+        createdAt: true,
+        updatedAt: true,
+        contact: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+          },
+        },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            industry: true,
+          },
+        },
+        assignedTo: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        activities: {
+          select: {
+            id: true,
+            type: true,
+            message: true,
+            createdAt: true,
+          },
+        },
+        whatsappConversations: {
+          select: {
+            id: true,
+            createdAt: true,
+          },
+        },
       },
     });
 
@@ -321,6 +388,12 @@ dealRouter.patch("/update-deal/:id",
 
         const input = updateDealSchema.parse(req.body);
 
+        await validateDealRelations(
+          user.organizationId,
+          input.contactId,
+          input.companyId
+        );
+
         const existing = await prisma.deal.findFirst({
           where: {
             id,
@@ -338,7 +411,7 @@ dealRouter.patch("/update-deal/:id",
           );
         }
 
-      
+
         const updated = await prisma.$transaction(async (tx) => {
 
           const updatedDeal = await tx.deal.update({
@@ -352,17 +425,17 @@ dealRouter.patch("/update-deal/:id",
             existing.stage !== "WON" && // prevent duplicate trigger
             updatedDeal.contactId != null
           ) {
-             const contact = await tx.contact.findFirst({
+            const contact = await tx.contact.findFirst({
               where: {
                 id: updatedDeal.contactId,
-                organizationId: user.organizationId!, 
+                organizationId: user.organizationId!,
               },
             });
 
             if (
               contact &&
               !contact.clientId &&
-              (input.createClient ?? false) 
+              (input.createClient ?? false)
             ) {
               const client = await tx.client.create({
                 data: {
@@ -396,15 +469,15 @@ dealRouter.patch("/update-deal/:id",
             },
           });
         }
-         // trigger ONLY when moved to WON
+        // trigger ONLY when moved to WON
         if (input.stage === "WON") {
           try {
             await runAutomation(AutomationTrigger.DEAL_WON, {
-              dealId: existing.id, 
+              dealId: existing.id,
               organizationId: user.organizationId,
             });
           } catch (e) {
-            console.error("Automation failed:", e); 
+            console.error("Automation failed:", e);
           }
         }
         return res.json(updated);
@@ -470,6 +543,21 @@ dealRouter.post(
 
         if (!deal) {
           return next(AppError.notFound("Deal not found"));
+        }
+
+        if (assignedToId) {
+          const assignedUser = await prisma.user.findFirst({
+            where: {
+              id: assignedToId,
+              organizationId: user.organizationId,
+            },
+          });
+
+          if (!assignedUser) {
+            return next(
+              AppError.badRequest("Invalid assignedToId")
+            );
+          }
         }
 
         // use transaction + history
@@ -872,7 +960,7 @@ dealRouter.get("/export", async (req, res, next) => {
       assignedTo: d.assignedTo?.name || "N/A",
       createdAt: d.createdAt.toISOString(),
     }));
-    
+
     if (formatted.length === 0) {
       const emptyCSV = `id,name,amount,stage,contact,company,assignedTo,createdAt\n`;
 
