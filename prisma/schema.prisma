@@ -1131,6 +1131,22 @@ model Meeting {
   contactId String?
   contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
+// Recurring meetings
+  isRecurring        Boolean  @default(false)
+  recurrenceRule     String?  // daily | weekly | monthly
+  recurrenceEnd      DateTime?
+
+  // Calendar sync
+  externalCalendarId   String?
+  calendarSyncStatus   String?  // PENDING | SYNCED | FAILED
+
+  // AI Summary
+  transcript   String?
+  aiSummary    String?
+
+  // Structured relations
+  reminders  MeetingReminder[]
+  meetingAttendees MeetingAttendee[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1144,6 +1160,30 @@ model Meeting {
 enum TeamMessageType {
   DIRECT
   CHANNEL
+}
+
+model MeetingReminder {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  minutesBefore Int
+  reminderType  String  // EMAIL | SMS | PUSH
+  sent          Boolean @default(false)
+
+  createdAt DateTime @default(now())
+}
+
+model MeetingAttendee {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  email      String
+  name       String?
+  rsvpStatus String  @default("PENDING")  // PENDING | ACCEPTED | DECLINED
+
+  createdAt DateTime @default(now())
 }
 
 model TeamMessage {

@@ -216,4 +216,443 @@ meetingRouter.patch("/update-meeting/:id", async (req, res, next) => {
   }
 });
 
+// ─── REMINDERS ────────────────────────────────────────
+
+/**
+ * @openapi
+ * /api/meetings/{id}/reminders:
+ *   post:
+ *     tags: [Meetings]
+ *     summary: Add a reminder to a meeting
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               minutesBefore:
+ *                 type: number
+ *               reminderType:
+ *                 type: string
+ *                 enum: [EMAIL, SMS, PUSH]
+ *     responses:
+ *       201:
+ *         description: Reminder created
+ */
+meetingRouter.post("/:id/reminders", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const schema = z.object({
+      minutesBefore: z.number().int().positive(),
+      reminderType: z.enum(["EMAIL", "SMS", "PUSH"]),
+    });
+
+    const input = schema.parse(req.body);
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const reminder = await prisma.meetingReminder.create({
+      data: {
+        meetingId: id,
+        minutesBefore: input.minutesBefore,
+        reminderType: input.reminderType,
+      },
+    });
+
+    return res.status(201).json(reminder);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/meetings/{id}/reminders:
+ *   get:
+ *     tags: [Meetings]
+ *     summary: Get reminders for a meeting
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: List of reminders
+ */
+meetingRouter.get("/:id/reminders", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const reminders = await prisma.meetingReminder.findMany({
+      where: { meetingId: id },
+      orderBy: { minutesBefore: "asc" },
+    });
+
+    return res.status(200).json(reminders);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── ATTENDEES ────────────────────────────────────────
+
+/**
+ * @openapi
+ * /api/meetings/{id}/attendees:
+ *   post:
+ *     tags: [Meetings]
+ *     summary: Add a structured attendee to a meeting
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               email:
+ *                 type: string
+ *               name:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Attendee added
+ */
+meetingRouter.post("/:id/attendees", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const schema = z.object({
+      email: z.string().email(),
+      name: z.string().optional(),
+    });
+
+    const input = schema.parse(req.body);
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const attendee = await prisma.meetingAttendee.create({
+      data: {
+        meetingId: id,
+        email: input.email,
+        name: input.name,
+      },
+    });
+
+    return res.status(201).json(attendee);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/meetings/{id}/attendees/{attendeeId}:
+ *   patch:
+ *     tags: [Meetings]
+ *     summary: Update attendee RSVP status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: attendeeId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Attendee updated
+ */
+meetingRouter.patch("/:id/attendees/:attendeeId", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id, attendeeId } = req.params;
+
+    const schema = z.object({
+      rsvpStatus: z.enum(["PENDING", "ACCEPTED", "DECLINED"]),
+    });
+
+    const input = schema.parse(req.body);
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const attendee = await prisma.meetingAttendee.update({
+      where: { id: attendeeId },
+      data: { rsvpStatus: input.rsvpStatus },
+    });
+
+    return res.status(200).json(attendee);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── RECURRING OCCURRENCES ────────────────────────────
+
+/**
+ * @openapi
+ * /api/meetings/{id}/occurrences:
+ *   post:
+ *     tags: [Meetings]
+ *     summary: Generate recurring meeting occurrences
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Occurrences created
+ */
+meetingRouter.post("/:id/occurrences", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+    if (!meeting.isRecurring || !meeting.recurrenceRule) {
+      return next(AppError.badRequest("Meeting is not set as recurring"));
+    }
+
+    const occurrences = [];
+    let current = new Date(meeting.startTime);
+    const end = meeting.recurrenceEnd
+      ? new Date(meeting.recurrenceEnd)
+      : new Date(Date.now() + 90 * 24 * 60 * 60 * 1000); // 90 days default
+
+    const duration =
+      new Date(meeting.endTime).getTime() -
+      new Date(meeting.startTime).getTime();
+
+    while (current <= end) {
+      // skip the original
+      if (current.getTime() !== new Date(meeting.startTime).getTime()) {
+        occurrences.push({
+          title: meeting.title,
+          startTime: new Date(current),
+          endTime: new Date(current.getTime() + duration),
+          location: meeting.location,
+          meetingLink: meeting.meetingLink,
+          attendees: meeting.attendees ?? undefined,
+          leadId: meeting.leadId,
+          dealId: meeting.dealId,
+          contactId: meeting.contactId,
+          organizationId: meeting.organizationId,
+          isRecurring: false,
+        });
+      }
+
+      if (meeting.recurrenceRule === "daily") {
+        current.setDate(current.getDate() + 1);
+      } else if (meeting.recurrenceRule === "weekly") {
+        current.setDate(current.getDate() + 7);
+      } else if (meeting.recurrenceRule === "monthly") {
+        current.setMonth(current.getMonth() + 1);
+      } else {
+        break;
+      }
+    }
+
+    const created = await prisma.meeting.createMany({ data: occurrences });
+
+    return res.status(201).json({
+      message: `${created.count} occurrences created`,
+      count: created.count,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── CALENDAR SYNC ────────────────────────────────────
+
+/**
+ * @openapi
+ * /api/meetings/{id}/sync-calendar:
+ *   post:
+ *     tags: [Meetings]
+ *     summary: Sync meeting to external calendar
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               externalCalendarId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Calendar sync status updated
+ */
+meetingRouter.post("/:id/sync-calendar", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const schema = z.object({
+      externalCalendarId: z.string().min(1),
+    });
+
+    const input = schema.parse(req.body);
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const updated = await prisma.meeting.update({
+      where: { id },
+      data: {
+        externalCalendarId: input.externalCalendarId,
+        calendarSyncStatus: "SYNCED",
+      },
+    });
+
+    return res.status(200).json({
+      message: "Calendar sync status updated",
+      meeting: updated,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── AI SUMMARY ───────────────────────────────────────
+
+/**
+ * @openapi
+ * /api/meetings/{id}/summarize:
+ *   post:
+ *     tags: [Meetings]
+ *     summary: Generate AI summary from meeting transcript
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               transcript:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: AI summary generated
+ */
+meetingRouter.post("/:id/summarize", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+
+    const schema = z.object({
+      transcript: z.string().min(10),
+    });
+
+    const input = schema.parse(req.body);
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id, organizationId: user.organizationId! },
+    });
+
+    if (!meeting) return next(AppError.notFound("Meeting not found"));
+
+    const { getActiveProvider } = await import("../services/aiProviderService");
+    const ai = getActiveProvider();
+
+    const aiSummary = await ai.chat(
+      [{ role: "user", content: `Please summarize this meeting transcript:\n\n${input.transcript}` }],
+      `You are a business assistant. Summarize meeting transcripts into clear, concise bullet points covering: key decisions made, action items, and next steps.`
+    );
+
+    const updated = await prisma.meeting.update({
+      where: { id },
+      data: {
+        transcript: input.transcript,
+        aiSummary,
+      },
+    });
+
+    return res.status(200).json({
+      aiSummary,
+      meeting: updated,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+
+
 export default meetingRouter;
