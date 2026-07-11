@@ -7,6 +7,7 @@ import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
 import { validateDealRelations, } from "../services/relationshipValidation.service";
+import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
 
 
 export const dealRouter = Router();
@@ -983,3 +984,258 @@ dealRouter.get("/export", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /api/deals/bulk-assign:
+ *   patch:
+ *     tags: [Deals]
+ *     summary: Bulk assign deals
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - assignedToId
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               assignedToId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Deals assigned successfully
+ */
+dealRouter.patch(
+  "/bulk-assign",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const {
+        ids,
+        assignedToId,
+      } = bulkAssignSchema.parse(
+        req.body
+      );
+
+      const result =
+        await prisma.$transaction(
+          async (tx) => {
+            await tx.deal.updateMany({
+              where: {
+                id: {
+                  in: ids,
+                },
+                organizationId:
+                  user.organizationId,
+              },
+              data: {
+                assignedToId,
+              },
+            });
+
+            await tx.dealAssignment.createMany({
+              data: ids.map(
+                (dealId) => ({
+                  dealId,
+                  assignedToId,
+                  assignedById:
+                    user.userId,
+                })
+              ),
+            });
+
+            return {
+              success: true,
+              affectedRows:
+                ids.length,
+            };
+          }
+        );
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/deals/bulk-update:
+ *   patch:
+ *     tags: [Deals]
+ *     summary: Bulk update deals
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - data
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               data:
+ *                 type: object
+ *                 properties:
+ *                   stage:
+ *                     type: string
+ *                     enum:
+ *                       - NEW
+ *                       - WARM
+ *                       - HOT
+ *                       - DEAD
+ *                       - WON
+ *                       - LOST
+ *                   assignedToId:
+ *                     type: string
+ *                     nullable: true
+ *                   contactId:
+ *                     type: string
+ *                     nullable: true
+ *                   companyId:
+ *                     type: string
+ *                     nullable: true
+ *     responses:
+ *       200:
+ *         description: Deals updated successfully
+ */
+dealRouter.patch(
+  "/bulk-update",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const {
+        ids,
+        data,
+      } =
+        bulkDealUpdateSchema.parse(
+          req.body
+        );
+
+      await validateDealRelations(
+        user.organizationId,
+        data.contactId,
+        data.companyId
+      );
+
+      const result =
+        await prisma.deal.updateMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+          data,
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/deals/bulk-delete:
+ *   delete:
+ *     tags: [Deals]
+ *     summary: Bulk delete deals
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Deals deleted successfully
+ */
+dealRouter.delete(
+  "/bulk-delete",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const { ids } =
+        bulkDeleteSchema.parse(
+          req.body
+        );
+
+      const result =
+        await prisma.deal.deleteMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);

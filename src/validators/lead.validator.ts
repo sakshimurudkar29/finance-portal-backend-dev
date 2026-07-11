@@ -408,11 +408,67 @@ export const listSavedViewsSchema = z.object({
     .optional(),
 });
 
+export const bulkAssignLeadSchema = z.object({
+  ids: z
+    .array(
+      z.string()
+        .trim()
+        .min(1)
+    )
+    .min(1)
+    .max(500),
+
+  assignedToId: z
+    .string()
+    .trim()
+    .min(1),
+});
+
+export const bulkUpdateLeadSchema = z.object({
+  ids: z
+    .array(
+      z.string()
+        .trim()
+        .min(1)
+    )
+    .min(1)
+    .max(500),
+
+  data: updateLeadSchema
+    .partial()
+    .refine(
+      (data) => Object.keys(data).length > 0,
+      {
+        message: "At least one field is required.",
+      }
+    ),
+});
+
+export const bulkDeleteLeadSchema = z.object({
+  ids: z
+    .array(
+      z.string()
+        .trim()
+        .min(1)
+    )
+    .min(1)
+    .max(500),
+});
+
 /**
  * --------------------------------------------------
  * Exported Types
  * --------------------------------------------------
  */
+export type BulkAssignLeadInput =
+  z.infer<typeof bulkAssignLeadSchema>;
+
+export type BulkUpdateLeadInput =
+  z.infer<typeof bulkUpdateLeadSchema>;
+
+export type BulkDeleteLeadInput =
+  z.infer<typeof bulkDeleteLeadSchema>;
+  
 export type SearchLeadInput =
   z.infer<typeof searchLeadSchema>;
 

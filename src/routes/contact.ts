@@ -23,6 +23,10 @@ import {
 import {
   validateCompany,
 } from "../services/relationshipValidation.service";
+import {
+  bulkContactUpdateSchema,
+  bulkDeleteSchema,
+} from "../validators/bulk.validator";
 
 
 export const contactRouter = Router();
@@ -1040,6 +1044,162 @@ contactRouter.post(
         });
 
       return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/contact/bulk-update:
+ *   patch:
+ *     tags: [Contact]
+ *     summary: Bulk update contacts
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - data
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *               data:
+ *                 type: object
+ *                 properties:
+ *                   companyId:
+ *                     type: string
+ *                     nullable: true
+ *     responses:
+ *       200:
+ *         description: Contacts updated successfully
+ *       400:
+ *         description: Validation error
+ */
+contactRouter.patch(
+  "/bulk-update",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const {
+        ids,
+        data,
+      } =
+        bulkContactUpdateSchema.parse(
+          req.body
+        );
+
+      if (data.companyId) {
+        await validateCompany(
+          data.companyId,
+          user.organizationId
+        );
+      }
+
+      const result =
+        await prisma.contact.updateMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+          data,
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/contact/bulk-delete:
+ *   delete:
+ *     tags: [Contact]
+ *     summary: Bulk delete contacts
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Contacts deleted successfully
+ */
+contactRouter.delete(
+  "/bulk-delete",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(
+          AppError.badRequest(
+            "Invalid organization"
+          )
+        );
+      }
+
+      const { ids } =
+        bulkDeleteSchema.parse(
+          req.body
+        );
+
+      const result =
+        await prisma.contact.deleteMany({
+          where: {
+            id: {
+              in: ids,
+            },
+            organizationId:
+              user.organizationId,
+          },
+        });
+
+      return res.json({
+        success: true,
+        affectedRows:
+          result.count,
+      });
     } catch (err) {
       return next(err);
     }

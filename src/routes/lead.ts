@@ -35,6 +35,8 @@ import { updateLeadScoreConfig } from "../services/leadScoreConfig.service";
 import { deleteLeadSchema } from "../validators/lead.validator";
 import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadViewSchema, listSavedViewsSchema } from "../validators/lead.validator";
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
+import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
+import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
 
 export const leadsRouter = Router();
 
@@ -3005,3 +3007,278 @@ leadsRouter.get("/views/:viewId/apply", async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * @openapi
+ * /leads/bulk-assign:
+ *   patch:
+ *     tags: [Leads]
+ *     summary: Bulk assign leads
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - assignedToId
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *                 example:
+ *                   - cmr7uaedn0005unvx7kfhtbrr
+ *                   - cmr7uaedn0005unvx7kfhtb11
+ *               assignedToId:
+ *                 type: string
+ *                 example: cmr8x7m4b0000abc123456789
+ *     responses:
+ *       200:
+ *         description: Leads assigned successfully
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.patch(
+  "/bulk-assign",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canPerform(
+          user,
+          Action.LEAD_ASSIGN
+        )
+      ) {
+        return next(
+          AppError.forbidden(
+            "Only manager roles can assign leads."
+          )
+        );
+      }
+
+      const {
+        ids,
+        assignedToId,
+      } =
+        bulkAssignLeadSchema.parse(
+          req.body
+        );
+
+      const result =
+        await bulkAssignLeads(
+          user.organizationId!,
+          user.userId,
+          ids,
+          assignedToId
+        );
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/bulk-update:
+ *   patch:
+ *     tags: [Leads]
+ *     summary: Bulk update leads
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *               - data
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *               data:
+ *                 type: object
+ *                 properties:
+ *                   name:
+ *                     type: string
+ *                   phone:
+ *                     type: string
+ *                     nullable: true
+ *                   email:
+ *                     type: string
+ *                     nullable: true
+ *                   company:
+ *                     type: string
+ *                     nullable: true
+ *                   city:
+ *                     type: string
+ *                     nullable: true
+ *                   source:
+ *                     type: string
+ *                     nullable: true
+ *                   status:
+ *                     type: string
+ *                     enum:
+ *                       - NEW
+ *                       - WARM
+ *                       - HOT
+ *                       - DEAD
+ *                       - WON
+ *                       - LOST
+ *                   assignedToId:
+ *                     type: string
+ *                     nullable: true
+ *                   tags:
+ *                     type: array
+ *                     items:
+ *                       type: string
+ *     responses:
+ *       200:
+ *         description: Leads updated successfully
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.patch(
+  "/bulk-update",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canUpdateLead(user)
+      ) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to update leads."
+          )
+        );
+      }
+
+      const {
+        ids,
+        data,
+      } =
+        bulkUpdateLeadSchema.parse(
+          req.body
+        );
+
+      if (
+        !canChangeLeadPrivilegedFields(
+          user
+        )
+      ) {
+        if (
+          data.status !==
+            undefined ||
+          data.assignedToId !==
+            undefined
+        ) {
+          return next(
+            AppError.forbidden(
+              "You do not have permission to update privileged fields."
+            )
+          );
+        }
+      }
+
+      const result =
+        await bulkUpdateLeads(
+          user.organizationId!,
+          user.userId,
+          ids,
+          data
+        );
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/bulk-delete:
+ *   delete:
+ *     tags: [Leads]
+ *     summary: Bulk delete leads
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Leads deleted successfully
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.delete(
+  "/bulk-delete",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canPerform(
+          user,
+          Action.LEAD_DELETE
+        )
+      ) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to delete leads."
+          )
+        );
+      }
+
+      const { ids } =
+        bulkDeleteLeadSchema.parse(
+          req.body
+        );
+
+      const result =
+        await bulkDeleteLeads(
+          user.organizationId!,
+          user.userId,
+          ids
+        );
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
