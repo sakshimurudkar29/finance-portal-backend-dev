@@ -18,15 +18,16 @@ const createTaskSchema = z.object({
   leadId: z.string().optional().nullable(),
   dealId: z.string().optional().nullable(),
   projectId: z.string().optional().nullable(),
-
+  reminderMinutes: z.number().int().positive().optional(),
+  reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
+  dependsOnIds: z.array(z.string()).optional(),
 });
-
 const listTaskSchema = z.object({
   assignedToId: z.string().optional(),
   status: z.nativeEnum(TaskStatus).optional(),
   dueDate: z.string().optional(),
+  priority: z.nativeEnum(TaskPriority).optional(),
 });
-
 const updateTaskSchema = z.object({
   title: z.string().min(1).optional(),
   description: z.string().nullable().optional(),
@@ -34,8 +35,10 @@ const updateTaskSchema = z.object({
   dueDate: z.string().optional(),
   priority: z.nativeEnum(TaskPriority).optional(),
   status: z.nativeEnum(TaskStatus).optional(),
+  reminderMinutes: z.number().int().positive().optional(),
+  reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
+  dependsOnIds: z.array(z.string()).optional(),
 });
-
 
 /**
  * @openapi
@@ -117,7 +120,7 @@ taskRouter.post("/create", async (req, res, next) => {
       }
     }
 
-    const task = await prisma.task.create({
+   const task = await prisma.task.create({
       data: {
         organizationId,
         title: input.title,
@@ -132,16 +135,43 @@ taskRouter.post("/create", async (req, res, next) => {
       },
       include: {
         assignedTo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
+          select: { id: true, name: true, email: true },
         },
       },
     });
 
-    return res.status(201).json(task);
+    // Add reminder if provided
+    if (input.reminderMinutes && input.reminderType) {
+      await prisma.taskReminder.create({
+        data: {
+          taskId: task.id,
+          minutesBefore: input.reminderMinutes,
+          reminderType: input.reminderType,
+        },
+      });
+    }
+
+    // Add dependencies if provided
+    if (input.dependsOnIds && input.dependsOnIds.length > 0) {
+      await prisma.taskDependency.createMany({
+        data: input.dependsOnIds.map((depId) => ({
+          dependentId: task.id,
+          dependencyId: depId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    const taskWithRelations = await prisma.task.findFirst({
+      where: { id: task.id },
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true } },
+        reminders: true,
+        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
+      },
+    });
+
+    return res.status(201).json(taskWithRelations);
   } catch (err) {
     return next(err);
   }
@@ -183,25 +213,20 @@ taskRouter.get("/get-tasks", async (req, res, next) => {
 
     const input = listTaskSchema.parse(req.query);
 
-    const tasks = await prisma.task.findMany({
+   const tasks = await prisma.task.findMany({
       where: {
         organizationId,
         ...(input.assignedToId && { assignedToId: input.assignedToId }),
         ...(input.status && { status: input.status }),
+        ...(input.priority && { priority: input.priority }),
         ...(input.dueDate && {
-          dueDate: {
-            gte: new Date(input.dueDate),
-          },
+          dueDate: { gte: new Date(input.dueDate) },
         }),
       },
       include: {
-        assignedTo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
+        assignedTo: { select: { id: true, name: true, email: true } },
+        reminders: true,
+        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
       },
       orderBy: {
         createdAt: "desc",
@@ -325,18 +350,42 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
       return res.status(404).json({ error: "Task not found" });
     }
 
+  const { reminderMinutes, reminderType, dependsOnIds, ...taskData } = input;
+
     const task = await prisma.task.update({
-      where: {
-        id: existingTask.id,
-      },
+      where: { id: existingTask.id },
       data: {
-        ...input,
-        dueDate: input.dueDate ? new Date(input.dueDate) : undefined,
+        ...taskData,
+        dueDate: taskData.dueDate ? new Date(taskData.dueDate) : undefined,
       },
       include: {
         assignedTo: true,
       },
     });
+
+    // Update reminder if provided
+    if (reminderMinutes && reminderType) {
+      await prisma.taskReminder.deleteMany({ where: { taskId: task.id } });
+      await prisma.taskReminder.create({
+        data: {
+          taskId: task.id,
+          minutesBefore: reminderMinutes,
+          reminderType,
+        },
+      });
+    }
+
+    // Update dependencies if provided
+    if (dependsOnIds && dependsOnIds.length > 0) {
+      await prisma.taskDependency.deleteMany({ where: { dependentId: task.id } });
+      await prisma.taskDependency.createMany({
+        data: dependsOnIds.map((depId) => ({
+          dependentId: task.id,
+          dependencyId: depId,
+        })),
+        skipDuplicates: true,
+      });
+    }
 
     if (task.dueDate && new Date(task.dueDate).getTime() < Date.now()) {
       try {
@@ -349,7 +398,16 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
       }
     }
 
-    return res.json(task);
+    const taskWithRelations = await prisma.task.findFirst({
+      where: { id: task.id },
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true } },
+        reminders: true,
+        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
+      },
+    });
+
+    return res.json(taskWithRelations);
   } catch (err) {
     return next(err);
   }

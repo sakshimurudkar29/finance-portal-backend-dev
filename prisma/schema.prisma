@@ -939,12 +939,42 @@ model Task {
   dealId         String?
   deal           Deal?        @relation(fields: [dealId], references: [id])
   projectId      String?
+  reminders    TaskReminder[]
+  dependsOn    TaskDependency[] @relation("DependentTask")
+  dependencies TaskDependency[] @relation("DependencyTask")
+
+
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId])
   @@index([assignedToId])
   @@index([status])
+}
+
+
+model TaskReminder {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  minutesBefore Int
+  reminderType  String  // EMAIL | SMS | PUSH
+  sent          Boolean @default(false)
+
+  createdAt DateTime @default(now())
+}
+
+model TaskDependency {
+  id            String @id @default(cuid())
+  dependentId   String
+  dependent     Task   @relation("DependentTask", fields: [dependentId], references: [id], onDelete: Cascade)
+  dependencyId  String
+  dependency    Task   @relation("DependencyTask", fields: [dependencyId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([dependentId, dependencyId])
 }
 
 model Email {
