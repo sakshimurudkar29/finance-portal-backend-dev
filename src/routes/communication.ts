@@ -5,8 +5,6 @@ import { AppError } from "../shared/error";
 
 export const communicationRouter = Router();
 
-
-
 /**
  * @openapi
  * /api/communications/inbox:
@@ -21,11 +19,30 @@ export const communicationRouter = Router();
  *         schema:
  *           type: string
  *           enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *       - in: query
+ *         name: contactId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: leadId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: dealId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: number
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: number
  *     responses:
  *       200:
  *         description: Communication feed
  */
-
 communicationRouter.get("/inbox", async (req, res, next) => {
   try {
     const user = req.user!;
@@ -35,19 +52,30 @@ communicationRouter.get("/inbox", async (req, res, next) => {
     }
 
     const querySchema = z.object({
-      type: z
-        .enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"])
-        .optional(),
+      type: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"]).optional(),
+      contactId: z.string().optional(),
+      leadId: z.string().optional(),
+      dealId: z.string().optional(),
+      limit: z.coerce.number().int().positive().default(50),
+      offset: z.coerce.number().int().min(0).default(0),
     });
 
-    const { type } = querySchema.parse(req.query);
-
+    const { type, contactId, leadId, dealId, limit, offset } = querySchema.parse(req.query);
+    const orgId = user.organizationId;
     let feed: any[] = [];
 
     if (!type || type === "EMAIL") {
       const emails = await prisma.email.findMany({
         where: {
-          organizationId: user.organizationId,
+          organizationId: orgId,
+          ...(contactId && { contactId }),
+          ...(leadId && { leadId }),
+          ...(dealId && { dealId }),
+        },
+        include: {
+          contact: { select: { id: true, name: true, email: true } },
+          lead: { select: { id: true, name: true } },
+          deal: { select: { id: true, name: true } },
         },
       });
 
@@ -58,6 +86,10 @@ communicationRouter.get("/inbox", async (req, res, next) => {
           title: e.subject,
           description: e.to,
           timestamp: e.createdAt,
+          contact: e.contact ?? null,
+          lead: e.lead ?? null,
+          deal: e.deal ?? null,
+          metadata: { status: e.status },
         }))
       );
     }
@@ -65,12 +97,14 @@ communicationRouter.get("/inbox", async (req, res, next) => {
     if (!type || type === "WHATSAPP") {
       const messages = await prisma.whatsAppMessage.findMany({
         where: {
-          conversation: {
-            organizationId: user.organizationId,
-          },
+          conversation: { organizationId: orgId },
         },
         include: {
-          conversation: true,
+          conversation: {
+            include: {
+              contact: { select: { id: true, name: true, email: true } },
+            },
+          },
         },
       });
 
@@ -81,6 +115,10 @@ communicationRouter.get("/inbox", async (req, res, next) => {
           title: m.conversation.phoneNumber,
           description: m.message,
           timestamp: m.createdAt,
+          contact: m.conversation.contact ?? null,
+          lead: null,
+          deal: null,
+          metadata: { direction: m.direction },
         }))
       );
     }
@@ -88,7 +126,11 @@ communicationRouter.get("/inbox", async (req, res, next) => {
     if (!type || type === "CALL") {
       const calls = await prisma.call.findMany({
         where: {
-          organizationId: user.organizationId,
+          organizationId: orgId,
+          ...(contactId && { contactId }),
+        },
+        include: {
+          contact: { select: { id: true, name: true, email: true } },
         },
       });
 
@@ -99,6 +141,10 @@ communicationRouter.get("/inbox", async (req, res, next) => {
           title: c.outcome,
           description: c.notes ?? "",
           timestamp: c.createdAt,
+          contact: c.contact ?? null,
+          lead: null,
+          deal: null,
+          metadata: { duration: c.duration, transcriptionStatus: c.transcriptionStatus },
         }))
       );
     }
@@ -106,7 +152,15 @@ communicationRouter.get("/inbox", async (req, res, next) => {
     if (!type || type === "MEETING") {
       const meetings = await prisma.meeting.findMany({
         where: {
-          organizationId: user.organizationId,
+          organizationId: orgId,
+          ...(contactId && { contactId }),
+          ...(leadId && { leadId }),
+          ...(dealId && { dealId }),
+        },
+        include: {
+          contact: { select: { id: true, name: true, email: true } },
+          lead: { select: { id: true, name: true } },
+          deal: { select: { id: true, name: true } },
         },
       });
 
@@ -117,17 +171,26 @@ communicationRouter.get("/inbox", async (req, res, next) => {
           title: m.title,
           description: m.location ?? m.meetingLink ?? "",
           timestamp: m.startTime,
+          contact: m.contact ?? null,
+          lead: m.lead ?? null,
+          deal: m.deal ?? null,
+          metadata: { isRecurring: m.isRecurring },
         }))
       );
     }
 
     feed.sort(
-      (a, b) =>
-        new Date(b.timestamp).getTime() -
-        new Date(a.timestamp).getTime()
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
 
-    return res.status(200).json(feed);
+    const paginated = feed.slice(offset, offset + limit);
+
+    return res.status(200).json({
+      total: feed.length,
+      limit,
+      offset,
+      data: paginated,
+    });
   } catch (err) {
     return next(err);
   }
@@ -138,85 +201,88 @@ communicationRouter.get("/inbox", async (req, res, next) => {
  * /api/communications/stats:
  *   get:
  *     tags: [Communications]
- *     summary: Get communication statistics for today
+ *     summary: Get communication statistics
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: period
+ *         schema:
+ *           type: string
+ *           enum: [today, week, month, all]
  *     responses:
  *       200:
  *         description: Communication statistics
  */
-communicationRouter.get('/stats', async (req, res, next) => {
+communicationRouter.get("/stats", async (req, res, next) => {
   try {
     const user = req.user!;
 
     if (!user.organizationId) {
-      return next(
-        AppError.badRequest('Organization ID missing')
-      );
+      return next(AppError.badRequest("Organization ID missing"));
     }
 
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+    const querySchema = z.object({
+      period: z.enum(["today", "week", "month", "all"]).default("today"),
+    });
 
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
+    const { period } = querySchema.parse(req.query);
+    const orgId = user.organizationId;
+    const now = new Date();
+    let start: Date | undefined;
 
-    const organizationId = user.organizationId;
+    if (period === "today") {
+      start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+    } else if (period === "week") {
+      start = new Date(now);
+      start.setDate(now.getDate() - 7);
+    } else if (period === "month") {
+      start = new Date(now);
+      start.setMonth(now.getMonth() - 1);
+    }
 
-    const [
-      emailsSent,
-      whatsAppMessages,
-      calls,
-      meetings,
-    ] = await Promise.all([
-      prisma.email.count({
-        where: {
-          organizationId,
-          createdAt: {
-            gte: start,
-            lte: end,
+    const dateFilter = start ? { gte: start } : undefined;
+
+    const [emailsSent, whatsAppMessages, calls, meetings, callsConnected, callsDuration] =
+      await Promise.all([
+        prisma.email.count({
+          where: { organizationId: orgId, ...(dateFilter && { createdAt: dateFilter }) },
+        }),
+        prisma.whatsAppMessage.count({
+          where: {
+            conversation: { organizationId: orgId },
+            ...(dateFilter && { createdAt: dateFilter }),
           },
-        },
-      }),
-
-      prisma.whatsAppMessage.count({
-        where: {
-          conversation: {
-            organizationId,
+        }),
+        prisma.call.count({
+          where: { organizationId: orgId, ...(dateFilter && { createdAt: dateFilter }) },
+        }),
+        prisma.meeting.count({
+          where: { organizationId: orgId, ...(dateFilter && { createdAt: dateFilter }) },
+        }),
+        prisma.call.count({
+          where: {
+            organizationId: orgId,
+            outcome: "CONNECTED",
+            ...(dateFilter && { createdAt: dateFilter }),
           },
-          createdAt: {
-            gte: start,
-            lte: end,
-          },
-        },
-      }),
-
-      prisma.call.count({
-        where: {
-          organizationId,
-          createdAt: {
-            gte: start,
-            lte: end,
-          },
-        },
-      }),
-
-      prisma.meeting.count({
-        where: {
-          organizationId,
-          createdAt: {
-            gte: start,
-            lte: end,
-          },
-        },
-      }),
-    ]);
+        }),
+        prisma.call.aggregate({
+          where: { organizationId: orgId, ...(dateFilter && { createdAt: dateFilter }) },
+          _sum: { duration: true },
+        }),
+      ]);
 
     return res.status(200).json({
+      period,
       emailsSent,
       whatsAppMessages,
       calls,
+      callsConnected,
+      totalCallDurationSeconds: callsDuration._sum.duration ?? 0,
       meetings,
+      total: emailsSent + whatsAppMessages + calls + meetings,
     });
   } catch (err) {
     return next(err);
