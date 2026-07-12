@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
-import { DealStage, TaskStatus } from "@prisma/client"; 
-import { z } from "zod"; 
+import { DealStage, TaskStatus } from "@prisma/client";
+import { z } from "zod";
+import { getLeadScores } from "../services/leadScore.service";
+import { getActiveProvider } from "../services/aiProviderService";
 
 export const crmRouter = Router();
 
@@ -18,7 +20,6 @@ const aiContextQuerySchema = z.object({
  *   get:
  *     tags: [CRM]
  *     summary: Global CRM search across leads, deals, contacts, and companies
- *     description: Search across multiple CRM entities using a single query string. Returns top matches from leads, deals, contacts, and companies.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -27,27 +28,9 @@ const aiContextQuerySchema = z.object({
  *         required: true
  *         schema:
  *           type: string
- *         description: Search keyword (name, email, phone, company, etc.)
  *     responses:
  *       200:
  *         description: Search results fetched successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 results:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       type:
- *                         type: string
- *                         enum: [lead, deal, contact, company]
- *                         example: lead
- *                       data:
- *                         type: object
- *                         description: Matched entity data
  *       400:
  *         description: Query is required or organization missing
  *       401:
@@ -81,15 +64,10 @@ crmRouter.get("/search", async (req, res, next) => {
         },
         take: 5,
       }),
-
       prisma.deal.findMany({
-        where: {
-          organizationId,
-          name: { contains: q, mode: "insensitive" },
-        },
+        where: { organizationId, name: { contains: q, mode: "insensitive" } },
         take: 5,
       }),
-
       prisma.contact.findMany({
         where: {
           organizationId,
@@ -101,12 +79,8 @@ crmRouter.get("/search", async (req, res, next) => {
         },
         take: 5,
       }),
-
       prisma.company.findMany({
-        where: {
-          organizationId,
-          name: { contains: q, mode: "insensitive" },
-        },
+        where: { organizationId, name: { contains: q, mode: "insensitive" } },
         take: 5,
       }),
     ]);
@@ -124,41 +98,23 @@ crmRouter.get("/search", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /crm/ai-context:
  *   get:
  *     tags: [CRM]
- *     summary: Get AI context summary
- *     description: Returns lead count, pipeline value, and overdue tasks for the organization.
+ *     summary: Get AI context summary with recommendations
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: includeClosedDeals
- *         required: false
  *         schema:
  *           type: string
  *           enum: [true, false]
- *         description: Include WON, LOST, DEAD deals in pipeline calculation
  *     responses:
  *       200:
  *         description: AI context fetched successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 leadCount:
- *                   type: integer
- *                   example: 120
- *                 pipelineValue:
- *                   type: number
- *                   example: 450000
- *                 overdueTasks:
- *                   type: integer
- *                   example: 8
  *       400:
  *         description: Invalid query params
  *       401:
@@ -171,52 +127,333 @@ crmRouter.get("/ai-context", async (req, res, next) => {
     }
 
     const organizationId = req.user.organizationId;
-
-    //validation
     const { includeClosedDeals = false } = aiContextQuerySchema.parse(req.query);
-
     const now = new Date();
 
-    //Dynamic pipeline filter
     const dealFilter = includeClosedDeals
       ? {}
-      : {
-          stage: {
-            notIn: [DealStage.WON, DealStage.LOST, DealStage.DEAD],
-          },
-        };
+      : { stage: { notIn: [DealStage.WON, DealStage.LOST, DealStage.DEAD] } };
 
-    const [leadCount, pipelineAgg, overdueTasks] = await Promise.all([
-      // Lead count
-      prisma.lead.count({
-        where: { organizationId },
-      }),
-
-      // Pipeline value
+    const [leadCount, pipelineAgg, overdueTasks, topLeads] = await Promise.all([
+      prisma.lead.count({ where: { organizationId } }),
       prisma.deal.aggregate({
-        where: {
-          organizationId,
-          ...dealFilter,
-        },
+        where: { organizationId, ...dealFilter },
         _sum: { amount: true },
       }),
-
-      // Overdue tasks
       prisma.task.count({
-        where: {
-          organizationId,
-          dueDate: { lt: now },
-          status: { not: TaskStatus.DONE },
-        },
+        where: { organizationId, dueDate: { lt: now }, status: { not: TaskStatus.DONE } },
       }),
+      getLeadScores(organizationId),
     ]);
+
+    const top5Leads = topLeads.slice(0, 5).map((l) => ({
+      id: l.lead.id,
+      name: l.lead.name,
+      status: l.lead.status,
+      score: l.score.total,
+      scoreBreakdown: l.score,
+    }));
+
+    const pipelineValue = pipelineAgg._sum.amount || 0;
+
+    const ai = getActiveProvider();
+    const aiRecommendation = await ai.chat(
+      [{
+        role: "user",
+        content: `CRM snapshot:
+- Total leads: ${leadCount}
+- Pipeline value: $${pipelineValue}
+- Overdue tasks: ${overdueTasks}
+- Top leads: ${top5Leads.map((l) => `${l.name} (score: ${l.score}, status: ${l.status})`).join(", ")}
+
+Give 3 specific next-action recommendations for the sales team based on this data.`,
+      }],
+      `You are a CRM sales coach. Give concise, actionable recommendations. Format as a numbered list.`
+    );
 
     return res.json({
       leadCount,
-      pipelineValue: pipelineAgg._sum.amount || 0,
+      pipelineValue,
       overdueTasks,
+      topScoredLeads: top5Leads,
+      aiRecommendations: aiRecommendation,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── LEAD AI SUMMARY ──────────────────────────────────
+
+/**
+ * @openapi
+ * /crm/leads/{id}/ai-summary:
+ *   post:
+ *     tags: [CRM]
+ *     summary: Generate AI summary for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: AI summary generated
+ */
+crmRouter.post("/leads/:id/ai-summary", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { id } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      include: {
+        emails: { select: { id: true } },
+        meetings: { select: { id: true, title: true } },
+        activities: {
+          select: { type: true, message: true, createdAt: true },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
+      },
     });
 
+    if (!lead) return res.status(404).json({ message: "Lead not found" });
+
+    const ai = getActiveProvider();
+    const aiSummary = await ai.chat(
+      [{
+        role: "user",
+        content: `Summarize this lead:
+Name: ${lead.name}
+Company: ${lead.company ?? "N/A"}
+Status: ${lead.status}
+Source: ${lead.source ?? "N/A"}
+Emails: ${lead.emails.length}
+Meetings: ${lead.meetings.length}
+Recent activities: ${lead.activities.map((a) => a.message).join(", ") || "None"}
+
+Write a 3-4 sentence summary of this lead's engagement and potential.`,
+      }],
+      `You are a CRM analyst. Summarize leads concisely for sales reps.`
+    );
+
+    return res.json({ leadId: id, aiSummary });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── LEAD NEXT ACTION ─────────────────────────────────
+
+/**
+ * @openapi
+ * /crm/leads/{id}/next-action:
+ *   post:
+ *     tags: [CRM]
+ *     summary: Get AI next-action recommendation for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Next action recommendation
+ */
+crmRouter.post("/leads/:id/next-action", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { id } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      include: {
+        emails: { select: { id: true } },
+        meetings: { select: { id: true } },
+        activities: {
+          select: { type: true, message: true, createdAt: true },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    if (!lead) return res.status(404).json({ message: "Lead not found" });
+
+    const ai = getActiveProvider();
+    const nextAction = await ai.chat(
+      [{
+        role: "user",
+        content: `Based on this lead data, recommend the single best next action:
+Name: ${lead.name}
+Status: ${lead.status}
+Emails sent: ${lead.emails.length}
+Meetings held: ${lead.meetings.length}
+Last activity: ${lead.activities[0]?.message ?? "None"}
+
+Give one specific, actionable recommendation with a reason why.`,
+      }],
+      `You are a sales coach. Give one clear next-action recommendation for a sales rep.`
+    );
+
+    return res.json({ leadId: id, nextAction });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── DEAL AI SUMMARY ──────────────────────────────────
+
+/**
+ * @openapi
+ * /crm/deals/{id}/ai-summary:
+ *   post:
+ *     tags: [CRM]
+ *     summary: Generate AI summary for a deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: AI summary generated
+ */
+crmRouter.post("/deals/:id/ai-summary", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { id } = req.params;
+
+    const deal = await prisma.deal.findFirst({
+      where: { id, organizationId },
+      include: {
+        contact: { select: { name: true, email: true } },
+        dealNotes: {
+          select: { note: true, createdAt: true },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
+        activities: {
+          select: { type: true, message: true, createdAt: true },
+          take: 5,
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    if (!deal) return res.status(404).json({ message: "Deal not found" });
+
+    const ai = getActiveProvider();
+    const aiSummary = await ai.chat(
+      [{
+        role: "user",
+        content: `Summarize this deal:
+Name: ${deal.name}
+Stage: ${deal.stage}
+Amount: $${deal.amount} ${deal.currency}
+Contact: ${deal.contact?.name ?? "N/A"}
+Recent notes: ${deal.dealNotes.map((n) => n.note).join(", ") || "None"}
+Recent activities: ${deal.activities.map((a) => a.message).join(", ") || "None"}
+
+Write a 3-4 sentence summary of this deal's current state and likelihood to close.`,
+      }],
+      `You are a CRM analyst. Summarize deals concisely for sales managers.`
+    );
+
+    return res.json({ dealId: id, aiSummary });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── DEAL NEXT ACTION ─────────────────────────────────
+
+/**
+ * @openapi
+ * /crm/deals/{id}/next-action:
+ *   post:
+ *     tags: [CRM]
+ *     summary: Get AI next-action recommendation for a deal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Next action recommendation
+ */
+crmRouter.post("/deals/:id/next-action", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { id } = req.params;
+
+    const deal = await prisma.deal.findFirst({
+      where: { id, organizationId },
+      include: {
+        contact: { select: { name: true, email: true } },
+        dealNotes: {
+          select: { note: true, createdAt: true },
+          take: 3,
+          orderBy: { createdAt: "desc" },
+        },
+        activities: {
+          select: { type: true, message: true, createdAt: true },
+          take: 3,
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    if (!deal) return res.status(404).json({ message: "Deal not found" });
+
+    const ai = getActiveProvider();
+    const nextAction = await ai.chat(
+      [{
+        role: "user",
+        content: `Based on this deal, recommend the single best next action:
+Name: ${deal.name}
+Stage: ${deal.stage}
+Amount: $${deal.amount} ${deal.currency}
+Contact: ${deal.contact?.name ?? "N/A"}
+Last note: ${deal.dealNotes[0]?.note ?? "None"}
+Last activity: ${deal.activities[0]?.message ?? "None"}
+
+Give one specific, actionable recommendation with a reason why.`,
+      }],
+      `You are a sales coach. Give one clear next-action recommendation for closing this deal.`
+    );
+
+    return res.json({ dealId: id, nextAction });
   } catch (err) {
     return next(err);
   }
