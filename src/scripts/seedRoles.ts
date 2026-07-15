@@ -13,13 +13,28 @@ export async function seedRoles() {
     { id: "role_sales_head", name: "SALES_HEAD", description: "Sales Head" },
     { id: "role_operations_head", name: "OPERATIONS_HEAD", description: "Operations Head" },
     { id: "role_user", name: "USER", description: "Regular user role" },
+    { id: "role_sales_executive", name: "SALES_EXECUTIVE", description: "Sales Executive" },
+    { id: "role_project_manager", name: "PROJECT_MANAGER", description: "Project Manager" },
+    { id: "role_hr_manager", name: "HR_MANAGER", description: "HR Manager" },
+    { id: "role_hr_executive", name: "HR_EXECUTIVE", description: "HR Executive" },
+    { id: "role_finance_manager", name: "FINANCE_MANAGER", description: "Finance Manager" },
+    { id: "role_finance_executive", name: "FINANCE_EXECUTIVE", description: "Finance Executive" },
+    { id: "role_marketing_manager", name: "MARKETING_MANAGER", description: "Marketing Manager" },
+    { id: "role_marketing_executive", name: "MARKETING_EXECUTIVE", description: "Marketing Executive" },
+    { id: "role_support_executive", name: "SUPPORT_EXECUTIVE", description: "Support Executive" },
+    { id: "role_client_success_manager", name: "CLIENT_SUCCESS_MANAGER", description: "Client Success Manager" },
+    { id: "role_viewer", name: "VIEWER", description: "Read Only User" },
+    { id: "role_manager", name: "MANAGER", description: "Manager role" },
+    { id: "role_sales_user", name: "SALES_USER", description: "Sales User role" },
   ];
 
   for (const role of roles) {
     await prisma.role.upsert({
-      where: { id: role.id },
+      where: { name: role.name },
       create: { id: role.id, name: role.name, description: role.description },
-      update: {},
+      update: {
+        description: role.description,
+      },
     });
   }
 
@@ -42,9 +57,9 @@ export async function seedRoles() {
 
   // Demo user
   await prisma.user.upsert({
-    where: { email: "Demo@zyoris.local" },
+    where: { email: "demo@zyoris.local" },
     create: {
-      email: "Demo@zyoris.local",
+      email: "demo@zyoris.local",
       name: "Demo User",
       password: demoPasswordHash,
       roleId: "role_admin",

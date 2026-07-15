@@ -249,6 +249,7 @@ model Role {
   updatedAt   DateTime                 @updatedAt
   memberships OrganizationMembership[]
   users       User[]
+  rolePermissions RolePermission[]
 }
 
 model Activity {
@@ -1459,8 +1460,84 @@ model Notification {
   @@index([createdAt])
 }
 
+enum PermissionModule {
+  DASHBOARD
+  CRM
+  LEADS
+  CONTACTS
+  COMPANIES
+  DEALS
+  TASKS
+  PROJECTS
+  DOCUMENTS
+  KNOWLEDGE_BASE
+  HR
+  EMPLOYEES
+  ATTENDANCE
+  LEAVES
+  PAYSLIPS
+  SHIFTS
+  FINANCE
+  INVOICES
+  EXPENSES
+  REPORTS
+  ANALYTICS
+  MARKETING
+  CAMPAIGNS
+  AUTOMATION
+  SETTINGS
+  USERS
+  ROLES
+  NOTIFICATIONS
+  EMAIL
+  WHATSAPP
+  CALLS
+  MEETINGS
+  MESSAGES
+  COMMUNICATION
+  AI_COPILOT
+}
 
+enum PermissionAction {
+  VIEW
+  CREATE
+  UPDATE
+  DELETE
+  ASSIGN
+  EXPORT
+  IMPORT
+  APPROVE
+  MANAGE
+  ACCESS
+}
 
+model Permission {
+  id          String             @id @default(cuid())
+  key         String             @unique
+  name        String
+  description String?
+  module      PermissionModule
+  action      PermissionAction
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
 
+  rolePermissions RolePermission[]
 
+  @@index([module])
+  @@index([action])
+  @@index([module, action])
+}
 
+model RolePermission {
+  id           String      @id @default(cuid())
+  roleId        String
+  permissionId  String
+  createdAt     DateTime    @default(now())
+
+  role          Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission  @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+}
