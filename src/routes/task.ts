@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { TaskPriority, TaskStatus, AutomationTrigger } from "@prisma/client";
 import { runAutomation } from "../services/automation.service";
-
+import { createNotification } from "../services/notification.service";
 
 export const taskRouter = express.Router();
 
@@ -170,7 +170,18 @@ taskRouter.post("/create", async (req, res, next) => {
         dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
       },
     });
-
+// Notify assignee about the new task
+    if (input.assignedToId && input.assignedToId !== user.userId) {
+      await createNotification({
+        userId: input.assignedToId,
+        organizationId,
+        title: "New Task Assigned",
+        message: `You've been assigned a new task: "${task.title}"`,
+        type: "INFO",
+        entityType: "TASK",
+        entityId: task.id,
+      });
+    }
     return res.status(201).json(taskWithRelations);
   } catch (err) {
     return next(err);
