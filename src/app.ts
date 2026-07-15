@@ -13,11 +13,7 @@ import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
 import { knowledgeRouter } from "./routes/knowledge";
 import { clientPortalRouter } from "./routes/clientPortal";
-import {
-  requireAuth,
-  requireOrganization,
-  requireRole,
-} from "./middleware/auth";
+import { requireAuth, requireOrganization, requireRole, } from "./middleware/auth";
 import { authRouter } from "./routes/auth";
 import { ingestionRouter } from "./routes/ingestion";
 import { analyticsRouter } from "./routes/analytics";
@@ -61,6 +57,8 @@ import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
+import { rbacHealthRouter } from "./routes/rbacHealth";
+
 
 const app = express();
 const selfOrigins = new Set([
@@ -229,6 +227,7 @@ app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
+app.use("/rbac", rbacHealthRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
