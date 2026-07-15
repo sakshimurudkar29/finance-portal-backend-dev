@@ -6,7 +6,10 @@ import {
   computeConversionScores,
   computeRevenueDrivers,
 } from "../services/analyticsService";
-import { requireRole } from "../middleware/auth";
+import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
+import { fetchOvernightDashboardContext, fetchMetricComparisons } from "../services/dashboardDataService";
+import { generateMorningBriefing } from "../services/ai/dashboardBriefingService";
+import { generateDashboardAnomalies } from "../services/ai/dashboardAnomalyService";
 
 export const dashboardRouter = Router();
 
@@ -179,3 +182,59 @@ dashboardRouter.get(
     }
   }
 );
+
+/**
+ * @openapi
+ * /dashboard/briefing:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: AI morning briefing summary tailored by role
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Morning executive briefing data
+ */
+dashboardRouter.get(
+  "/briefing",
+  requireAuth,
+  requireOrganization,
+  async (req, res, next) => {
+    try {
+      const context = await fetchOvernightDashboardContext(req.user!);
+      const briefing = await generateMorningBriefing(context);
+      return res.json(briefing);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/anomalies:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Proactive anomaly cards for current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Anomaly alert cards
+ */
+dashboardRouter.get(
+  "/anomalies",
+  requireAuth,
+  requireOrganization,
+  async (req, res, next) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+      const comparisons = await fetchMetricComparisons(organizationId);
+      const anomalies = await generateDashboardAnomalies(comparisons);
+      return res.json(anomalies);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
