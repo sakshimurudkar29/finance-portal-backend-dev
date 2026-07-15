@@ -618,6 +618,22 @@ enum InvoiceStatus {
   OVERDUE
 }
 
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  NETBANKING
+  UNKNOWN
+}
+
 model Invoice {
   id             String        @id @default(cuid())
   organizationId String
@@ -632,6 +648,7 @@ model Invoice {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   items          InvoiceItem[]
+  payments       Payment[]
 
   @@index([clientId])
   @@index([organizationId])
@@ -647,6 +664,38 @@ model InvoiceItem {
   createdAt   DateTime @default(now())
 
   @@index([invoiceId])
+}
+
+model Payment {
+  id String @id @default(cuid())
+
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  razorpayOrderId   String  @unique
+  razorpayPaymentId String? @unique
+
+  amount   Float
+  currency String
+
+  status PaymentStatus @default(CREATED)
+  method PaymentMethod @default(UNKNOWN)
+
+  signature     String?
+  failureReason String?
+
+  webhookReceived Boolean @default(false)
+
+  attemptCount Int @default(1)
+
+  paidAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([invoiceId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model Lead {
