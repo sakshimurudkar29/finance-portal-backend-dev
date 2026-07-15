@@ -85,6 +85,7 @@ model Organization {
   invoices              Invoice[]
   leads                 Lead[]
   leadScoreConfig       LeadScoreConfig?
+  notifications         Notification[]
   marketing             MarketingSpend[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
@@ -189,6 +190,7 @@ model User {
   organization            Organization?            @relation(fields: [organizationId], references: [id])
   role                    Role                     @relation(fields: [roleId], references: [id])
   createdLeadImports      LeadImportJob[]          @relation("LeadImportCreatedBy")
+  notifications  Notification[] @relation("UserNotifications")
 
   @@index([organizationId])
 }
@@ -1380,8 +1382,36 @@ model LeadScoreConfig {
 
   newLeadWeight      Int @default(10)
   agingPenaltyPerDay Int @default(1)
-
   createdAt DateTime @default(now())
-
   updatedAt DateTime @updatedAt
 }
+
+model Notification {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  userId         String
+  user           User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  title          String
+  message        String
+  type           String   // INFO | SUCCESS | WARNING | ERROR
+  entityType     String?  // LEAD | DEAL | TASK | MEETING | CALL | EMAIL
+  entityId       String?
+
+  read           Boolean  @default(false)
+  readAt         DateTime?
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, userId])
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+
+
+
+
+

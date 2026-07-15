@@ -60,7 +60,7 @@ import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { ollamaRouter } from "./routes/ollama";
-
+import { notificationRouter } from "./routes/notification";
 
 const app = express();
 const selfOrigins = new Set([
@@ -316,7 +316,7 @@ app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge", requireAuth, requireOrganization, knowledgeRouter);
 app.use("/portal", clientPortalRouter);
-
+app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 
 
