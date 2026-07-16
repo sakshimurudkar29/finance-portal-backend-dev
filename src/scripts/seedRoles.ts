@@ -38,6 +38,13 @@ export async function seedRoles() {
     });
   }
 
+  // Get or create default organization
+  const org = await prisma.organization.upsert({
+    where: { slug: "zyoris" },
+    create: { name: "Zyoris", slug: "zyoris" },
+    update: {},
+  });
+
   // Create users
   const users = [
     { email: "admin@zyoris.local", name: "ADMIN", roleId: "role_admin" },
@@ -48,26 +55,37 @@ export async function seedRoles() {
   ];
 
   for (const u of users) {
-    await prisma.user.upsert({
+    const user = await prisma.user.upsert({
       where: { email: u.email },
-      create: { email: u.email, name: u.name, password: passwordHash, roleId: u.roleId },
+      create: { email: u.email, name: u.name, password: passwordHash, roleId: u.roleId, organizationId: org.id },
+      update: { roleId: u.roleId, organizationId: org.id },
+    });
+    await prisma.organizationMembership.upsert({
+      where: { organizationId_userId: { organizationId: org.id, userId: user.id } },
+      create: { organizationId: org.id, userId: user.id, roleId: u.roleId },
       update: { roleId: u.roleId },
     });
   }
 
   // Demo user
-  await prisma.user.upsert({
+  const demoUser = await prisma.user.upsert({
     where: { email: "demo@zyoris.local" },
     create: {
       email: "demo@zyoris.local",
       name: "Demo User",
       password: demoPasswordHash,
       roleId: "role_admin",
+      organizationId: org.id,
       designation: "Demo Operator",
       companyName: "Zyoris Demo Corp",
       companyAbout: "Simulated enterprise dataset for investor previews",
       businessType: "SaaS",
     },
+    update: { roleId: "role_admin", organizationId: org.id },
+  });
+  await prisma.organizationMembership.upsert({
+    where: { organizationId_userId: { organizationId: org.id, userId: demoUser.id } },
+    create: { organizationId: org.id, userId: demoUser.id, roleId: "role_admin" },
     update: { roleId: "role_admin" },
   });
 }

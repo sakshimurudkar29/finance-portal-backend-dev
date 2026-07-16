@@ -9,7 +9,7 @@ export interface MetricBaselineComparison {
   metricName: string;
   currentValue: number;
   baseline7DayAvg: number;
-  unit: string; // e.g. "%", "leads", "$"
+  unit: string; // e.g. "%", "leads", "$", "days"
 }
 
 export async function generateDashboardAnomalies(
@@ -20,25 +20,27 @@ export async function generateDashboardAnomalies(
   }
 
   const prompt = `
-You are ZY, the real-time anomaly detection engine inside Zyoris.
-Analyze the following 7-day metric comparisons and identify significant statistical deviations (+/- >10% variance).
+You are ZY, the proactive real-time anomaly detection engine inside Zyoris.
+Analyze the following 7-day metric comparisons against previous 7-day baselines across leads, conversion velocity, task completion rate, and revenue margin.
+Identify significant deviations (+/- >10% variance or notable shifts).
 
-### Input Metric Data:
+### Input Metric Comparisons:
 ${JSON.stringify(comparisons, null, 2)}
 
 ### Output Requirements:
-For every metric where variance is notable, generate a structured anomaly card.
+For every metric where variance is notable or requires executive attention, generate a dynamic visual anomaly/alert card.
+If there are notable trends, create 2 clear cards (e.g., Lead-to-Deal Conversion drop and Deal Stage Velocity / Pipeline velocity surge).
 You MUST respond with valid JSON matching exactly this format:
 {
   "anomalies": [
     {
-      "id": "anom-unique-string",
-      "severity": "HIGH" (if variance > 20% negative or urgent) | "MEDIUM" | "LOW",
-      "title": "Short punchy card title (e.g., Lead Conversion Drop)",
-      "metric": "Name of metric",
-      "change": "Formatted change percentage (e.g., -12% or +18%)",
-      "description": "Clear 1-sentence business explanation of what happened and why it matters.",
-      "recommendation": "Exact action the user should click or take right now."
+      "id": "anom-1",
+      "severity": "HIGH", // use HIGH for negative conversion/lead drops, MEDIUM for velocity surges/positive trends, LOW for minor variance
+      "title": "Short punchy card title (e.g., Lead Conversion Drop or Pipeline Velocity Surge)",
+      "metric": "Name of metric (e.g., Lead-to-Deal Conversion or Deal Stage Velocity)",
+      "change": "Formatted change percentage with sign (e.g., -12% or +18%)",
+      "description": "Clear 1-sentence explanation of the metric change and root cause (e.g., Regional lead conversion dropped by 12% this week due to slower first-response times.)",
+      "recommendation": "Exact actionable next step (e.g., Reassign uncontacted leads in the North territory.)"
     }
   ]
 }
@@ -50,7 +52,7 @@ You MUST respond with valid JSON matching exactly this format:
       messages: [{ role: "system", content: prompt }],
       response_format: { type: "json_object" },
       temperature: 0.2,
-      max_tokens: 500,
+      max_tokens: 600,
     });
 
     const rawContent = response.choices[0]?.message?.content || "{}";
@@ -67,3 +69,4 @@ You MUST respond with valid JSON matching exactly this format:
     return getFallbackAnomalies();
   }
 }
+
