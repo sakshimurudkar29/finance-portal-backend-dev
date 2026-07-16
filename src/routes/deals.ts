@@ -6,6 +6,7 @@ import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
+import { createNotification } from "../services/notification.service";
 import { validateDealRelations, } from "../services/relationshipValidation.service";
 import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
 
@@ -102,7 +103,7 @@ dealRouter.post("/create",
           input.companyId
         );
 
-        const deal = await prisma.deal.create({
+       const deal = await prisma.deal.create({
           data: {
             name: input.name,
             amount: input.amount,
@@ -115,6 +116,19 @@ dealRouter.post("/create",
             currency: "INR",
           },
         });
+
+        // Notify assignee about the new deal
+        if (input.assignedToId && input.assignedToId !== user.userId) {
+          await createNotification({
+            userId: input.assignedToId,
+            organizationId: user.organizationId,
+            title: "New Deal Assigned",
+            message: `You've been assigned a new deal: "${deal.name}"`,
+            type: "INFO",
+            entityType: "DEAL",
+            entityId: deal.id,
+          });
+        }
 
         return res.status(201).json(deal);
       } catch (err) {
@@ -561,13 +575,12 @@ dealRouter.post(
           }
         }
 
-        // use transaction + history
+       // use transaction + history
         await prisma.$transaction([
           prisma.deal.update({
             where: { id },
             data: { assignedToId },
           }),
-
           //assignment history
           prisma.dealAssignment.create({
             data: {
@@ -576,7 +589,6 @@ dealRouter.post(
               assignedById: user.userId,
             },
           }),
-
           //NEW 
           prisma.dealActivity.create({
             data: {
@@ -586,6 +598,19 @@ dealRouter.post(
             },
           }),
         ]);
+
+        // Notify new assignee about the deal assignment
+        if (assignedToId && assignedToId !== user.userId) {
+          await createNotification({
+            userId: assignedToId,
+            organizationId: user.organizationId!,
+            title: "Deal Assigned",
+            message: `You've been assigned a deal: "${deal.name}"`,
+            type: "INFO",
+            entityType: "DEAL",
+            entityId: id,
+          });
+        }
 
         return res.json({ success: true });
       } catch (err) {
