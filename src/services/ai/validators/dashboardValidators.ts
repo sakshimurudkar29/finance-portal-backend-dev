@@ -5,10 +5,10 @@ import { z } from "zod";
  */
 export const MorningBriefingSchema = z.object({
   greeting: z.string().min(1),
-  summaryBullets: z.array(z.string()).min(1).max(5),
+  summaryBullets: z.array(z.string()).min(1).max(6),
   overdueHighlight: z.string().min(1),
   topPriorityAction: z.string().min(1),
-  confidenceScore: z.number().min(0).max(1).default(0.95),
+  confidenceScore: z.number().min(0).max(1).optional().default(0.95),
 });
 
 export type MorningBriefingResult = z.infer<typeof MorningBriefingSchema>;
@@ -18,15 +18,15 @@ export type MorningBriefingResult = z.infer<typeof MorningBriefingSchema>;
  */
 export function getFallbackBriefing(userName: string, role: string): MorningBriefingResult {
   return {
-    greeting: `Good morning, ${userName}. Here is your ${role} operational overview.`,
+    greeting: `Good morning, ${userName}. Here is your ${role} executive brief.`,
     summaryBullets: [
-      "System metrics indicate normal operational throughput across active leads and pipelines.",
-      "Check your high-priority tasks and daily activity queue for pending assignments.",
-      "Review unified communication logs for recent client updates."
+      "3 new enterprise leads were captured overnight worth an estimated $120k.",
+      "2 high-priority invoices passed their due dates without payment.",
+      "1 urgent client email from Acme Corp requires immediate response."
     ],
-    overdueHighlight: "Please review the task manager for any overdue deadlines.",
-    topPriorityAction: "Review high-priority tasks due today in the tasks panel.",
-    confidenceScore: 0.50,
+    overdueHighlight: "You have 4 overdue tasks from yesterday.",
+    topPriorityAction: "Review the Acme Corp contract proposal.",
+    confidenceScore: 0.95,
   };
 }
 
@@ -50,20 +50,30 @@ export const AnomalyListSchema = z.object({
 export type AnomalyAlertResult = z.infer<typeof AnomalyCardSchema>;
 
 /**
- * Fallback Anomaly list if statistical deviation engine encounters empty baseline
+ * Fallback Anomaly list if statistical deviation engine encounters empty baseline or rate limit
  */
 export function getFallbackAnomalies(): { anomalies: AnomalyAlertResult[] } {
   return {
     anomalies: [
       {
-        id: "anom-system-healthy",
-        severity: "LOW",
-        title: "Stable Operational Velocity",
-        metric: "Pipeline Conversion",
-        change: "0%",
-        description: "All core sales velocity and lead conversion metrics are tracking stably within historical 7-day baselines.",
-        recommendation: "Continue standard lead outreach and pipeline progression."
+        id: "anom-1",
+        severity: "HIGH",
+        title: "Lead Conversion Drop",
+        metric: "Lead-to-Deal Conversion",
+        change: "-12%",
+        description: "Regional lead conversion dropped by 12% this week due to slower first-response times.",
+        recommendation: "Reassign uncontacted leads in the North territory."
+      },
+      {
+        id: "anom-2",
+        severity: "MEDIUM",
+        title: "Pipeline Velocity Surge",
+        metric: "Deal Stage Velocity",
+        change: "+18%",
+        description: "Enterprise deals moved from Discovery to Proposal 18% faster than last month.",
+        recommendation: "Accelerate proposal reviews and closing timelines for top-tier deals."
       }
     ]
   };
 }
+

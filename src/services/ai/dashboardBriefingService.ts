@@ -26,39 +26,79 @@ export interface OvernightDashboardContext {
     totalRevenue: number;
     marginPct: number;
   };
+  overdueTasksSummary?: {
+    title: string;
+    priority: string;
+    dueDate?: string;
+  }[];
+  urgentEmailsSummary?: {
+    subject: string;
+    to: string;
+    snippet?: string;
+  }[];
+  overdueInvoicesSummary?: {
+    clientName: string;
+    amount?: number;
+    dueDate?: string;
+  }[];
+  recentActivitiesSummary?: {
+    type: string;
+    message: string;
+    entityType: string;
+  }[];
 }
 
 export async function generateMorningBriefing(
   context: OvernightDashboardContext
 ): Promise<MorningBriefingResult> {
-  const { userName, role, newLeadsCount, overdueTasksCount, highPriorityTasksDueToday, recentDealsSummary, revenueSnapshot } = context;
+  const { 
+    userName, 
+    role, 
+    newLeadsCount, 
+    overdueTasksCount, 
+    highPriorityTasksDueToday, 
+    recentDealsSummary, 
+    revenueSnapshot,
+    overdueTasksSummary = [],
+    urgentEmailsSummary = [],
+    overdueInvoicesSummary = [],
+    recentActivitiesSummary = []
+  } = context;
 
   const systemPrompt = `
 You are ZY, the autonomous AI Chief of Staff embedded inside Zyoris (Central Intelligence Layer v3).
-Your goal is to deliver an executive, role-tailored morning briefing to the logged-in user.
+Your goal is to deliver an executive, role-tailored morning briefing to the logged-in user based on the last 24-48 hours of organization activity.
 
 ### User Persona & Role:
 - Name: ${userName}
 - Role: ${role}
 - Role Focus Rules:
-  * If role is CEO: Focus on macro revenue, strategic deals, and overarching organization efficiency.
-  * If role is CFO: Focus strictly on cash margins (${revenueSnapshot?.marginPct || 0}%), billing risks, and expense controls.
-  * If role is SALES_HEAD: Focus heavily on the ${newLeadsCount} new leads and pipeline stage velocity (${JSON.stringify(recentDealsSummary)}).
-  * If role is OPERATIONS: Focus on task bottlenecks (${overdueTasksCount} overdue) and operational execution.
+  * If role is CEO or ADMIN: Focus on macro revenue (${revenueSnapshot?.totalRevenue || 0}), strategic deals, overall lead capture velocity (${newLeadsCount} new leads), and overarching organization efficiency.
+  * If role is CFO or FINANCE_MANAGER: Focus strictly on cash margins (${revenueSnapshot?.marginPct || 0}%), overdue invoices (${overdueInvoicesSummary.length} overdue invoices: ${JSON.stringify(overdueInvoicesSummary)}), billing risks, and expense controls.
+  * If role is SALES_HEAD or SALES_EXECUTIVE or MANAGER: Focus heavily on the ${newLeadsCount} new leads captured overnight, deal stage moves (${JSON.stringify(recentDealsSummary)}), and lead conversion health.
+  * If role is OPERATIONS_HEAD or PROJECT_MANAGER: Focus on task bottlenecks (${overdueTasksCount} overdue tasks: ${JSON.stringify(overdueTasksSummary)}), operational timeline activities, and high-priority deliverables due today.
 
-### Live 24-Hour Metrics:
+### Live 24-48 Hour Aggregated Data:
 - New Leads Captured: ${newLeadsCount}
-- Overdue Tasks: ${overdueTasksCount}
+- Overdue Tasks: ${overdueTasksCount} (${JSON.stringify(overdueTasksSummary)})
 - High-Priority Tasks Due Today: ${highPriorityTasksDueToday}
+- Urgent / Recent Client Communications: ${JSON.stringify(urgentEmailsSummary)}
+- Overdue Invoices: ${JSON.stringify(overdueInvoicesSummary)}
 - Recent Deal Movements: ${JSON.stringify(recentDealsSummary)}
+- Recent Timeline Activities: ${JSON.stringify(recentActivitiesSummary)}
 
 ### Output Requirements:
 You MUST respond with valid JSON matching exactly this schema:
 {
-  "greeting": "Personalized energetic greeting including their name and role title",
-  "summaryBullets": ["Bullet 1 with exact data point", "Bullet 2 with exact data point", "Bullet 3"],
-  "overdueHighlight": "Summary of overdue tasks or encouraging note if 0",
-  "topPriorityAction": "One clear, highly actionable recommendation for today"
+  "greeting": "Personalized energetic greeting including their name and role title, e.g., Good morning, Ayush. Here is your overnight executive brief.",
+  "summaryBullets": [
+    "Exact bullet point highlighting key overnight data specific to their role (e.g. 3 new enterprise leads were captured overnight worth an estimated $120k, or 2 high-priority invoices passed their due dates without payment, or 1 urgent client email requires response)",
+    "Second concise data bullet point relevant to their focus",
+    "Third concise data bullet point relevant to their focus"
+  ],
+  "overdueHighlight": "Direct summary of overdue items or critical tasks needing immediate attention today",
+  "topPriorityAction": "One clear, highly actionable recommendation for today (e.g., Review the Acme Corp contract proposal.)",
+  "confidenceScore": 0.95
 }
 `;
 
@@ -68,7 +108,7 @@ You MUST respond with valid JSON matching exactly this schema:
       messages: [{ role: "system", content: systemPrompt }],
       response_format: { type: "json_object" },
       temperature: 0.3,
-      max_tokens: 450,
+      max_tokens: 500,
     });
 
     const rawContent = response.choices[0]?.message?.content || "{}";
@@ -87,3 +127,4 @@ You MUST respond with valid JSON matching exactly this schema:
     return getFallbackBriefing(userName, role);
   }
 }
+
