@@ -133,8 +133,7 @@ app.use("/docs", (_req, res, next) => {
 const allowedOrigins = [
   "http://localhost:3000",        // frontend local
   "http://localhost:4000",        // swagger local
-  "https://zyoris.vercel.app",    // frontend deployed
-  "https://zyoris.onrender.com",  // backend deployed
+  ...config.frontendUrls,         // from FRONTEND_URLS env var
 ];
 
 app.use(
@@ -146,6 +145,7 @@ app.use(
         return callback(null, true); // allowed origins
       }
 
+      logger.warn({ origin }, "CORS blocked");
       return callback(new Error(`CORS blocked: ${origin}`)); // block others
     },
   })

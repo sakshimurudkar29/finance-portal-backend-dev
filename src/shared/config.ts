@@ -10,7 +10,7 @@ function parseFrontendUrls(): string[] {
     (fromSingle && fromSingle.trim().length > 0 ? fromSingle : undefined) ??
     (NODE_ENV === "production" ? "" : "http://localhost:3000");
   return raw
-    .split(",")
+    .split(/[,\n]/) // split by comma or newline
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
