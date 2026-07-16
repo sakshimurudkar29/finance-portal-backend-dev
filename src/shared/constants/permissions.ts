@@ -113,7 +113,9 @@ export const PERMISSIONS = {
   ROLES_CREATE: "roles.create",
   ROLES_UPDATE: "roles.update",
   ROLES_DELETE: "roles.delete",
-
+  
+  AUDIT_VIEW: "audit.view",
+  
   NOTIFICATIONS_VIEW: "notifications.view",
   
 
