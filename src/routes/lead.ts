@@ -14,6 +14,7 @@ import { withActivityLog } from "../middleware/activityMiddleware";
 import { upload } from "../middleware/upload";
 import { validateImportUpload } from "../middleware/validateImportUpload";
 import { runAutomation } from "../services/automation.service";
+import { createNotification } from "../services/notification.service";
 import { createLeadSchema } from "../validators/lead.validator";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
@@ -727,7 +728,7 @@ leadsRouter.post("/assign-lead/:leadId",
 
       const lead = await prisma.lead.findFirst({
         where: { id: leadId, organizationId },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
 
@@ -756,6 +757,19 @@ leadsRouter.post("/assign-lead/:leadId",
           },
         }),
       ]);
+
+      // Notify new assignee about the lead assignment
+      if (assignedToId && assignedToId !== user.userId) {
+        await createNotification({
+          userId: assignedToId,
+          organizationId,
+          title: "Lead Assigned",
+          message: `You've been assigned a new lead: "${lead.name}"`,
+          type: "INFO",
+          entityType: "LEAD",
+          entityId: lead.id,
+        });
+      }
 
       return res.json({ success: true });
     } catch (err) {
