@@ -35,6 +35,7 @@ const MODULE_MAP: Record<string, PermissionModule> = {
   automation: PermissionModule.AUTOMATION,
   settings: PermissionModule.SETTINGS,
   users: PermissionModule.USERS,
+  audit: PermissionModule.AUDIT,
   roles: PermissionModule.ROLES,
   notifications: PermissionModule.NOTIFICATIONS,
   email: PermissionModule.EMAIL,

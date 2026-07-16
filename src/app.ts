@@ -59,6 +59,10 @@ import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
+import { roleRouter } from "./routes/role";
+import { userRoleRouter } from "./routes/userRole";
+import { frontendPermissionRouter } from "./routes/frontendPermission";
+import { auditRouter } from "./routes/audit";
 
 
 const app = express();
@@ -230,6 +234,10 @@ app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
 app.use("/rbac", requireAuth, requireOrganization, rbacRouter );
+app.use("/roles", requireAuth, requireOrganization, roleRouter);
+app.use("/user-roles", requireAuth, requireOrganization, userRoleRouter);
+app.use("/frontend", requireAuth, requireOrganization, frontendPermissionRouter);
+app.use("/audit", requireAuth, requireOrganization, auditRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
