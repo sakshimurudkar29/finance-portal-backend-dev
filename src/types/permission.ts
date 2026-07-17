@@ -30,6 +30,7 @@ export type PermissionModule =
   | "AUTOMATION"
   | "SETTINGS"
   | "USERS"
+  | "AUDIT"
   | "ROLES"
   | "NOTIFICATIONS"
   | "EMAIL"
