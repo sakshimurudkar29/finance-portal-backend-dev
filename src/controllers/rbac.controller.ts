@@ -18,7 +18,9 @@ export async function getMyPermissionsController(
 ) {
   try {
     const profile = await getUserRbacProfile(
-      req.user!.userId
+      // req.user!.userId
+       req.user!.userId,
+  req.user!.organizationId!
     );
 
     return res.json(profile);
@@ -76,7 +78,8 @@ export async function getUserPermissionsController(
 
     const result =
       await getUserRbacProfile(
-        userId
+        userId,
+        req.user!.organizationId!
       );
 
     return res.json(result);

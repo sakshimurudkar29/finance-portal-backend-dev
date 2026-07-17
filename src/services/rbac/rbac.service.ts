@@ -5,12 +5,14 @@ import {
 } from "./permission.service";
 
 export async function getUserRbacProfile(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   const membership =
     await prisma.organizationMembership.findFirst({
       where: {
         userId,
+        organizationId,
         isActive: true,
       },
       include: {

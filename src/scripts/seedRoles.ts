@@ -1,3 +1,4 @@
+console.log(process.env.DATABASE_URL);
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma";
 
