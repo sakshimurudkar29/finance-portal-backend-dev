@@ -1,13 +1,80 @@
 import { Router } from "express";
 import crypto from "crypto";
+import { PaymentEventSource, PaymentStatus } from "@prisma/client";
 import {
   createOrder,
+  IdempotencyConflictError,
   verifyPayment,
   getPaymentStatus,
 } from "../services/payment/paymentService";
 import { prisma } from "../lib/prisma";
+import { reconcilePayment } from "../services/payment/paymentReconciliation.service";
+import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
+import { recordPaymentEvent } from "../services/payment/paymentAudit.service";
+import { changePaymentStatus } from "../services/payment/paymentState.service";
+import { razorpay } from "../lib/razorpay";
+import { paymentRateLimiter } from "../middleware/paymentRateLimit";
+import { config } from "../shared/config";
+import { paymentRecoveryMetrics } from "../services/payment/paymentRecovery.service";
 
 export const paymentRouter = Router();
+
+const PAYMENT_EXPIRY_MS = config.payments.expiryMs;
+
+/**
+ * @openapi
+ * /payments/health:
+ *   get:
+ *     tags: [Payments]
+ *     summary: Check payment subsystem health
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Payment subsystem health
+ *       401:
+ *         description: Missing, invalid, or expired access token
+ *       403:
+ *         description: Admin or CEO role with an organization is required
+ */
+paymentRouter.get("/health", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (_req, res) => {
+  const webhookConfigured = Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
+  const credentialsConfigured = Boolean(process.env.KEY_ID && process.env.KEY_SECRET);
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    if (credentialsConfigured) await razorpay.orders.all({ count: 1 });
+    return res.json({ success: true, data: { database: "healthy", razorpay: credentialsConfigured ? "healthy" : "not_configured", webhookSecret: webhookConfigured, scheduler: { configured: process.env.NODE_ENV !== "test", ...paymentRecoveryMetrics } } });
+  } catch (error) {
+    return res.status(503).json({ success: false, data: { database: "healthy", razorpay: "unhealthy", webhookSecret: webhookConfigured, scheduler: process.env.NODE_ENV === "test" ? "disabled" : "scheduled" } });
+  }
+});
+
+/**
+ * @openapi
+ * /payments/{paymentId}/history:
+ *   get:
+ *     tags: [Payments]
+ *     summary: Get immutable payment event history
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: paymentId
+ *         required: true
+ *         description: Internal database payment ID (`data.paymentId` from create-order or `data.id` from verify). Do not use a Razorpay `pay_...` payment ID.
+ *         schema:
+ *           type: string
+ *         example: cmrq1ivov002yljgzow5xu3ry
+ *     responses:
+ *       200:
+ *         description: Payment events in chronological order
+ */
+paymentRouter.get("/:paymentId/history", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  const payment = await prisma.payment.findFirst({ where: { id: req.params.paymentId, invoice: { organizationId: req.user!.organizationId! } }, select: { id: true } });
+  if (!payment) return res.status(404).json({ success: false, message: "Payment not found." });
+  const events = await prisma.paymentEvent.findMany({ where: { paymentId: payment.id }, orderBy: { createdAt: "asc" } });
+  return res.json({ success: true, data: events });
+});
 
 /**
  * @openapi
@@ -18,6 +85,13 @@ export const paymentRouter = Router();
  *     summary: Create a Razorpay order
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: false
+ *         description: A unique client-generated key. Reuse it only when retrying the identical create-order request.
+ *         schema:
+ *           type: string
  *     requestBody:
  *       required: true
  *       content:
@@ -34,21 +108,31 @@ export const paymentRouter = Router();
  *                 type: number
  *     responses:
  *       200:
- *         description: Mock order created successfully
+ *         description: Razorpay order created or the existing order resumed
+ *       409:
+ *         description: The idempotency key was already used for a different request
  */
-paymentRouter.post("/create-order", async (req, res) => {
+paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), paymentRateLimiter, async (req, res) => {
   const { invoiceId, amount } = req.body;
+  const headerIdempotencyKey = req.get("Idempotency-Key")?.trim();
+  const bodyIdempotencyKey = typeof req.body.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : undefined;
 
-  if (!invoiceId || !amount) {
+  if (!invoiceId || typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({
       success: false,
       message: "invoiceId and amount are required",
     });
   }
 
-  const invoice = await prisma.invoice.findUnique({
+  if (headerIdempotencyKey && bodyIdempotencyKey && headerIdempotencyKey !== bodyIdempotencyKey) {
+    return res.status(400).json({ success: false, message: "Idempotency-Key header and body value must match." });
+  }
+  const idempotencyKey = headerIdempotencyKey || bodyIdempotencyKey;
+
+  const invoice = await prisma.invoice.findFirst({
     where: {
       id: invoiceId,
+      organizationId: req.user!.organizationId!,
     },
   });
 
@@ -66,34 +150,16 @@ paymentRouter.post("/create-order", async (req, res) => {
     });
   }
 
-  const existingPayment = await prisma.payment.findFirst({
-  where: {
-    invoiceId,
-    status: {
-      in: ["CREATED", "PENDING"],
-    },
-  },
-});
-
-if (existingPayment) {
-  return res.json({
-    success: true,
-    message: "Existing payment order found.",
-    data: {
-      orderId: existingPayment.razorpayOrderId,
-      amount: existingPayment.amount,
-      currency: existingPayment.currency,
-      paymentId: existingPayment.id,
-    },
-  });
-}
-
-const order = await createOrder(amount, invoiceId);
-
-  return res.json({
-    success: true,
-    data: order,
-  });
+  try {
+    const order = await createOrder(amount, invoiceId, idempotencyKey);
+    return res.json({ success: true, data: order });
+  } catch (error) {
+    if (error instanceof IdempotencyConflictError) {
+      return res.status(409).json({ success: false, message: error.message });
+    }
+    console.error(error);
+    return res.status(500).json({ success: false, message: "Unable to create payment order." });
+  }
 });
 
 /**
@@ -153,10 +219,12 @@ const order = await createOrder(amount, invoiceId);
  *         description: Missing request fields or an invalid Razorpay signature
  *       404:
  *         description: No payment record exists for the supplied invoice ID and Razorpay order ID
+ *       409:
+ *         description: Payment was already verified with a different Razorpay payment ID
  *       500:
  *         description: Unexpected payment verification error
  */
-paymentRouter.post("/verify", async (req, res) => {
+paymentRouter.post("/verify", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
   try {
     const { invoiceId, orderId, paymentId, signature } = req.body;
 
@@ -166,10 +234,8 @@ paymentRouter.post("/verify", async (req, res) => {
         message: "invoiceId, orderId, paymentId and signature are required",
       });
     }
-     const existingPayment = await prisma.payment.findUnique({
-  where: {
-    razorpayOrderId: orderId,
-  },
+     const existingPayment = await prisma.payment.findFirst({
+  where: { razorpayOrderId: orderId, invoice: { organizationId: req.user!.organizationId! } },
 });
 
 if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
@@ -178,14 +244,6 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
     message: "Payment record not found.",
   });
 }
-
-    if (existingPayment.status === "PAID") {
-      return res.json({
-        success: true,
-        message: "Payment already verified.",
-        data: existingPayment,
-      });
-    }
 
     const payment = verifyPayment(orderId, paymentId, signature);
 
@@ -196,16 +254,31 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
       });
     }
 
+    if (existingPayment.status === "PAID") {
+      if (existingPayment.razorpayPaymentId && existingPayment.razorpayPaymentId !== paymentId) {
+        return res.status(409).json({ success: false, message: "Payment was already verified with a different Razorpay payment ID." });
+      }
+      return res.json({
+        success: true,
+        message: "Payment already verified.",
+        data: existingPayment,
+      });
+    }
+
     const updatedPayment = await prisma.payment.update({
       where: {
         razorpayOrderId: orderId,
       },
       data: {
-        razorpayPaymentId: paymentId,
-        signature,
-        status: "PAID",
-        paidAt: new Date(),
-      },
+  razorpayPaymentId: paymentId,
+  signature,
+  status: "PAID",
+  paidAt: new Date(),
+  paymentAttempts: {
+    increment: 1,
+  },
+  lastCheckedAt: new Date(),
+},
     });
 
     await prisma.invoice.update({
@@ -216,6 +289,7 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
         status: "PAID",
       },
     });
+    await recordPaymentEvent({ paymentId: updatedPayment.id, previousStatus: existingPayment.status, status: PaymentStatus.PAID, source: PaymentEventSource.VERIFY, message: "Payment verified successfully" });
 
     return res.json({
       success: true,
@@ -244,20 +318,20 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
  *       - in: path
  *         name: paymentId
  *         required: true
+ *         description: Internal database payment ID (`data.paymentId` from create-order or `data.id` from verify). Do not use a Razorpay `pay_...` payment ID.
  *         schema:
  *           type: string
+ *         example: cmrq1ivov002yljgzow5xu3ry
  *     responses:
  *       200:
  *         description: Payment status
  */
-paymentRouter.get("/:paymentId/status", async (req, res) => {
+paymentRouter.get("/:paymentId/status", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
   try {
     const { paymentId } = req.params;
 
-    const payment = await prisma.payment.findUnique({
-      where: {
-        id: paymentId,
-      },
+    const payment = await prisma.payment.findFirst({
+      where: { id: paymentId, invoice: { organizationId: req.user!.organizationId! } },
     });
 
     if (!payment) {
@@ -304,28 +378,41 @@ paymentRouter.get("/:paymentId/status", async (req, res) => {
  *     tags:
  *       - Payments
  *     summary: Handle Razorpay webhook
+ *     description: Razorpay calls this endpoint directly. Do not invoke it from Swagger UI: the X-Razorpay-Signature must be calculated by Razorpay over the exact raw request body.
+ *     parameters:
+ *       - in: header
+ *         name: X-Razorpay-Signature
+ *         required: true
+ *         description: HMAC SHA-256 signature generated by Razorpay using the webhook secret and the exact raw request body.
+ *         schema:
+ *           type: string
+ *       - in: header
+ *         name: X-Razorpay-Event-Id
+ *         required: false
+ *         description: Razorpay event ID used for duplicate-delivery protection.
+ *         schema:
+ *           type: string
  *     requestBody:
  *       required: true
+ *       description: The complete, unmodified Razorpay webhook event body. The invoice ID is read from payload.payment.entity.notes.invoiceId.
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - event
- *               - invoiceId
- *             properties:
- *               event:
- *                 type: string
- *                 example: payment.captured
- *               invoiceId:
- *                 type: string
  *     responses:
  *       200:
  *         description: Webhook processed successfully
+ *       400:
+ *         description: Missing signature or malformed webhook payload
+ *       401:
+ *         description: Invalid webhook signature
+ *       503:
+ *         description: Webhook secret is not configured
  */
 paymentRouter.post("/webhook", async (req, res) => {
   try {
     const signature = req.headers["x-razorpay-signature"] as string;
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
     if (!signature) {
       return res.status(400).json({
@@ -334,15 +421,33 @@ paymentRouter.post("/webhook", async (req, res) => {
       });
     }
 
+    if (!webhookSecret) {
+      return res.status(503).json({ success: false, message: "Razorpay webhook secret is not configured." });
+    }
+
     const body = req.body;
-    const payload = JSON.parse(body.toString());
+    if (!Buffer.isBuffer(body)) {
+      return res.status(400).json({ success: false, message: "Webhook body must be raw JSON." });
+    }
+
+    let payload: any;
+    try {
+      payload = JSON.parse(body.toString("utf8"));
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid webhook JSON payload." });
+    }
 
     const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET!)
+      .createHmac("sha256", webhookSecret)
       .update(body)
       .digest("hex");
 
-    if (signature !== expectedSignature) {
+    const expectedSignatureBuffer = Buffer.from(expectedSignature, "utf8");
+    const receivedSignatureBuffer = Buffer.from(signature, "utf8");
+    if (
+      expectedSignatureBuffer.length !== receivedSignatureBuffer.length ||
+      !crypto.timingSafeEqual(expectedSignatureBuffer, receivedSignatureBuffer)
+    ) {
       return res.status(401).json({
         success: false,
         message: "Invalid webhook signature.",
@@ -350,11 +455,17 @@ paymentRouter.post("/webhook", async (req, res) => {
     }
 
     const event = payload.event;
-    const invoiceId = payload.payload.payment.entity.notes.invoiceId;
+    const webhookEventId = (req.headers["x-razorpay-event-id"] as string | undefined) ?? crypto.createHash("sha256").update(body).digest("hex");
+    try {
+      await prisma.paymentWebhookEvent.create({ data: { razorpayEventId: webhookEventId, eventType: event } });
+    } catch (error: any) {
+      if (error?.code === "P2002") return res.json({ success: true, message: "Webhook already processed." });
+      throw error;
+    }
+    const entity = payload?.payload?.payment?.entity;
+    const invoiceId = entity?.notes?.invoiceId;
 
     if (event === "payment.captured" && invoiceId) {
-      const entity = payload.payload.payment.entity;
-
       if (!entity || !entity.order_id) {
         return res.status(400).json({
           success: false,
@@ -371,12 +482,11 @@ paymentRouter.post("/webhook", async (req, res) => {
           status: "PAID",
           webhookReceived: true,
           paidAt: new Date(entity.created_at * 1000),
+          lastCheckedAt: new Date(),
           method:
             entity.method === "card"
               ? "CARD"
-              : entity.method === "netbanking"
-              ? "NETBANKING"
-              : "UNKNOWN",
+              : "RAZORPAY",
         },
       });
 
@@ -391,7 +501,9 @@ paymentRouter.post("/webhook", async (req, res) => {
     }
 
     if (event === "payment.failed") {
-      const entity = payload.payload.payment.entity;
+      if (!entity?.order_id) {
+        return res.status(400).json({ success: false, message: "Invalid payment failure payload." });
+      }
 
       await prisma.payment.update({
         where: {
@@ -404,15 +516,16 @@ paymentRouter.post("/webhook", async (req, res) => {
         },
       });
 
-      return res.json({
-        success: true,
-        message: "Failed payment recorded.",
-      });
     }
+
+    await prisma.paymentWebhookEvent.update({
+      where: { razorpayEventId: webhookEventId },
+      data: { processedAt: new Date() },
+    });
 
     return res.json({
       success: true,
-      message: "Webhook processed successfully.",
+      message: event === "payment.failed" ? "Failed payment recorded." : "Webhook processed successfully.",
     });
   } catch (error) {
     return res.status(500).json({
@@ -420,4 +533,313 @@ paymentRouter.post("/webhook", async (req, res) => {
       message: "Webhook processing failed.",
     });
   }
+});
+
+
+/**
+ * @openapi
+ * /payments/status/{orderId}:
+ *   get:
+ *     tags:
+ *       - Payments
+ *     summary: Get payment status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: orderId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Payment status fetched successfully
+ */
+paymentRouter.get("/status/:orderId", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  try {
+    const payment = await prisma.payment.findFirst({
+      where: { razorpayOrderId: req.params.orderId, invoice: { organizationId: req.user!.organizationId! } },
+    });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment not found",
+      });
+    }
+
+    const updatedPayment = await prisma.payment.update({
+      where: {
+        razorpayOrderId: req.params.orderId,
+      },
+      data: {
+        lastCheckedAt: new Date(),
+      },
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        ...updatedPayment,
+        expired: updatedPayment.status === PaymentStatus.EXPIRED,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch payment status",
+    });
+  }
+});
+
+paymentRouter.post(
+  "/reconcile/:invoiceId",
+  requireAuth,
+  requireOrganization,
+  requireRole(["ADMIN", "CEO"]),
+  async (req, res) => {
+    try {
+      const invoice = await prisma.invoice.findFirst({
+        where: {
+          id: req.params.invoiceId,
+          organizationId: req.user!.organizationId!,
+        },
+        select: { id: true },
+      });
+
+      if (!invoice) {
+        return res.status(404).json({ success: false, message: "Invoice not found." });
+      }
+
+      const result = await reconcilePayment(invoice.id);
+      return res.json({ success: true, data: result });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ success: false, message: "Unable to reconcile payment." });
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /payments/analytics:
+ *   get:
+ *     tags: [Payments]
+ *     summary: Get payment operational metrics
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Payment metrics for the current organization
+ */
+paymentRouter.get(
+  "/analytics",
+  requireAuth,
+  requireOrganization,
+  requireRole(["ADMIN", "CEO"]),
+  async (req, res) => {
+    try {
+      const where = { invoice: { organizationId: req.user!.organizationId! } };
+      const [total, successful, failed, expired, retries, methods, paid] = await Promise.all([
+        prisma.payment.count({ where }),
+        prisma.payment.count({ where: { ...where, status: PaymentStatus.PAID } }),
+        prisma.payment.count({ where: { ...where, status: PaymentStatus.FAILED } }),
+        prisma.payment.count({ where: { ...where, status: PaymentStatus.EXPIRED } }),
+        prisma.payment.aggregate({ where, _sum: { paymentAttempts: true } }),
+        prisma.payment.groupBy({ by: ["method"], where, _count: { _all: true } }),
+        prisma.payment.findMany({
+          where: { ...where, status: PaymentStatus.PAID, paidAt: { not: null } },
+          select: { createdAt: true, paidAt: true, paymentAttempts: true },
+        }),
+      ]);
+      const recovered = paid.filter((payment) => payment.paymentAttempts > 1).length;
+      const averagePaymentTimeMs = paid.length
+        ? paid.reduce((sum, payment) => sum + (payment.paidAt!.getTime() - payment.createdAt.getTime()), 0) / paid.length
+        : 0;
+      return res.json({
+        success: true,
+        data: {
+          totalPayments: total,
+          successfulPayments: successful,
+          failedPayments: failed,
+          expiredPayments: expired,
+          retryCount: Math.max(0, (retries._sum.paymentAttempts ?? 0) - total),
+          recoveryRate: successful ? recovered / successful : 0,
+          averagePaymentTimeMs,
+          successPercentage: total ? (successful / total) * 100 : 0,
+          methodBreakdown: Object.fromEntries(methods.map((item) => [item.method, item._count._all])),
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ success: false, message: "Unable to calculate payment analytics." });
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /payments/retry/{invoiceId}:
+ *   post:
+ *     tags:
+ *       - Payments
+ *     summary: Retry payment for an invoice
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: invoiceId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Payment order created successfully
+ */
+paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), paymentRateLimiter, async (req, res) => {
+  try {
+    const invoiceWithItems = await prisma.invoice.findFirst({
+      where: {
+        id: req.params.invoiceId,
+        organizationId: req.user!.organizationId!,
+      },
+      include: {
+        items: true,
+      },
+    });
+
+    if (!invoiceWithItems) {
+      return res.status(404).json({
+        success: false,
+        message: "Invoice not found.",
+      });
+    }
+
+    if (invoiceWithItems.status === "PAID") {
+      return res.status(400).json({
+        success: false,
+        message: "Invoice already paid.",
+      });
+    }
+
+    const totalAmount = invoiceWithItems.items.reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0
+    );
+
+    const existingPayment = await prisma.payment.findFirst({
+      where: {
+        invoiceId: invoiceWithItems.id,
+        status: {
+          in: ["CREATED", "PENDING"],
+        },
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    if (existingPayment) {
+      const isExpired =
+        Date.now() - existingPayment.createdAt.getTime() > PAYMENT_EXPIRY_MS;
+
+      if (isExpired) {
+        await changePaymentStatus({
+          paymentId: existingPayment.id,
+          newStatus: PaymentStatus.EXPIRED,
+          source: PaymentEventSource.EXPIRY,
+          message: "Payment session expired",
+          data: { failureReason: "Payment session expired" },
+        });
+      } else {
+        return res.json({
+          success: true,
+          message: "Existing active payment found.",
+          data: {
+            orderId: existingPayment.razorpayOrderId,
+            amount: existingPayment.amount,
+            currency: existingPayment.currency,
+            status: existingPayment.status,
+          },
+        });
+      }
+    }
+
+    const order = await createOrder(totalAmount, invoiceWithItems.id);
+    const retryPayment = await prisma.payment.findUnique({
+      where: { razorpayOrderId: order.orderId },
+      select: { id: true },
+    });
+    if (retryPayment) {
+      await recordPaymentEvent({ paymentId: retryPayment.id, status: PaymentStatus.CREATED, source: PaymentEventSource.RETRY, message: "Retry requested" });
+    }
+
+    return res.json({
+      success: true,
+      message: "Retry payment order created.",
+      data: order,
+    });
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retry payment.",
+    });
+  }
+});
+
+paymentRouter.get("/dashboard", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  try {
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfWeek = new Date(startOfDay); startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const where = { invoice: { organizationId: req.user!.organizationId! } };
+    const [payments, recent] = await Promise.all([
+      prisma.payment.findMany({ where, select: { amount: true, status: true, paidAt: true, createdAt: true, paymentAttempts: true, failureReason: true } }),
+      prisma.payment.findMany({ where, orderBy: { createdAt: "desc" }, take: 10, include: { invoice: { select: { id: true, clientName: true } } } }),
+    ]);
+    const paid = payments.filter((p) => p.status === PaymentStatus.PAID);
+    const revenueSince = (date: Date) => paid.filter((p) => p.paidAt && p.paidAt >= date).reduce((sum, p) => sum + p.amount, 0);
+    const failureReasons = new Map<string, number>();
+    payments.filter((p) => p.status === PaymentStatus.FAILED).forEach((p) => failureReasons.set(p.failureReason || "Unknown", (failureReasons.get(p.failureReason || "Unknown") || 0) + 1));
+    const averageCompletionTime = paid.length ? paid.reduce((sum, p) => sum + (p.paidAt!.getTime() - p.createdAt.getTime()), 0) / paid.length : 0;
+    return res.json({ success: true, data: {
+      todayRevenue: revenueSince(startOfDay), weekRevenue: revenueSince(startOfWeek), monthRevenue: revenueSince(startOfMonth),
+      pendingPayments: payments.filter((p) => p.status === PaymentStatus.PENDING || p.status === PaymentStatus.CREATED).length,
+      expiredPayments: payments.filter((p) => p.status === PaymentStatus.EXPIRED).length,
+      failedPayments: payments.filter((p) => p.status === PaymentStatus.FAILED).length,
+      successfulPayments: paid.length, successRate: payments.length ? (paid.length / payments.length) * 100 : 0,
+      recoveryRate: paid.length ? (paid.filter((p) => p.paymentAttempts > 1).length / paid.length) * 100 : 0,
+      averageCompletionTime, recentPayments: recent,
+      topFailedReasons: [...failureReasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })),
+    }});
+  } catch (error) { console.error(error); return res.status(500).json({ success: false, message: "Unable to build payment dashboard." }); }
+});
+
+paymentRouter.get("/export", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  const payments = await prisma.payment.findMany({ where: { invoice: { organizationId: req.user!.organizationId! } }, include: { invoice: { select: { id: true, clientName: true } } }, orderBy: { createdAt: "desc" } });
+  const q = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const csv = ["Invoice,Customer,Amount,Status,Method,Paid At,Retry Count,Failure Reason", ...payments.map((p) => [p.invoice.id, p.invoice.clientName, p.amount, p.status, p.method, p.paidAt?.toISOString(), p.paymentAttempts, p.failureReason].map(q).join(","))].join("\n");
+  res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=payments.csv"); return res.send(csv);
+});
+
+paymentRouter.get("/", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  const { invoiceId, paymentId, status, method, customer, from, to, minAmount, maxAmount, retries } = req.query;
+  const where: any = { invoice: { organizationId: req.user!.organizationId!, ...(invoiceId ? { id: String(invoiceId) } : {}), ...(customer ? { clientName: { contains: String(customer), mode: "insensitive" } } : {}) } };
+  if (paymentId) where.id = String(paymentId); if (status) where.status = String(status); if (method) where.method = String(method);
+  if (from || to) where.createdAt = { ...(from ? { gte: new Date(String(from)) } : {}), ...(to ? { lte: new Date(String(to)) } : {}) };
+  if (minAmount || maxAmount) where.amount = { ...(minAmount ? { gte: Number(minAmount) } : {}), ...(maxAmount ? { lte: Number(maxAmount) } : {}) };
+  if (retries) where.paymentAttempts = { gte: Number(retries) };
+  const payments = await prisma.payment.findMany({ where, include: { invoice: { select: { id: true, clientName: true } } }, orderBy: { createdAt: "desc" }, take: 100 });
+  return res.json({ success: true, data: payments });
+});
+
+paymentRouter.get("/:id", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+  const payment = await prisma.payment.findFirst({ where: { id: req.params.id, invoice: { organizationId: req.user!.organizationId! } }, include: { invoice: { include: { items: true } }, events: { orderBy: { createdAt: "asc" } } } });
+  if (!payment) return res.status(404).json({ success: false, message: "Payment not found." });
+  return res.json({ success: true, data: payment });
 });

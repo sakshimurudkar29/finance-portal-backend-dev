@@ -77,29 +77,20 @@ export function errorHandler(
 
     return res.status(400).json(body);
   }
-  function isMulterError(
-    err: unknown
-  ): err is Error & { code: string } {
-    return (
-      err instanceof Error &&
-      "code" in err &&
-      typeof (err as { code: unknown }).code === "string"
-    );
-  }
-
-  if (isMulterError(err)) {
+  if (err instanceof multer.MulterError) {
+    const multerError = err as Error & { code: string };
     logger.warn(
       {
         requestId,
         path: req.path,
-        code: err.code,
+        code: multerError.code,
       },
       "File upload validation failed"
     );
 
     let appError: AppError;
 
-    switch (err.code) {
+    switch (multerError.code) {
       case "LIMIT_FILE_SIZE":
         appError = AppError.badRequest(
           "Maximum file size is 10 MB."
@@ -119,7 +110,7 @@ export function errorHandler(
         break;
 
       default:
-        appError = AppError.badRequest(err.message);
+        appError = AppError.badRequest(multerError.message);
         break;
     }
 

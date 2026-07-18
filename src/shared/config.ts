@@ -26,6 +26,17 @@ export const config = {
   webhookSecret:  process.env.WEBHOOK_SECRET ?? "dev-webhook-secret",
   frontendUrl:    FRONTEND_URL,
   frontendUrls:   FRONTEND_URLS,
+  payments: {
+    recoveryEnabled: process.env.ENABLE_PAYMENT_RECOVERY !== "false",
+    reconciliationEnabled: process.env.ENABLE_RECONCILIATION !== "false",
+    analyticsEnabled: process.env.ENABLE_ANALYTICS !== "false",
+    expiryMs: Number(process.env.PAYMENT_EXPIRY_MINUTES ?? 30) * 60_000,
+    reconciliationIntervalMinutes: Number(process.env.PAYMENT_RECONCILIATION_INTERVAL_MINUTES ?? 5),
+    pendingAlertMinutes: Number(process.env.PAYMENT_PENDING_ALERT_MINUTES ?? 30),
+    maxAttempts: Number(process.env.PAYMENT_MAX_ATTEMPTS ?? 3),
+    rateLimitWindowMs: Number(process.env.PAYMENT_RATE_LIMIT_WINDOW_SECONDS ?? 60) * 1_000,
+    rateLimitMax: Number(process.env.PAYMENT_RATE_LIMIT_MAX ?? 20),
+  },
   aws: {
     region:          process.env.AWS_REGION          ?? "ap-south-1",
     accessKeyId:     process.env.AWS_ACCESS_KEY_ID   ?? "",

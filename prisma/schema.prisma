@@ -149,48 +149,48 @@ model RefreshToken {
 }
 
 model User {
-  id                      String                   @id @default(cuid())
-  email                   String                   @unique
-  password                String
-  name                    String
-  designation             String?
-  companyName             String?
-  companyAbout            String?
-  businessType            String?
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  roleId                  String
-  organizationId          String?
-  activities              Activity[]               @relation("UserActivities")
-  auditLogs               AuditLog[]
-  chatSessions            ChatSession[]
-  assignedDeals           Deal[]
-  dealAssignmentsBy       DealAssignment[]         @relation("DealAssignedBy")
-  dealAssignmentsTo       DealAssignment[]         @relation("DealAssignedTo")
-  dealNotes               DealNote[]
-  sentEmails              Email[]
-  employee                Employee?
-  fileUploads             FileUpload[]
-  submittedExpenses       FinanceExpense[]
-  assignedLeads           Lead[]                   @relation("LeadAssignedTo")
-  leadActivities          LeadActivity[]           @relation("LeadActivityCreatedBy")
-  leadAssignments         LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
-  assignedLeadAssignments LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
-  createdLeadNotes        LeadNote[]               @relation("LeadNoteCreatedBy")
-  memberships             OrganizationMembership[]
-  projectMemberships      ProjectMember[]
-  sentTeamMessages        TeamMessage[]            @relation("TeamMessageSender")
-  receivedTeamMessages    TeamMessage[]            @relation("TeamMessageReceiver")
-  refreshTokens           RefreshToken[]
-  savedLeadFilters        SavedFilter[]
-  assignedTasks           Task[]                   @relation("TaskAssignedTo")
-  assignedWhatsAppConversations WhatsAppConversation[] @relation("WhatsAppAssignedTo")
-  createdCalls     Call[]     @relation("CallCreatedBy")
-  createdCallNotes CallNote[] @relation("CallNoteCreatedBy")
-  organization            Organization?            @relation(fields: [organizationId], references: [id])
-  role                    Role                     @relation(fields: [roleId], references: [id])
-  createdLeadImports      LeadImportJob[]          @relation("LeadImportCreatedBy")
-  notifications  Notification[] @relation("UserNotifications")
+  id                            String                   @id @default(cuid())
+  email                         String                   @unique
+  password                      String
+  name                          String
+  designation                   String?
+  companyName                   String?
+  companyAbout                  String?
+  businessType                  String?
+  createdAt                     DateTime                 @default(now())
+  updatedAt                     DateTime                 @updatedAt
+  roleId                        String
+  organizationId                String?
+  activities                    Activity[]               @relation("UserActivities")
+  auditLogs                     AuditLog[]
+  chatSessions                  ChatSession[]
+  assignedDeals                 Deal[]
+  dealAssignmentsBy             DealAssignment[]         @relation("DealAssignedBy")
+  dealAssignmentsTo             DealAssignment[]         @relation("DealAssignedTo")
+  dealNotes                     DealNote[]
+  sentEmails                    Email[]
+  employee                      Employee?
+  fileUploads                   FileUpload[]
+  submittedExpenses             FinanceExpense[]
+  assignedLeads                 Lead[]                   @relation("LeadAssignedTo")
+  leadActivities                LeadActivity[]           @relation("LeadActivityCreatedBy")
+  leadAssignments               LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
+  assignedLeadAssignments       LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
+  createdLeadNotes              LeadNote[]               @relation("LeadNoteCreatedBy")
+  memberships                   OrganizationMembership[]
+  projectMemberships            ProjectMember[]
+  sentTeamMessages              TeamMessage[]            @relation("TeamMessageSender")
+  receivedTeamMessages          TeamMessage[]            @relation("TeamMessageReceiver")
+  refreshTokens                 RefreshToken[]
+  savedLeadFilters              SavedFilter[]
+  assignedTasks                 Task[]                   @relation("TaskAssignedTo")
+  assignedWhatsAppConversations WhatsAppConversation[]   @relation("WhatsAppAssignedTo")
+  createdCalls                  Call[]                   @relation("CallCreatedBy")
+  createdCallNotes              CallNote[]               @relation("CallNoteCreatedBy")
+  organization                  Organization?            @relation(fields: [organizationId], references: [id])
+  role                          Role                     @relation(fields: [roleId], references: [id])
+  createdLeadImports            LeadImportJob[]          @relation("LeadImportCreatedBy")
+  notifications                 Notification[]           @relation("UserNotifications")
 
   @@index([organizationId])
 }
@@ -242,13 +242,13 @@ model AuditLog {
 }
 
 model Role {
-  id          String                   @id @default(cuid())
-  name        String                   @unique
-  description String?
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
-  memberships OrganizationMembership[]
-  users       User[]
+  id              String                   @id @default(cuid())
+  name            String                   @unique
+  description     String?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  memberships     OrganizationMembership[]
+  users           User[]
   rolePermissions RolePermission[]
 }
 
@@ -625,14 +625,23 @@ enum PaymentStatus {
   AUTHORIZED
   PAID
   FAILED
+  EXPIRED
   CANCELLED
   REFUNDED
 }
 
 enum PaymentMethod {
+  RAZORPAY
   CARD
-  NETBANKING
-  UNKNOWN
+}
+
+enum PaymentEventSource {
+  API
+  VERIFY
+  WEBHOOK
+  RECONCILIATION
+  RETRY
+  EXPIRY
 }
 
 model Invoice {
@@ -675,12 +684,16 @@ model Payment {
 
   razorpayOrderId   String  @unique
   razorpayPaymentId String? @unique
+  idempotencyKey    String? @unique
 
   amount   Float
   currency String
 
+  paymentAttempts Int       @default(1)
+  lastCheckedAt   DateTime?
+
   status PaymentStatus @default(CREATED)
-  method PaymentMethod @default(UNKNOWN)
+  method PaymentMethod @default(RAZORPAY)
 
   signature     String?
   failureReason String?
@@ -691,12 +704,40 @@ model Payment {
 
   paidAt DateTime?
 
+  events PaymentEvent[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([invoiceId])
   @@index([status])
   @@index([createdAt])
+  @@index([method, status, createdAt])
+}
+
+model PaymentEvent {
+  id             String             @id @default(cuid())
+  paymentId      String
+  payment        Payment            @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  previousStatus PaymentStatus?
+  status         PaymentStatus
+  source         PaymentEventSource
+  message        String?
+  metadata       Json?
+  createdAt      DateTime           @default(now())
+
+  @@index([paymentId, createdAt])
+  @@index([status, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id String @id @default(cuid())
+  razorpayEventId String @unique
+  eventType String
+  receivedAt DateTime @default(now())
+  processedAt DateTime?
+
+  @@index([eventType, receivedAt])
 }
 
 model Lead {
@@ -976,53 +1017,51 @@ model Client {
 }
 
 model Task {
-  id             String       @id @default(cuid())
+  id             String           @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id])
+  organization   Organization     @relation(fields: [organizationId], references: [id])
   title          String
   description    String?
   assignedToId   String?
-  assignedTo     User?        @relation("TaskAssignedTo", fields: [assignedToId], references: [id])
+  assignedTo     User?            @relation("TaskAssignedTo", fields: [assignedToId], references: [id])
   dueDate        DateTime?
-  priority       TaskPriority @default(MEDIUM)
-  status         TaskStatus   @default(TODO)
+  priority       TaskPriority     @default(MEDIUM)
+  status         TaskStatus       @default(TODO)
   leadId         String?
-  lead           Lead?        @relation(fields: [leadId], references: [id])
+  lead           Lead?            @relation(fields: [leadId], references: [id])
   dealId         String?
-  deal           Deal?        @relation(fields: [dealId], references: [id])
+  deal           Deal?            @relation(fields: [dealId], references: [id])
   projectId      String?
-  reminders    TaskReminder[]
-  dependsOn    TaskDependency[] @relation("DependentTask")
-  dependencies TaskDependency[] @relation("DependencyTask")
+  reminders      TaskReminder[]
+  dependsOn      TaskDependency[] @relation("DependentTask")
+  dependencies   TaskDependency[] @relation("DependencyTask")
 
-
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([organizationId])
   @@index([assignedToId])
   @@index([status])
 }
 
-
 model TaskReminder {
-  id        String   @id @default(cuid())
-  taskId    String
-  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   minutesBefore Int
-  reminderType  String  // EMAIL | SMS | PUSH
+  reminderType  String // EMAIL | SMS | PUSH
   sent          Boolean @default(false)
 
   createdAt DateTime @default(now())
 }
 
 model TaskDependency {
-  id            String @id @default(cuid())
-  dependentId   String
-  dependent     Task   @relation("DependentTask", fields: [dependentId], references: [id], onDelete: Cascade)
-  dependencyId  String
-  dependency    Task   @relation("DependencyTask", fields: [dependencyId], references: [id], onDelete: Cascade)
+  id           String @id @default(cuid())
+  dependentId  String
+  dependent    Task   @relation("DependentTask", fields: [dependentId], references: [id], onDelete: Cascade)
+  dependencyId String
+  dependency   Task   @relation("DependencyTask", fields: [dependencyId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
@@ -1140,6 +1179,7 @@ enum TranscriptionStatus {
   COMPLETED
   FAILED
 }
+
 model Call {
   id             String       @id @default(cuid())
   organizationId String
@@ -1213,24 +1253,24 @@ model Meeting {
   contactId String?
   contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
-// Recurring meetings
-  isRecurring        Boolean  @default(false)
-  recurrenceRule     String?  // daily | weekly | monthly
-  recurrenceEnd      DateTime?
+  // Recurring meetings
+  isRecurring    Boolean   @default(false)
+  recurrenceRule String? // daily | weekly | monthly
+  recurrenceEnd  DateTime?
 
   // Calendar sync
-  externalCalendarId   String?
-  calendarSyncStatus   String?  // PENDING | SYNCED | FAILED
+  externalCalendarId String?
+  calendarSyncStatus String? // PENDING | SYNCED | FAILED
 
   // AI Summary
-  transcript   String?
-  aiSummary    String?
+  transcript String?
+  aiSummary  String?
 
   // Structured relations
-  reminders  MeetingReminder[]
+  reminders        MeetingReminder[]
   meetingAttendees MeetingAttendee[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   @@index([organizationId])
   @@index([startTime])
@@ -1245,25 +1285,25 @@ enum TeamMessageType {
 }
 
 model MeetingReminder {
-  id        String   @id @default(cuid())
+  id        String  @id @default(cuid())
   meetingId String
-  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   minutesBefore Int
-  reminderType  String  // EMAIL | SMS | PUSH
+  reminderType  String // EMAIL | SMS | PUSH
   sent          Boolean @default(false)
 
   createdAt DateTime @default(now())
 }
 
 model MeetingAttendee {
-  id        String   @id @default(cuid())
+  id        String  @id @default(cuid())
   meetingId String
-  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   email      String
   name       String?
-  rsvpStatus String  @default("PENDING")  // PENDING | ACCEPTED | DECLINED
+  rsvpStatus String  @default("PENDING") // PENDING | ACCEPTED | DECLINED
 
   createdAt DateTime @default(now())
 }
@@ -1430,30 +1470,30 @@ model LeadScoreConfig {
   meetingWeight  Int @default(10)
   assignedWeight Int @default(5)
 
-  newLeadWeight      Int @default(10)
-  agingPenaltyPerDay Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  newLeadWeight      Int      @default(10)
+  agingPenaltyPerDay Int      @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model Notification {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  userId         String
-  user           User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
 
-  title          String
-  message        String
-  type           String   // INFO | SUCCESS | WARNING | ERROR
-  entityType     String?  // LEAD | DEAL | TASK | MEETING | CALL | EMAIL
-  entityId       String?
+  title      String
+  message    String
+  type       String // INFO | SUCCESS | WARNING | ERROR
+  entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL
+  entityId   String?
 
-  read           Boolean  @default(false)
-  readAt         DateTime?
+  read   Boolean   @default(false)
+  readAt DateTime?
 
-  createdAt      DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([organizationId, userId])
   @@index([userId, read])
@@ -1513,14 +1553,14 @@ enum PermissionAction {
 }
 
 model Permission {
-  id          String             @id @default(cuid())
-  key         String             @unique
+  id          String           @id @default(cuid())
+  key         String           @unique
   name        String
   description String?
   module      PermissionModule
   action      PermissionAction
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 
   rolePermissions RolePermission[]
 
@@ -1530,13 +1570,13 @@ model Permission {
 }
 
 model RolePermission {
-  id           String      @id @default(cuid())
-  roleId        String
-  permissionId  String
-  createdAt     DateTime    @default(now())
+  id           String   @id @default(cuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now())
 
-  role          Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission    Permission  @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, permissionId])
   @@index([roleId])
