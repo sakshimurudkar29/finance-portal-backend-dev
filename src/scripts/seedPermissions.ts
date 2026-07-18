@@ -1,3 +1,4 @@
+console.log(process.env.DATABASE_URL);
 import { seedPermissions } from "../services/rbac/permissionSeed.service";
 import { prisma } from "../lib/prisma";
 

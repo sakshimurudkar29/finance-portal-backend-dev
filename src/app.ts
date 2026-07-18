@@ -63,7 +63,7 @@ import { roleRouter } from "./routes/role";
 import { userRoleRouter } from "./routes/userRole";
 import { frontendPermissionRouter } from "./routes/frontendPermission";
 import { auditRouter } from "./routes/audit";
-
+import { permissionMatrixRouter } from "./routes/permissionMatrix";
 
 const app = express();
 const selfOrigins = new Set([
@@ -238,6 +238,7 @@ app.use("/roles", requireAuth, requireOrganization, roleRouter);
 app.use("/user-roles", requireAuth, requireOrganization, userRoleRouter);
 app.use("/frontend", requireAuth, requireOrganization, frontendPermissionRouter);
 app.use("/audit", requireAuth, requireOrganization, auditRouter);
+app.use("/permission-matrix", requireAuth, requireOrganization, permissionMatrixRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
