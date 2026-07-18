@@ -9,6 +9,7 @@ import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { invoiceRouter } from "./routes/finance/invoice";
 import { paymentRouter } from "./routes/payment";
+import { runPaymentRecoveryJob } from "./services/payment/paymentRecovery.service";
 import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
 import { knowledgeRouter } from "./routes/knowledge";
@@ -152,6 +153,7 @@ app.use(
 );
 
 app.use(requestIdMiddleware);
+
 app.use(
   "/payments/webhook",
   express.raw({
@@ -343,6 +345,13 @@ const port = config.port;
 if (process.env.NODE_ENV !== "test") {
   httpServer.listen(port, () => {
     logger.info({ port, env: config.env }, "Zyoris backend listening");
+  });
+}
+
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule(`*/${Math.max(1, config.payments.reconciliationIntervalMinutes)} * * * *`, () => {
+    runPaymentRecoveryJob()
+      .catch((err) => logger.error({ err }, "Payment reconciliation failed"));
   });
 }
 

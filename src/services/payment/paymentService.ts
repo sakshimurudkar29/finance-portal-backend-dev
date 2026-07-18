@@ -1,14 +1,44 @@
 import crypto from "crypto";
 import { razorpay } from "../../lib/razorpay";
 import { prisma } from "../../lib/prisma";
+import { PaymentEventSource, PaymentStatus } from "@prisma/client";
+import { recordPaymentEvent } from "./paymentAudit.service";
+
+export class IdempotencyConflictError extends Error {
+  constructor() {
+    super("Idempotency key was already used for a different payment request.");
+    this.name = "IdempotencyConflictError";
+  }
+}
 
 
 
 
 export async function createOrder(
   amount: number,
-  invoiceId: string
+  invoiceId: string,
+  idempotencyKey?: string
 ) {
+  if (idempotencyKey) {
+    const idempotentPayment = await prisma.payment.findUnique({
+      where: { idempotencyKey },
+    });
+
+    if (idempotentPayment) {
+      if (idempotentPayment.invoiceId !== invoiceId || idempotentPayment.amount !== amount) {
+        throw new IdempotencyConflictError();
+      }
+
+      return {
+        paymentId: idempotentPayment.id,
+        orderId: idempotentPayment.razorpayOrderId,
+        amount: idempotentPayment.amount,
+        currency: idempotentPayment.currency,
+        status: idempotentPayment.status,
+        resumed: true,
+      };
+    }
+  }
   const existingPayment = await prisma.payment.findFirst({
   where: {
     invoiceId,
@@ -20,6 +50,7 @@ export async function createOrder(
 
 if (existingPayment) {
   return {
+    paymentId: existingPayment.id,
     orderId: existingPayment.razorpayOrderId,
     amount: existingPayment.amount,
     currency: existingPayment.currency,
@@ -38,17 +69,26 @@ if (existingPayment) {
     },
   });
 
-  await prisma.payment.create({
+  const payment = await prisma.payment.create({
     data: {
       invoiceId,
       razorpayOrderId: order.id,
       amount: Number(order.amount) / 100,
       currency: order.currency,
-      status: "CREATED",
+      idempotencyKey,
+      status: PaymentStatus.CREATED,
     },
   });
 
+  await recordPaymentEvent({
+    paymentId: payment.id,
+    status: PaymentStatus.CREATED,
+    source: PaymentEventSource.API,
+    message: "Razorpay order created",
+  });
+
   return {
+    paymentId: payment.id,
     orderId: order.id,
     amount: Number(order.amount) / 100,
     currency: order.currency,
@@ -65,11 +105,15 @@ export function verifyPayment(
   signature: string
 ) {
   const generatedSignature = crypto
-    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
+    .createHmac("sha256", process.env.KEY_SECRET!)
     .update(`${orderId}|${paymentId}`)
     .digest("hex");
 
-  const verified = generatedSignature === signature;
+  const expectedSignature = Buffer.from(generatedSignature, "utf8");
+  const receivedSignature = Buffer.from(signature, "utf8");
+  const verified =
+    expectedSignature.length === receivedSignature.length &&
+    crypto.timingSafeEqual(expectedSignature, receivedSignature);
 
   return {
     verified,
