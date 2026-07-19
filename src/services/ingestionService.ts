@@ -117,7 +117,7 @@ export async function simulateIngestionRun(inputOrganizationId?: string) {
         amount: normalizedAmount,
         currency: "USD",
         closeDate,
-        assignedToId: d.owner,
+        assignedToId: null,
       },
       update: {
         organizationId,
@@ -126,7 +126,7 @@ export async function simulateIngestionRun(inputOrganizationId?: string) {
         amount: normalizedAmount,
         currency: "USD",
         closeDate,
-        assignedToId: d.owner,
+        assignedToId: null,
       },
     });
     dealsCreated += 1;
