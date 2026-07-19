@@ -4,14 +4,37 @@ import { getActiveProvider } from "../services/aiProviderService";
 
 export const insightsRouter = Router();
 
-const INSIGHTS_SYSTEM_PROMPT = `You are an AI sales insights engine for a CRM platform.
+function getRoleTailoredInsightsPrompt(role?: string): string {
+  const upperRole = (role || "EXECUTIVE").toUpperCase();
+  const readableRole = upperRole.replace(/_/g, " ");
+
+  let roleSpecificInstructions = `Focus on general sales velocity, lead engagement gaps, and deal stage progression.`;
+
+  if (["CEO", "SALES_HEAD", "ADMIN"].includes(upperRole)) {
+    roleSpecificInstructions = `Focus on strategic high-value deals at risk, negotiation stall points, and top revenue conversion opportunities for executive intervention.`;
+  } else if (["CFO", "FINANCE_MANAGER", "FINANCE_EXECUTIVE"].includes(upperRole)) {
+    roleSpecificInstructions = `Focus on financial exposure, contract value size, payment risk, and cash flow implications of delayed deals and stalled leads.`;
+  } else if (["HR", "HR_MANAGER", "RECRUITER"].includes(upperRole)) {
+    roleSpecificInstructions = `Focus on how incoming pipeline size impacts upcoming staffing requirements and sales representative workload distribution.`;
+  } else if (["OPERATIONS_HEAD", "PROJECT_MANAGER"].includes(upperRole)) {
+    roleSpecificInstructions = `Focus on project fulfillment requirements, delivery readiness, and operational capacity implications of high-probability deals about to close.`;
+  } else if (["MARKETING_MANAGER", "MARKETING_EXECUTIVE"].includes(upperRole)) {
+    roleSpecificInstructions = `Focus on lead acquisition responsiveness, channel quality indicators, and MQL-to-SQL conversion bottlenecks.`;
+  }
+
+  return `You are an AI sales and pipeline insights engine inside Zyoris.
+Your current user holds the role of: ${readableRole}.
+${roleSpecificInstructions}
+
 You will be given JSON data about leads and deals.
-Analyze it and return ONLY valid JSON (no markdown, no explanation) in this exact shape:
+Analyze it from the specific perspective of a ${readableRole} and return ONLY valid JSON (no markdown, no explanation) in this exact shape:
 {
   "leadsNeedingFollowUp": [{ "id": "string", "name": "string", "reason": "string" }],
   "dealInsights": [{ "id": "string", "name": "string", "winProbability": number, "reason": "string" }]
 }
-winProbability must be a number between 0 and 1.`;
+winProbability must be a number between 0 and 1.
+Ensure all reasons in 'reason' directly reflect the analytical priority of a ${readableRole}.`;
+}
 
 /**
  * @openapi
@@ -73,7 +96,7 @@ winProbability must be a number between 0 and 1.`;
  *         description: Organization ID missing from authenticated user
  *       502:
  *         description: AI provider returned an unparseable response
- */
+ * */
 
 
 
@@ -120,9 +143,10 @@ insightsRouter.get("/dashboard", async (req, res, next) => {
     let aiText: string;
 
     try {
+      const systemPrompt = getRoleTailoredInsightsPrompt(user.role);
       aiText = await provider.chat(
         [{ role: "user", content: JSON.stringify(dataForAI) }],
-        INSIGHTS_SYSTEM_PROMPT
+        systemPrompt
       );
     } catch (aiError) {
       console.error("AI provider failed:", aiError);

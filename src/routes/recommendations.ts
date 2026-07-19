@@ -19,12 +19,16 @@ export const recommendationRouter = Router();
 recommendationRouter.get("/", async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
-    const [revenue, deals, marketing, expenses, inventory] = await Promise.all([
+    const role = req.user!.role;
+    const [revenue, deals, marketing, expenses, inventory, employees, leaves, tasks] = await Promise.all([
       prisma.revenue.findMany({ where: { organizationId } }),
       prisma.deal.findMany({ where: { organizationId } }),
       prisma.marketingSpend.findMany({ where: { organizationId } }),
       prisma.expense.findMany({ where: { organizationId } }),
       prisma.inventory.findMany({ where: { organizationId } }),
+      prisma.employee.findMany({ where: { organizationId } }).catch(() => []),
+      prisma.leaveRequest.findMany({ where: { employee: { organizationId }, status: "PENDING" } }).catch(() => []),
+      prisma.task.findMany({ where: { organizationId, status: { not: "DONE" } } }).catch(() => []),
     ]);
 
     const recommendations = generateRecommendations({
@@ -33,6 +37,10 @@ recommendationRouter.get("/", async (req, res, next) => {
       marketing,
       expenses,
       inventory,
+      employees,
+      leaves,
+      tasks,
+      role,
     });
 
     return res.json(recommendations);

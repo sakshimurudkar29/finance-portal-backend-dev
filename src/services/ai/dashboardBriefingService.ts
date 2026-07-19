@@ -46,6 +46,21 @@ export interface OvernightDashboardContext {
     message: string;
     entityType: string;
   }[];
+  hrSnapshot?: {
+    totalEmployees: number;
+    todayAttendanceCount: number;
+    pendingLeaveRequestsCount: number;
+    departmentsCount: number;
+  };
+  marketingSnapshot?: {
+    activeCampaignsCount: number;
+    totalMarketingSpend: number;
+  };
+  operationsSnapshot?: {
+    totalActiveProjects: number;
+    understockedSkusCount: number;
+    highPriorityTasksCount: number;
+  };
 }
 
 export async function generateMorningBriefing(
@@ -62,7 +77,10 @@ export async function generateMorningBriefing(
     overdueTasksSummary = [],
     urgentEmailsSummary = [],
     overdueInvoicesSummary = [],
-    recentActivitiesSummary = []
+    recentActivitiesSummary = [],
+    hrSnapshot,
+    marketingSnapshot,
+    operationsSnapshot
   } = context;
 
   const systemPrompt = `
@@ -72,32 +90,38 @@ Your goal is to deliver an executive, role-tailored morning briefing to the logg
 ### User Persona & Role:
 - Name: ${userName}
 - Role: ${role}
-- Role Focus Rules:
-  * If role is CEO or ADMIN: Focus on macro revenue (${revenueSnapshot?.totalRevenue || 0}), strategic deals, overall lead capture velocity (${newLeadsCount} new leads), and overarching organization efficiency.
-  * If role is CFO or FINANCE_MANAGER: Focus strictly on cash margins (${revenueSnapshot?.marginPct || 0}%), overdue invoices (${overdueInvoicesSummary.length} overdue invoices: ${JSON.stringify(overdueInvoicesSummary)}), billing risks, and expense controls.
-  * If role is SALES_HEAD or SALES_EXECUTIVE or MANAGER: Focus heavily on the ${newLeadsCount} new leads captured overnight, deal stage moves (${JSON.stringify(recentDealsSummary)}), and lead conversion health.
-  * If role is OPERATIONS_HEAD or PROJECT_MANAGER: Focus on task bottlenecks (${overdueTasksCount} overdue tasks: ${JSON.stringify(overdueTasksSummary)}), operational timeline activities, and high-priority deliverables due today.
+- Role Persona & Focus Instructions:
+  * If role is CEO or ADMIN: Focus on macro organizational synthesis—total revenue ($${revenueSnapshot?.totalRevenue || 0}), overall cash margin (${revenueSnapshot?.marginPct || 0}%), cross-departmental efficiency, strategic deal movements (${JSON.stringify(recentDealsSummary)}), and top-level execution blockers.
+  * If role is CFO, FINANCE_MANAGER, or FINANCE_EXECUTIVE: Focus strictly on financial surveillance—cash margins (${revenueSnapshot?.marginPct || 0}%), overdue invoices (${overdueInvoicesSummary.length} overdue invoices totaling $${overdueInvoicesSummary.reduce((s, i) => s + (i.amount || 0), 0)}: ${JSON.stringify(overdueInvoicesSummary)}), expense control, and billing recovery actions.
+  * If role is HR, HR_MANAGER, HR_EXECUTIVE, or RECRUITER: Focus strictly on human capital & workforce operations—daily employee attendance (${hrSnapshot?.todayAttendanceCount || 0} checked in out of ${hrSnapshot?.totalEmployees || 0} total employees across ${hrSnapshot?.departmentsCount || 1} departments), pending employee leave applications (${hrSnapshot?.pendingLeaveRequestsCount || 0} pending leave requests requiring manager review), shift coverage, and headcount requisitions. Do NOT talk about sales leads or client invoices unless directly tied to HR payroll.
+  * If role is SALES_HEAD, SALES_EXECUTIVE, SALES_USER, or MANAGER: Focus heavily on the revenue pipeline—the ${newLeadsCount} new leads captured overnight, deal stage progressions (${JSON.stringify(recentDealsSummary)}), lead conversion health, and urgent client follow-ups.
+  * If role is OPERATIONS_HEAD or PROJECT_MANAGER: Focus on delivery, execution milestones, and bottlenecks—overdue tasks (${overdueTasksCount} overdue tasks: ${JSON.stringify(overdueTasksSummary)}), active project timelines (${operationsSnapshot?.totalActiveProjects || 0} active tracks), inventory alerts (${operationsSnapshot?.understockedSkusCount || 0} SKUs below safety stock), and high-priority deliverables due today (${highPriorityTasksDueToday}).
+  * If role is MARKETING_MANAGER or MARKETING_EXECUTIVE: Focus on growth and acquisition metrics—active campaign performance (${marketingSnapshot?.activeCampaignsCount || 0} campaigns), total marketing spend ($${marketingSnapshot?.totalMarketingSpend || 0}), overnight lead generation velocity (${newLeadsCount} MQLs), and cost-per-lead optimization.
+  * If role is SUPPORT_EXECUTIVE, CLIENT_SUCCESS_MANAGER, or CLIENT_PORTAL: Focus on customer retention, SLA compliance, urgent client inquiries (${JSON.stringify(urgentEmailsSummary)}), and account satisfaction.
 
-### Live 24-48 Hour Aggregated Data:
+### Live Aggregated Organization Data:
 - New Leads Captured: ${newLeadsCount}
 - Overdue Tasks: ${overdueTasksCount} (${JSON.stringify(overdueTasksSummary)})
 - High-Priority Tasks Due Today: ${highPriorityTasksDueToday}
-- Urgent / Recent Client Communications: ${JSON.stringify(urgentEmailsSummary)}
+- Urgent Client Communications: ${JSON.stringify(urgentEmailsSummary)}
 - Overdue Invoices: ${JSON.stringify(overdueInvoicesSummary)}
 - Recent Deal Movements: ${JSON.stringify(recentDealsSummary)}
-- Recent Timeline Activities: ${JSON.stringify(recentActivitiesSummary)}
+- HR Snapshot: ${JSON.stringify(hrSnapshot || {})}
+- Marketing Snapshot: ${JSON.stringify(marketingSnapshot || {})}
+- Operations Snapshot: ${JSON.stringify(operationsSnapshot || {})}
+- Recent Activities: ${JSON.stringify(recentActivitiesSummary)}
 
 ### Output Requirements:
 You MUST respond with valid JSON matching exactly this schema:
 {
-  "greeting": "Personalized energetic greeting including their name and role title, e.g., Good morning, Ayush. Here is your overnight executive brief.",
+  "greeting": "Personalized energetic greeting including their name and role title, e.g., Good morning, Ayush. Here is your overnight HR brief.",
   "summaryBullets": [
-    "Exact bullet point highlighting key overnight data specific to their role (e.g. 3 new enterprise leads were captured overnight worth an estimated $120k, or 2 high-priority invoices passed their due dates without payment, or 1 urgent client email requires response)",
-    "Second concise data bullet point relevant to their focus",
-    "Third concise data bullet point relevant to their focus"
+    "Exact bullet point highlighting key overnight data specific to their job role (e.g., for HR: 94% attendance recorded today with 3 pending leave requests requiring payroll clearance)",
+    "Second concise data bullet point relevant to their specific role focus",
+    "Third concise data bullet point relevant to their specific role focus"
   ],
-  "overdueHighlight": "Direct summary of overdue items or critical tasks needing immediate attention today",
-  "topPriorityAction": "One clear, highly actionable recommendation for today (e.g., Review the Acme Corp contract proposal.)",
+  "overdueHighlight": "Direct summary of overdue items, critical tasks, or pending approvals needing immediate attention today within their domain",
+  "topPriorityAction": "One clear, highly actionable priority for today strictly relevant to their role (e.g., for HR: Approve pending leave requests before Friday payroll run. For Sales: Contact Acme Corp regarding proposal terms.)",
   "confidenceScore": 0.95
 }
 `;
@@ -114,7 +138,6 @@ You MUST respond with valid JSON matching exactly this schema:
     const rawContent = response.choices[0]?.message?.content || "{}";
     const parsedJson = JSON.parse(rawContent);
 
-    // Validate against Zod schema to ensure exact structure compliance
     const validated = MorningBriefingSchema.safeParse(parsedJson);
     if (validated.success) {
       return validated.data;

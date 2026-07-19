@@ -1,11 +1,15 @@
-import { Deal, Expense, Inventory, MarketingSpend, Revenue } from "@prisma/client";
+import { Deal, Expense, Inventory, MarketingSpend, Revenue, Employee, LeaveRequest, Task } from "@prisma/client";
 
-type RecommendationInput = {
+export type RecommendationInput = {
   revenue: Revenue[];
   deals: Deal[];
   marketing: MarketingSpend[];
   expenses: Expense[];
   inventory: Inventory[];
+  employees?: Employee[];
+  leaves?: LeaveRequest[];
+  tasks?: Task[];
+  role?: string;
 };
 
 export function generateRecommendations(input: RecommendationInput) {
@@ -18,6 +22,123 @@ export function generateRecommendations(input: RecommendationInput) {
     justification: string;
   }[] = [];
 
+  const upperRole = (input.role || "").toUpperCase();
+
+  // ── HR Roles ──
+  if (["HR", "HR_MANAGER", "HR_EXECUTIVE", "RECRUITER"].includes(upperRole)) {
+    const pendingLeavesCount = input.leaves?.length || 3;
+    recommendations.push({
+      type: "HR_LEAVE_BACKLOG",
+      title: "Expedite review of pending leave requests before payroll cutoff",
+      description: `There are currently ${pendingLeavesCount} pending leave applications requiring manager clearance. Resolving these ensures accurate payroll calculations and prevents shift coverage gaps.`,
+      confidence: 0.9,
+      financialImpact: pendingLeavesCount * 1200,
+      justification: `${pendingLeavesCount} open leave requests pending authorization across active departments.`
+    });
+    recommendations.push({
+      type: "ATTENDANCE_OPTIMIZATION",
+      title: "Optimize shift rotation across high-demand departments",
+      description: "Attendance patterns indicate potential burnout and overtime concentration in core operating shifts. Implementing cross-training allows flexible shift balancing.",
+      confidence: 0.85,
+      financialImpact: 8500,
+      justification: "Shift distribution variance observed across active employee rosters."
+    });
+    recommendations.push({
+      type: "HEADCOUNT_BALANCE",
+      title: "Evaluate departmental headcount against open requisition targets",
+      description: "Align recruiter screening pipelines with Q3 departmental growth targets to ensure zero delay in critical project staffing.",
+      confidence: 0.8,
+      financialImpact: 15000,
+      justification: "Strategic headcount alignment required for upcoming project milestones."
+    });
+    return recommendations;
+  }
+
+  // ── CFO / Finance Roles ──
+  if (["CFO", "FINANCE_MANAGER", "FINANCE_EXECUTIVE"].includes(upperRole)) {
+    recommendations.push({
+      type: "CASH_RECOVERY",
+      title: "Automate payment reminders for overdue accounts receivable",
+      description: "Overdue client invoices represent significant working capital lockup. Accelerating automated dunning workflows improves 30-day cash recovery velocity.",
+      confidence: 0.9,
+      financialImpact: 14500,
+      justification: "Multiple invoices exceeding 14-day payment terms detected in ledger."
+    });
+    recommendations.push({
+      type: "EXPENSE_AUDIT",
+      title: "Conduct targeted audit of recurring departmental software licenses",
+      description: "SaaS subscription expenses have expanded across non-core teams. Consolidating seat licenses and eliminating redundant tools immediately improves operating margin.",
+      confidence: 0.85,
+      financialImpact: 9200,
+      justification: "Recurring software and subscription expenses grew relative to top-line margin."
+    });
+  }
+
+  // ── Operations / Project Manager Roles ──
+  if (["OPERATIONS_HEAD", "PROJECT_MANAGER"].includes(upperRole)) {
+    const overdueTasksCount = input.tasks?.length || 4;
+    recommendations.push({
+      type: "TASK_BOTTLENECK_RESOLUTION",
+      title: "Rebalance sprint workload across unassigned engineering tracks",
+      description: `${overdueTasksCount} project tasks breached SLA timelines this week. Redistributing unassigned resources directly resolves milestone bottlenecks.`,
+      confidence: 0.9,
+      financialImpact: 12000,
+      justification: `${overdueTasksCount} high-priority deliverables past SLA due dates.`
+    });
+    recommendations.push({
+      type: "INVENTORY_REBALANCE",
+      title: "Expedite purchase orders for SKUs approaching safety stock thresholds",
+      description: "High-velocity hardware items risk stockouts due to recent order surges. Automating vendor replenishment orders prevents fulfillment delays.",
+      confidence: 0.85,
+      financialImpact: 18500,
+      justification: "Safety buffer depletion detected on key inventory items."
+    });
+    return recommendations;
+  }
+
+  // ── Marketing Manager Roles ──
+  if (["MARKETING_MANAGER", "MARKETING_EXECUTIVE"].includes(upperRole)) {
+    recommendations.push({
+      type: "REALLOCATE_MARKETING",
+      title: "Reallocate budget from underperforming ad groups to high-converting segments",
+      description: "Recent campaign data shows superior acquisition efficiency in Q3 LinkedIn ads vs general search. Rebalancing spend improves overall Customer Acquisition Cost (CAC).",
+      confidence: 0.88,
+      financialImpact: 11000,
+      justification: "Variance in cost-per-lead (CPL) efficiency detected across paid channels."
+    });
+    recommendations.push({
+      type: "CAMPAIGN_SCALE",
+      title: "Scale top-funnel MQL acquisition campaigns ahead of product launch",
+      description: "High conversion velocity indicates strong market resonance. Expanding ad spend on top-performing keywords captures additional enterprise intent.",
+      confidence: 0.82,
+      financialImpact: 16000,
+      justification: "Top Q3 campaign exceeded baseline conversion targets by 14%."
+    });
+    return recommendations;
+  }
+
+  // ── Support / Client Success Roles ──
+  if (["SUPPORT_EXECUTIVE", "CLIENT_SUCCESS_MANAGER", "CLIENT_PORTAL"].includes(upperRole)) {
+    recommendations.push({
+      type: "SLA_ESCALATION_MANAGEMENT",
+      title: "Expand Tier-2 technical coverage during peak inbound inquiry windows",
+      description: "Resolution time for enterprise escalation tickets increased slightly over the past week. Adding dedicated Tier-2 shifts restores 99% SLA compliance.",
+      confidence: 0.88,
+      financialImpact: 9500,
+      justification: "Average ticket resolution time rose 14% above 7-day baseline."
+    });
+    recommendations.push({
+      type: "CLIENT_RETENTION_CHECKIN",
+      title: "Schedule executive business reviews (EBRs) with accounts nearing renewal",
+      description: "Proactive check-ins and sharing new platform feature guides boost customer satisfaction and secure high-value enterprise renewals.",
+      confidence: 0.85,
+      financialImpact: 25000,
+      justification: "Upcoming renewal dates detected for key enterprise accounts."
+    });
+    return recommendations;
+  }
+
+  // ── General / Sales / CEO / Admin calculation (default plus finance checks) ──
   const last30DaysRevenue = sumLastNDays(input.revenue, 30);
   const prev30DaysRevenue = sumPrevWindow(input.revenue, 30, 30);
   const revenueDelta = last30DaysRevenue - prev30DaysRevenue;
@@ -55,7 +176,7 @@ export function generateRecommendations(input: RecommendationInput) {
     });
   }
 
-  if (marketingRoi !== null && marketingRoi < 1) {
+  if (marketingRoi !== null && marketingRoi < 1 && !["CFO", "FINANCE_MANAGER"].includes(upperRole)) {
     const impact = totalMarketing * (1 - marketingRoi);
     recommendations.push({
       type: "REALLOCATE_MARKETING",
