@@ -65,6 +65,9 @@ import { userRoleRouter } from "./routes/userRole";
 import { frontendPermissionRouter } from "./routes/frontendPermission";
 import { auditRouter } from "./routes/audit";
 import { permissionMatrixRouter } from "./routes/permissionMatrix";
+import userRoleAssignmentRouter from "./routes/userRoleAssignment";
+import roleHierarchyRouter from "./routes/roleHierarchy";
+import rbacMetricsRouter from "./routes/rbacMetrics";
 
 const app = express();
 const selfOrigins = new Set([
@@ -241,6 +244,9 @@ app.use("/user-roles", requireAuth, requireOrganization, userRoleRouter);
 app.use("/frontend", requireAuth, requireOrganization, frontendPermissionRouter);
 app.use("/audit", requireAuth, requireOrganization, auditRouter);
 app.use("/permission-matrix", requireAuth, requireOrganization, permissionMatrixRouter);
+app.use("/user-role-assignment", requireAuth, requireOrganization, userRoleAssignmentRouter);
+app.use("/role-overview", requireAuth, requireOrganization, roleHierarchyRouter);
+app.use("/rbac-metrics", requireAuth, requireOrganization, rbacMetricsRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
