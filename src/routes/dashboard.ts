@@ -229,8 +229,9 @@ dashboardRouter.get(
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;
-      const comparisons = await fetchMetricComparisons(organizationId);
-      const anomalies = await generateDashboardAnomalies(comparisons);
+      const role = req.user!.role;
+      const comparisons = await fetchMetricComparisons(organizationId, role);
+      const anomalies = await generateDashboardAnomalies(comparisons, role);
       return res.json(anomalies);
     } catch (err) {
       return next(err);
