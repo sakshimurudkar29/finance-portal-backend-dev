@@ -1,0 +1,96 @@
+import { Request, Response } from "express";
+import asyncHandler from "../utils/asyncHandler";
+import {
+  assignUserRole,
+  changeUserRole,
+  removeUserRole,
+  getUserRoles,
+} from "../services/rbac/userRoleAssignment.service";
+
+export const assignUserRoleController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { userId, organizationId, roleId } = req.body;
+
+    const membership = await assignUserRole(
+      userId,
+      organizationId,
+      roleId
+    );
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: "Organization membership not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Role assigned successfully",
+      data: membership,
+    });
+  }
+);
+
+export const changeUserRoleController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { userId, organizationId, roleId } = req.body;
+
+    const membership = await changeUserRole(
+      userId,
+      organizationId,
+      roleId
+    );
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: "Organization membership not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Role changed successfully",
+      data: membership,
+    });
+  }
+);
+
+export const removeUserRoleController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { userId, organizationId } = req.body;
+
+    const result = await removeUserRole(
+      userId,
+      organizationId
+    );
+
+    if (!result) {
+      return res.status(404).json({
+        success: false,
+        message: "Organization membership not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Role removed successfully",
+      data: result,
+    });
+  }
+);
+
+export const getUserRolesController = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { userId } = req.params;
+
+    const roles = await getUserRoles(userId);
+
+    return res.status(200).json({
+      success: true,
+      count: roles.length,
+      data: roles,
+    });
+  }
+);
