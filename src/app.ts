@@ -56,6 +56,7 @@ import { projectRouter } from "./routes/project";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
+import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { rbacHealthRouter } from "./routes/rbacHealth";
@@ -249,6 +250,7 @@ app.use("/role-overview", requireAuth, requireOrganization, roleHierarchyRouter)
 app.use("/rbac-metrics", requireAuth, requireOrganization, rbacMetricsRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
+app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 
 
