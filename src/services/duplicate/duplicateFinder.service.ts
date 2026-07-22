@@ -46,6 +46,7 @@ const leadSelect =
     createdAt: true,
     updatedAt: true,
   });
+type SelectedLead = Prisma.LeadGetPayload<{ select: typeof leadSelect }>;
 
 function buildWhereClause(
   input: FindLeadDuplicatesInput
@@ -94,7 +95,7 @@ function buildWhereClause(
 }
 
 function toDuplicateLead(
-  lead: Lead
+  lead: SelectedLead
 ): DuplicateLead {
   return {
     id: lead.id,
