@@ -239,3 +239,117 @@ dashboardRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /dashboard/layouts:
+ *   post:
+ *     tags: [Dashboard]
+ *     summary: Save dashboard layout
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - layout
+ *             properties:
+ *               layout:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     widgetId:
+ *                       type: string
+ *                     x:
+ *                       type: integer
+ *                     y:
+ *                       type: integer
+ *                     w:
+ *                       type: integer
+ *                     h:
+ *                       type: integer
+ *     responses:
+ *       200:
+ *         description: Dashboard layout saved
+ */
+dashboardRouter.post(
+  "/layouts",
+  async (req, res, next) => {
+    try {
+      const userId = req.user!.userId;
+      const organizationId = req.user!.organizationId!;
+      const { layout } = req.body;
+
+if (!layout) {
+    return res.status(400).json({
+        message: "layout is required",
+    });
+}
+
+if (!Array.isArray(layout)) {
+    return res.status(400).json({
+        message: "layout must be an array",
+    });
+}
+
+      const dashboardLayout = await prisma.dashboardLayout.upsert({
+        where: {
+          userId_organizationId: {
+            userId,
+            organizationId,
+          },
+        },
+        update: {
+          layout,
+        },
+        create: {
+          userId,
+          organizationId,
+          layout,
+        },
+      });
+
+      return res.json(dashboardLayout);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/layouts:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Get dashboard layout
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Dashboard layout
+ */
+dashboardRouter.get(
+  "/layouts",
+  async (req, res, next) => {
+    try {
+      const userId = req.user!.userId;
+      const organizationId = req.user!.organizationId!;
+
+      const dashboardLayout = await prisma.dashboardLayout.findUnique({
+        where: {
+          userId_organizationId: {
+            userId,
+            organizationId,
+          },
+        },
+      });
+
+      return res.json(dashboardLayout);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
