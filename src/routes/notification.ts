@@ -5,7 +5,6 @@ import { AppError } from "../shared/error";
 import { createNotification } from "../services/notification.service";
 
 export const notificationRouter = Router();
-
 /**
  * @openapi
  * /api/notifications:
@@ -33,11 +32,56 @@ export const notificationRouter = Router();
  *                 enum: [INFO, SUCCESS, WARNING, ERROR]
  *               entityType:
  *                 type: string
+ *                 description: e.g. LEAD, DEAL, TASK, MEETING, INVOICE, PAYMENT
  *               entityId:
  *                 type: string
+ *               deepLink:
+ *                 type: string
+ *                 description: Optional explicit redirect path. If omitted, auto-generated from entityType + entityId (e.g. /crm/leads/{entityId}).
+ *               metadata:
+ *                 type: object
+ *                 description: Optional extra context data
  *     responses:
  *       201:
  *         description: Notification created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 id:
+ *                   type: string
+ *                 organizationId:
+ *                   type: string
+ *                 userId:
+ *                   type: string
+ *                 title:
+ *                   type: string
+ *                 message:
+ *                   type: string
+ *                 type:
+ *                   type: string
+ *                 entityType:
+ *                   type: string
+ *                   nullable: true
+ *                 entityId:
+ *                   type: string
+ *                   nullable: true
+ *                 deepLink:
+ *                   type: string
+ *                   nullable: true
+ *                 metadata:
+ *                   type: object
+ *                   nullable: true
+ *                 read:
+ *                   type: boolean
+ *                 readAt:
+ *                   type: string
+ *                   format: date-time
+ *                   nullable: true
+ *                 createdAt:
+ *                   type: string
+ *                   format: date-time
  */
 notificationRouter.post("/", async (req, res, next) => {
   try {
@@ -51,6 +95,8 @@ notificationRouter.post("/", async (req, res, next) => {
       type: z.enum(["INFO", "SUCCESS", "WARNING", "ERROR"]),
       entityType: z.string().optional(),
       entityId: z.string().optional(),
+      deepLink: z.string().optional(),
+      metadata: z.record(z.any()).optional(),
     });
 
     const input = schema.parse(req.body);
@@ -65,7 +111,6 @@ notificationRouter.post("/", async (req, res, next) => {
     return next(err);
   }
 });
-
 /**
  * @openapi
  * /api/notifications:
@@ -91,6 +136,54 @@ notificationRouter.post("/", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: List of notifications
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 total:
+ *                   type: number
+ *                 unreadCount:
+ *                   type: number
+ *                 limit:
+ *                   type: number
+ *                 offset:
+ *                   type: number
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       title:
+ *                         type: string
+ *                       message:
+ *                         type: string
+ *                       type:
+ *                         type: string
+ *                       entityType:
+ *                         type: string
+ *                         nullable: true
+ *                       entityId:
+ *                         type: string
+ *                         nullable: true
+ *                       deepLink:
+ *                         type: string
+ *                         nullable: true
+ *                         description: Frontend redirect path for this notification's related record
+ *                       metadata:
+ *                         type: object
+ *                         nullable: true
+ *                       read:
+ *                         type: boolean
+ *                       readAt:
+ *                         type: string
+ *                         format: date-time
+ *                         nullable: true
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
  */
 notificationRouter.get("/", async (req, res, next) => {
   try {
