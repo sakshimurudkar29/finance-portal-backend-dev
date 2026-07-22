@@ -1487,8 +1487,10 @@ model Notification {
   title      String
   message    String
   type       String // INFO | SUCCESS | WARNING | ERROR
-  entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL
+  entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL | INVOICE | PAYMENT
   entityId   String?
+  deepLink   String? // Frontend redirect path, e.g. /crm/leads/{leadId}
+  metadata   Json?
 
   read   Boolean   @default(false)
   readAt DateTime?
