@@ -68,6 +68,7 @@ import { permissionMatrixRouter } from "./routes/permissionMatrix";
 import userRoleAssignmentRouter from "./routes/userRoleAssignment";
 import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
+import assignmentRuleRouter from "./routes/assignmentRule";
 
 const app = express();
 const selfOrigins = new Set([
@@ -227,9 +228,9 @@ app.use("/recommendations", requireAuth, requireOrganization, recommendationRout
 app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
+app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
-
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
@@ -250,8 +251,6 @@ app.use("/rbac-metrics", requireAuth, requireOrganization, rbacMetricsRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
-
-
 app.use("/payments", paymentRouter);
 
 

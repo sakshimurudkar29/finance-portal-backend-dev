@@ -37,6 +37,31 @@ export const createLeadSchema = z.object({
     .optional()
     .nullable(),
 
+    state: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  territory: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  product: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  budget: z
+    .coerce
+    .number()
+    .nonnegative()
+    .optional()
+    .nullable(),
+
   source: z
     .string()
     .trim()
@@ -134,6 +159,31 @@ export const updateLeadSchema = z.object({
   city: z
     .string()
     .trim()
+    .optional()
+    .nullable(),
+  
+    state: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  territory: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  product: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  budget: z
+    .coerce
+    .number()
+    .nonnegative()
     .optional()
     .nullable(),
 
