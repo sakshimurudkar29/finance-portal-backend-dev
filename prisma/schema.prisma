@@ -98,6 +98,7 @@ model Organization {
   tasks                 Task[]
   users                 User[]
   whatsAppConversations WhatsAppConversation[]
+  assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
 }
 
@@ -749,6 +750,10 @@ model Lead {
   email                 String?
   company               String?
   city                  String?
+  state                 String?     
+  territory             String?     
+  product               String?     
+  budget                Float?      
   source                String?
   status                LeadStatus             @default(NEW)
   assignedToId          String?
@@ -839,6 +844,47 @@ model LeadAssignment {
 
   @@index([leadId, assignedAt])
   @@index([assignedToId])
+}
+
+enum LeadAssignmentStrategy {
+  ROUND_ROBIN
+  EQUAL_DISTRIBUTION
+}
+
+enum LeadAssignmentRuleStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model LeadAssignmentRule {
+  id                String                     @id @default(cuid())
+  organizationId    String
+  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name              String
+  strategy          LeadAssignmentStrategy
+  status            LeadAssignmentRuleStatus   @default(ACTIVE)
+  priority          Int                        @default(1)
+
+  territories       String[]
+  products          String[]
+  cities            String[]
+  states            String[]
+
+  minBudget         Float?
+  maxBudget         Float?
+
+  assigneeIds       String[]
+
+  lastAssignedIndex Int                        @default(0)
+  assignmentCount   Int                        @default(0)
+
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, priority])
 }
 
 model SavedFilter {

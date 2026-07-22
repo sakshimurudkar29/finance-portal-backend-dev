@@ -38,6 +38,7 @@ import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadV
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
 import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
 import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
+import { assignLeadByRule } from "../services/assignmentEngine.service";
 
 export const leadsRouter = Router();
 
@@ -108,16 +109,38 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  * /leads/create-leads:
  *   post:
  *     tags: [Leads]
- *     summary: Create a new lead
+ *     summary: Create a new lead with automatic assignment
+ *     description: |
+ *       Creates a new lead for the authenticated organization.
+ *
+ *       If no assignee is provided, the system automatically evaluates all
+ *       active Lead Assignment Rules and assigns the lead using the configured
+ *       assignment strategy.
+ *
+ *       Supported assignment strategies:
+ *
+ *       - ROUND_ROBIN
+ *       - EQUAL_DISTRIBUTION
+ *
+ *       Rules can be matched using:
+ *
+ *       - Territory
+ *       - Product
+ *       - City
+ *       - State
+ *       - Budget Range
+ *
  *     security:
  *       - bearerAuth: []
+ *
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name]
+ *             required:
+ *               - name
  *             properties:
  *               name:
  *                 type: string
@@ -134,6 +157,18 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *               city:
  *                 type: string
  *                 nullable: true
+ *               state:
+ *                 type: string
+ *                 nullable: true
+ *               territory:
+ *                 type: string
+ *                 nullable: true
+ *               product:
+ *                 type: string
+ *                 nullable: true
+ *               budget:
+ *                 type: number
+ *                 nullable: true
  *               source:
  *                 type: string
  *                 nullable: true
@@ -142,6 +177,7 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *               assignedToId:
  *                 type: string
  *                 nullable: true
+ *                 description: If omitted, the lead is automatically assigned using the configured assignment rules.
  *               tags:
  *                 type: array
  *                 items:
@@ -149,11 +185,14 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *               note:
  *                 type: string
  *                 nullable: true
+ *
  *     responses:
  *       201:
- *         description: Lead created
+ *         description: Lead created successfully.
+ *       400:
+ *         description: Validation error.
  *       403:
- *         description: Insufficient role
+ *         description: Insufficient role.
  */
 leadsRouter.post("/create-leads",
   withActivityLog({
@@ -185,6 +224,10 @@ leadsRouter.post("/create-leads",
             email: input.email ?? null,
             company: input.company ?? null,
             city: input.city ?? null,
+            state: input.state ?? null,
+            territory: input.territory ?? null,
+            product: input.product ?? null,
+            budget: input.budget ?? null,
             source: input.source ?? null,
             status: input.status ?? LeadStatus.NEW,
             assignedToId: finalAssignedToId,
@@ -264,12 +307,18 @@ leadsRouter.post("/create-leads",
       });
 
       try {
+        await assignLeadByRule({
+          leadId: created!.id,
+          organizationId,
+          createdById: user.userId,
+        });
+
         await runAutomation(AutomationTrigger.LEAD_CREATED, {
           leadId: created!.id,
           organizationId,
         });
       } catch (e) {
-        console.error("Automation failed:", e);
+        console.error(e);
       }
 
       return res.status(201).json(created);
@@ -3201,9 +3250,9 @@ leadsRouter.patch(
       ) {
         if (
           data.status !==
-            undefined ||
+          undefined ||
           data.assignedToId !==
-            undefined
+          undefined
         ) {
           return next(
             AppError.forbidden(
