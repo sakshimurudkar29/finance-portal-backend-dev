@@ -1197,6 +1197,9 @@ model WhatsAppConversation {
   deal              Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
   assignedToId      String?
   assignedTo        User?             @relation("WhatsAppAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  labels            String[]          @default([])
+  pinned            Boolean           @default(false)
+  archived          Boolean           @default(false)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   messages          WhatsAppMessage[]
@@ -1209,6 +1212,8 @@ model WhatsAppConversation {
   @@index([contactId])
   @@index([dealId])
   @@index([assignedToId])
+  @@index([pinned])
+  @@index([archived])
 }
 
 model WhatsAppMessage {
