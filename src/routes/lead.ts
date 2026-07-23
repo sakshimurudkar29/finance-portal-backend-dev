@@ -39,9 +39,8 @@ import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, upda
 import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
 import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
 import { assignLeadByRule } from "../services/assignmentEngine.service";
-import {
-  getLeadAssignmentHistoryController,
-} from "../controllers/assignmentHistory.controller";
+import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
+import { assignmentRulesService } from "../services/lead/assignmentRules.service";
 
 export const leadsRouter = Router();
 
@@ -831,6 +830,110 @@ leadsRouter.post("/assign-lead/:leadId",
       return next(err);
     }
   })
+);
+
+/**
+ * @route POST /leads/:id/assignment-recommendation
+ * @desc Computes multi-factor AI assignment recommendation for a lead
+ */
+leadsRouter.post(
+  ["/:id/assignment-recommendation", "/assignment-recommendation/:id"],
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(AppError.forbidden("Only manager roles can evaluate lead assignment recommendations."));
+      }
+      const leadId = req.params.id;
+      const result = await leadAssignmentRecommendationService.recommendAssignment(
+        user.organizationId!,
+        leadId
+      );
+      return res.json({
+        success: true,
+        data: result,
+        aiTelemetry: result.aiTelemetry,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @route GET /leads/assignment-rules
+ * @desc Retrieves configured lead routing rules for the organization
+ */
+leadsRouter.get(
+  "/assignment-rules",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(AppError.forbidden("Only manager roles can view assignment rules."));
+      }
+      const rule = await assignmentRulesService.getAssignmentRule(user.organizationId!);
+      return res.json({
+        success: true,
+        data: rule,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @route POST /leads/assignment-rules
+ * @desc Saves or updates lead routing rules (including strategy: ai_recommendation)
+ */
+leadsRouter.post(
+  "/assignment-rules",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(AppError.forbidden("Only manager roles can configure assignment rules."));
+      }
+      const rule = await assignmentRulesService.saveAssignmentRule(user.organizationId!, req.body);
+      return res.json({
+        success: true,
+        data: rule,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @route POST /leads/:id/execute-assignment-rule
+ * @desc Executes configured assignment rule (or ai_recommendation strategy) on a lead right now
+ */
+leadsRouter.post(
+  ["/:id/execute-assignment-rule", "/execute-assignment-rule/:id"],
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(AppError.forbidden("Only manager roles can execute assignment rules."));
+      }
+      const leadId = req.params.id;
+      const result = await assignmentRulesService.executeAssignmentRule(
+        user.organizationId!,
+        leadId,
+        req.body?.rule,
+        user.userId
+      );
+      return res.json({
+        success: true,
+        data: result,
+        aiTelemetry: result.aiTelemetry,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
 );
 
 /**

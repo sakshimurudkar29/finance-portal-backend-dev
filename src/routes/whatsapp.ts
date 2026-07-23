@@ -5,6 +5,7 @@ import axios from "axios";
 import { AppError } from "../shared/error";
 import { requireAuth } from "../middleware/auth";
 import { getIO } from "../lib/socket";
+import { sendBroadcast } from "../services/whatsappBroadcast.service";
 
 export const whatsappRouter = express.Router();
 
@@ -41,6 +42,26 @@ const metaWebhookSchema = z.object({
 
 const assignConversationSchema = z.object({
   assignedToId: z.string().nullable(),
+});
+
+
+const labelsConversationSchema = z.object({
+  labels: z.array(z.string().min(1)).max(20),
+});
+
+const pinConversationSchema = z.object({
+  pinned: z.boolean(),
+});
+
+const archiveConversationSchema = z.object({
+  archived: z.boolean(),
+});
+
+const broadcastSchema = z.object({
+  to: z.array(z.string().min(10)).min(1).max(1000),
+  templateName: z.string().min(1),
+  language: z.string().default("en_US"),
+  parameters: z.array(z.string()).default([]),
 });
 
 // NOTE: No requireAuth on this route — Meta calls it directly for webhook verification.
@@ -842,6 +863,305 @@ whatsappRouter.patch("/conversations/:id/assign", requireAuth, async (req, res, 
     });
 
     return res.status(200).json({ success: true, conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/labels:
+ *   patch:
+ *     tags: [WhatsApp]
+ *     summary: Set labels on a conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [labels]
+ *             properties:
+ *               labels:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 maxItems: 20
+ *                 example: ["VIP", "Follow-up"]
+ *     responses:
+ *       200:
+ *         description: Labels updated
+ *       404:
+ *         description: Conversation not found
+ */
+whatsappRouter.patch("/conversations/:id/labels", requireAuth, async (req, res, next) => {
+  try {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+    const { labels } = labelsConversationSchema.parse(req.body);
+
+    const user = req.user!;
+    if (!user?.organizationId) {
+      return res.status(400).json({ success: false, message: "Organization ID missing" });
+    }
+
+    const existing = await prisma.whatsAppConversation.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    const uniqueLabels = Array.from(new Set(labels));
+
+    const updated = await prisma.whatsAppConversation.update({
+      where: { id },
+      data: { labels: uniqueLabels },
+    });
+
+    getIO().to(`org:${user.organizationId}`).emit("whatsapp:conversation-labels-updated", {
+      conversationId: updated.id,
+      labels: updated.labels,
+    });
+
+    return res.status(200).json({ success: true, conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/pin:
+ *   patch:
+ *     tags: [WhatsApp]
+ *     summary: Pin or unpin a conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [pinned]
+ *             properties:
+ *               pinned:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Pin state updated
+ *       404:
+ *         description: Conversation not found
+ */
+whatsappRouter.patch("/conversations/:id/pin", requireAuth, async (req, res, next) => {
+  try {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+    const { pinned } = pinConversationSchema.parse(req.body);
+
+    const user = req.user!;
+    if (!user?.organizationId) {
+      return res.status(400).json({ success: false, message: "Organization ID missing" });
+    }
+
+    const existing = await prisma.whatsAppConversation.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    const updated = await prisma.whatsAppConversation.update({
+      where: { id },
+      data: { pinned },
+    });
+
+    getIO().to(`org:${user.organizationId}`).emit("whatsapp:conversation-pinned", {
+      conversationId: updated.id,
+      pinned: updated.pinned,
+    });
+
+    return res.status(200).json({ success: true, conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/archive:
+ *   patch:
+ *     tags: [WhatsApp]
+ *     summary: Archive or unarchive a conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [archived]
+ *             properties:
+ *               archived:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Archive state updated
+ *       404:
+ *         description: Conversation not found
+ */
+whatsappRouter.patch("/conversations/:id/archive", requireAuth, async (req, res, next) => {
+  try {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const { id } = paramsSchema.parse(req.params);
+    const { archived } = archiveConversationSchema.parse(req.body);
+
+    const user = req.user!;
+    if (!user?.organizationId) {
+      return res.status(400).json({ success: false, message: "Organization ID missing" });
+    }
+
+    const existing = await prisma.whatsAppConversation.findFirst({
+      where: { id, organizationId: user.organizationId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    const updated = await prisma.whatsAppConversation.update({
+      where: { id },
+      data: { archived },
+    });
+
+    getIO().to(`org:${user.organizationId}`).emit("whatsapp:conversation-archived", {
+      conversationId: updated.id,
+      archived: updated.archived,
+    });
+
+    return res.status(200).json({ success: true, conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+
+/**
+ * @openapi
+ * /whatsapp/broadcast:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Send a template message to multiple recipients (rate-limited)
+ *     description: |
+ *       Sends an approved Meta template to up to 1000 recipients. Messages are sent
+ *       in small batches with a delay between batches to respect Meta's throughput
+ *       limits and protect the phone number's quality rating.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - to
+ *               - templateName
+ *             properties:
+ *               to:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 minItems: 1
+ *                 maxItems: 1000
+ *                 example: ["919876543210", "919876543211"]
+ *               templateName:
+ *                 type: string
+ *                 example: promo_template
+ *               language:
+ *                 type: string
+ *                 example: en_US
+ *               parameters:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Broadcast completed (may include partial failures)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 total:
+ *                   type: number
+ *                 sent:
+ *                   type: number
+ *                 failed:
+ *                   type: number
+ *                 results:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       to:
+ *                         type: string
+ *                       success:
+ *                         type: boolean
+ *                       metaMessageId:
+ *                         type: string
+ *                       error:
+ *                         type: string
+ *       400:
+ *         description: Validation error
+ */
+whatsappRouter.post("/broadcast", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user?.organizationId) {
+      return res.status(400).json({ success: false, message: "Organization ID missing" });
+    }
+
+    const input = broadcastSchema.parse(req.body);
+
+    const result = await sendBroadcast({
+      organizationId: user.organizationId,
+      to: input.to,
+      templateName: input.templateName,
+      language: input.language,
+      parameters: input.parameters,
+    });
+
+    getIO().to(`org:${user.organizationId}`).emit("whatsapp:broadcast-completed", {
+      total: result.total,
+      sent: result.sent,
+      failed: result.failed,
+    });
+
+    return res.status(200).json({ success: true, ...result });
   } catch (err) {
     next(err);
   }
