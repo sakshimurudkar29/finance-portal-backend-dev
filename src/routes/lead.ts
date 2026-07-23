@@ -41,6 +41,7 @@ import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/b
 import { assignLeadByRule } from "../services/assignmentEngine.service";
 import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
 import { assignmentRulesService } from "../services/lead/assignmentRules.service";
+import { getLeadAssignmentHistoryController } from "../controllers/assignmentHistory.controller";
 
 export const leadsRouter = Router();
 
