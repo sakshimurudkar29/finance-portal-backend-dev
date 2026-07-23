@@ -254,8 +254,11 @@ dashboardRouter.get(
  *           schema:
  *             type: object
  *             required:
+ *               - name
  *               - layout
  *             properties:
+ *               name:
+ *                 type: string
  *               layout:
  *                 type: array
  *                 items:
@@ -281,34 +284,155 @@ dashboardRouter.post(
     try {
       const userId = req.user!.userId;
       const organizationId = req.user!.organizationId!;
-      const { layout } = req.body;
 
-if (!layout) {
-    return res.status(400).json({
-        message: "layout is required",
-    });
-}
+      const { name, layout } = req.body;
 
-if (!Array.isArray(layout)) {
-    return res.status(400).json({
-        message: "layout must be an array",
-    });
-}
+      if (!name || !layout) {
+        return res.status(400).json({
+          message: "name and layout are required",
+        });
+      }
 
-      const dashboardLayout = await prisma.dashboardLayout.upsert({
-        where: {
-          userId_organizationId: {
-            userId,
-            organizationId,
-          },
-        },
-        update: {
+      if (!Array.isArray(layout)) {
+        return res.status(400).json({
+          message: "layout must be an array",
+        });
+      }
+
+      const dashboardLayout = await prisma.dashboardLayout.create({
+        data: {
+          name,
           layout,
-        },
-        create: {
           userId,
           organizationId,
-          layout,
+          isDefault: false,
+        },
+      });
+
+      return res.status(201).json(dashboardLayout);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/layouts:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Get saved dashboard layouts
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *     responses:
+ *       200:
+ *         description: Dashboard layouts
+ */
+dashboardRouter.get(
+  "/layouts",
+  async (req, res, next) => {
+    try {
+      const userId = req.user!.userId;
+      const organizationId = req.user!.organizationId!;
+
+      const page = Number(req.query.page ?? 1);
+      const limit = Number(req.query.limit ?? 10);
+
+      const dashboardLayouts = await prisma.dashboardLayout.findMany({
+        where: {
+          userId,
+          organizationId,
+          isDefault: false,
+        },
+        orderBy: {
+          updatedAt: "desc",
+        },
+        skip: (page - 1) * limit,
+        take: limit,
+      });
+
+      return res.json(dashboardLayouts);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/layouts/{id}:
+ *   patch:
+ *     tags: [Dashboard]
+ *     summary: Update a dashboard layout
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               layout:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *     responses:
+ *       200:
+ *         description: Dashboard layout updated
+ *       404:
+ *         description: Dashboard layout not found
+ */
+dashboardRouter.patch(
+  "/layouts/:id",
+  async (req, res, next) => {
+    try {
+      const userId = req.user!.userId;
+      const organizationId = req.user!.organizationId!;
+      const { id } = req.params;
+      const { name, layout } = req.body;
+
+      const existingLayout = await prisma.dashboardLayout.findFirst({
+        where: {
+          id,
+          userId,
+          organizationId,
+          isDefault: false,
+        },
+      });
+
+      if (!existingLayout) {
+        return res.status(404).json({
+          message: "Dashboard layout not found",
+        });
+      }
+
+      const dashboardLayout = await prisma.dashboardLayout.update({
+        where: {
+          id,
+        },
+        data: {
+          ...(name !== undefined && { name }),
+          ...(layout !== undefined && { layout }),
         },
       });
 
@@ -321,33 +445,214 @@ if (!Array.isArray(layout)) {
 
 /**
  * @openapi
- * /dashboard/layouts:
- *   get:
+ * /dashboard/layouts/{id}:
+ *   delete:
  *     tags: [Dashboard]
- *     summary: Get dashboard layout
+ *     summary: Delete a dashboard layout
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
- *         description: Dashboard layout
+ *         description: Dashboard layout deleted
+ *       404:
+ *         description: Dashboard layout not found
  */
-dashboardRouter.get(
-  "/layouts",
+dashboardRouter.delete(
+  "/layouts/:id",
   async (req, res, next) => {
     try {
       const userId = req.user!.userId;
       const organizationId = req.user!.organizationId!;
+      const { id } = req.params;
 
-      const dashboardLayout = await prisma.dashboardLayout.findUnique({
+      const existingLayout = await prisma.dashboardLayout.findFirst({
         where: {
-          userId_organizationId: {
-            userId,
-            organizationId,
-          },
+          id,
+          userId,
+          organizationId,
+          isDefault: false,
         },
       });
 
+      if (!existingLayout) {
+        return res.status(404).json({
+          message: "Dashboard layout not found",
+        });
+      }
+
+      await prisma.dashboardLayout.delete({
+        where: {
+          id,
+        },
+      });
+
+      return res.json({
+        message: "Dashboard layout deleted successfully",
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/layouts/default:
+ *   post:
+ *     tags: [Dashboard]
+ *     summary: Create or update organization default dashboard layout
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - layout
+ *             properties:
+ *               layout:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *     responses:
+ *       200:
+ *         description: Default dashboard layout saved
+ *       403:
+ *         description: Insufficient role
+ */
+dashboardRouter.post(
+  "/layouts/default",
+  requireRole(["ADMIN"]),
+  async (req, res, next) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+      const { layout } = req.body;
+
+      if (!Array.isArray(layout)) {
+        return res.status(400).json({
+          message: "layout must be an array",
+        });
+      }
+
+      const existingLayout = await prisma.dashboardLayout.findFirst({
+        where: {
+          organizationId,
+          isDefault: true,
+        },
+      });
+
+      let dashboardLayout;
+
+      if (existingLayout) {
+        dashboardLayout = await prisma.dashboardLayout.update({
+          where: {
+            id: existingLayout.id,
+          },
+          data: {
+            layout,
+          },
+        });
+      } else {
+        dashboardLayout = await prisma.dashboardLayout.create({
+          data: {
+            name: "Organization Default",
+            layout,
+            organizationId,
+            userId: null,
+            isDefault: true,
+          },
+        });
+      }
+
       return res.json(dashboardLayout);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /dashboard/widgets/catalog:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Get available dashboard widgets
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Widget catalog
+ */
+dashboardRouter.get(
+  "/widgets/catalog",
+  async (req, res, next) => {
+    try {
+      return res.json([
+        {
+          module: "Sales",
+          widgets: [
+            {
+              id: "pipeline",
+              title: "Pipeline",
+              minW: 2,
+              minH: 2,
+            },
+            {
+              id: "conversion-rate",
+              title: "Conversion Rate",
+              minW: 2,
+              minH: 2,
+            },
+          ],
+        },
+        {
+          module: "Finance",
+          widgets: [
+            {
+              id: "cash-flow",
+              title: "Cash Flow",
+              minW: 2,
+              minH: 2,
+            },
+            {
+              id: "revenue",
+              title: "Revenue",
+              minW: 2,
+              minH: 2,
+            },
+          ],
+        },
+        {
+          module: "Operations",
+          widgets: [
+            {
+              id: "inventory-risk",
+              title: "Inventory Risk",
+              minW: 2,
+              minH: 2,
+            },
+          ],
+        },
+        {
+          module: "HR",
+          widgets: [
+            {
+              id: "attendance",
+              title: "Attendance",
+              minW: 2,
+              minH: 2,
+            },
+          ],
+        },
+      ]);
     } catch (err) {
       return next(err);
     }
