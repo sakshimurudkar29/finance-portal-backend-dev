@@ -227,6 +227,9 @@ leadsRouter.post("/create-leads",
             company: input.company ?? null,
             city: input.city ?? null,
             state: input.state ?? null,
+            country: input.country ?? null,
+            language: input.language ?? null,
+            pinCode: input.pinCode ?? null,
             territory: input.territory ?? null,
             product: input.product ?? null,
             budget: input.budget ?? null,
@@ -3450,4 +3453,130 @@ leadsRouter.delete(
       return next(err);
     }
   }
+);
+
+/**
+ * @openapi
+ * /leads/assignment-history:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Get Lead Assignment History
+ *     description: |
+ *       Returns the complete assignment history of a lead.
+ *
+ *       Includes:
+ *
+ *       - Assignment Rule
+ *       - Assignment Strategy
+ *       - Assigned User
+ *       - Assigned By
+ *       - Country
+ *       - Language
+ *       - Pin Code
+ *       - Reason
+ *       - Assignment Time
+ *
+ *     security:
+ *       - bearerAuth: []
+ *
+ *     parameters:
+ *       - in: query
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: cmf9b3nqs0001ab12xyz34567
+ *
+ *     responses:
+ *       200:
+ *         description: Assignment history fetched successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       leadId:
+ *                         type: string
+ *                       assignmentRuleId:
+ *                         type: string
+ *                         nullable: true
+ *                       strategy:
+ *                         type: string
+ *                         enum:
+ *                           - ROUND_ROBIN
+ *                           - EQUAL_DISTRIBUTION
+ *                           - COUNTRY
+ *                           - LANGUAGE
+ *                           - PIN_CODE
+ *                       assignedToId:
+ *                         type: string
+ *                       assignedById:
+ *                         type: string
+ *                         nullable: true
+ *                       country:
+ *                         type: string
+ *                         nullable: true
+ *                       language:
+ *                         type: string
+ *                         nullable: true
+ *                       pinCode:
+ *                         type: string
+ *                         nullable: true
+ *                       reason:
+ *                         type: string
+ *                         nullable: true
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
+ *                       assignedTo:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           email:
+ *                             type: string
+ *                       assignedBy:
+ *                         type: object
+ *                         nullable: true
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           email:
+ *                             type: string
+ *                       assignmentRule:
+ *                         type: object
+ *                         nullable: true
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *
+ *       400:
+ *         description: Invalid lead ID.
+ *
+ *       401:
+ *         description: Unauthorized.
+ *
+ *       404:
+ *         description: Lead assignment history not found.
+ */
+leadsRouter.get(
+  "/assignment-history",
+  getLeadAssignmentHistoryController
 );

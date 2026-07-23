@@ -101,6 +101,7 @@ model Organization {
   whatsAppConversations WhatsAppConversation[]
   assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
+  leadAssignmentHistory LeadAssignmentHistory[]
 }
 
 model Company {
@@ -159,6 +160,13 @@ model User {
   companyName                   String?
   companyAbout                  String?
   businessType                  String?
+  language String?
+  country String?
+  pinCode String?
+
+  isActive Boolean @default(true)
+  isSuspended Boolean @default(false)
+  isOffline Boolean @default(false)
   createdAt                     DateTime                 @default(now())
   updatedAt                     DateTime                 @updatedAt
   roleId                        String
@@ -178,6 +186,8 @@ model User {
   leadActivities                LeadActivity[]           @relation("LeadActivityCreatedBy")
   leadAssignments               LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
   assignedLeadAssignments       LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
+  assignmentHistoryAssigned     LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedTo")
+  assignmentHistoryCreated      LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedBy")
   createdLeadNotes              LeadNote[]               @relation("LeadNoteCreatedBy")
   memberships                   OrganizationMembership[]
   dashboardLayouts              DashboardLayout[]
@@ -773,7 +783,10 @@ model Lead {
   email                 String?
   company               String?
   city                  String?
-  state                 String?     
+  state                 String?
+  country String?
+  language String?
+  pinCode String?     
   territory             String?     
   product               String?     
   budget                Float?      
@@ -793,6 +806,7 @@ model Lead {
   deals                 Deal[]
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
+  assignmentHistory     LeadAssignmentHistory[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -872,6 +886,9 @@ model LeadAssignment {
 enum LeadAssignmentStrategy {
   ROUND_ROBIN
   EQUAL_DISTRIBUTION
+  COUNTRY
+  LANGUAGE
+  PIN_CODE
 }
 
 enum LeadAssignmentRuleStatus {
@@ -893,6 +910,9 @@ model LeadAssignmentRule {
   products          String[]
   cities            String[]
   states            String[]
+  countries         String[]
+  languages         String[]
+  pinCodes          String[]
 
   minBudget         Float?
   maxBudget         Float?
@@ -904,10 +924,48 @@ model LeadAssignmentRule {
 
   createdAt         DateTime                   @default(now())
   updatedAt         DateTime                   @updatedAt
+  assignmentHistory LeadAssignmentHistory[]
+  
 
   @@index([organizationId])
   @@index([organizationId, status])
   @@index([organizationId, priority])
+}
+
+model LeadAssignmentHistory {
+  id String @id @default(cuid())
+
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  leadId String
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  assignmentRuleId String?
+  assignmentRule LeadAssignmentRule? @relation(fields: [assignmentRuleId], references: [id], onDelete: SetNull)
+
+  strategy LeadAssignmentStrategy
+
+  assignedToId String
+  assignedTo User @relation("AssignmentHistoryAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict)
+
+  assignedById String?
+  assignedBy User? @relation("AssignmentHistoryAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  country String?
+  language String?
+  pinCode String?
+
+  reason String?
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([organizationId, leadId])
+  @@index([leadId])
+  @@index([assignedToId])
+  @@index([assignmentRuleId])
+  @@index([createdAt])
 }
 
 model SavedFilter {

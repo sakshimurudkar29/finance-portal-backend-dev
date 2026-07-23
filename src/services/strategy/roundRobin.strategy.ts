@@ -1,13 +1,25 @@
 import { prisma } from "../../lib/prisma";
 import { updateRoundRobinState } from "../assignmentRule.service";
+import { getEligibleAssignees } from "../assignment/userEligibility.service";
 
 export async function getRoundRobinAssignee(
+  organizationId: string,
   ruleId: string,
   assigneeIds: string[]
 ) {
-  if (assigneeIds.length === 0) {
+  const eligibleUsers =
+    await getEligibleAssignees(
+      organizationId,
+      assigneeIds
+    );
+
+  if (eligibleUsers.length === 0) {
     return null;
   }
+
+  const eligibleIds = eligibleUsers.map(
+    (user) => user.id
+  );
 
   const rule =
     await prisma.leadAssignmentRule.findUnique({
@@ -25,15 +37,15 @@ export async function getRoundRobinAssignee(
 
   const nextIndex =
     rule.lastAssignedIndex %
-    assigneeIds.length;
+    eligibleIds.length;
 
   const assignedToId =
-    assigneeIds[nextIndex];
+    eligibleIds[nextIndex];
 
   await updateRoundRobinState(
     ruleId,
     (nextIndex + 1) %
-      assigneeIds.length
+      eligibleIds.length
   );
 
   return assignedToId;

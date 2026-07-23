@@ -5,6 +5,9 @@ type LeadForAssignment = {
   product: string |null;
   city: string | null;
   state: string | null;
+  country: string | null;
+  language: string | null;
+  pinCode: string | null;
   budget: number | null;
 };
 
