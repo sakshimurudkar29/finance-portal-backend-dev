@@ -37,7 +37,25 @@ export const createLeadSchema = z.object({
     .optional()
     .nullable(),
 
-    state: z
+  state: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  country: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  language: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  pinCode: z
     .string()
     .trim()
     .optional()
@@ -161,8 +179,25 @@ export const updateLeadSchema = z.object({
     .trim()
     .optional()
     .nullable(),
-  
-    state: z
+
+  state: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+  country: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  language: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  pinCode: z
     .string()
     .trim()
     .optional()
@@ -518,7 +553,7 @@ export type BulkUpdateLeadInput =
 
 export type BulkDeleteLeadInput =
   z.infer<typeof bulkDeleteLeadSchema>;
-  
+
 export type SearchLeadInput =
   z.infer<typeof searchLeadSchema>;
 
@@ -536,16 +571,16 @@ export type DeleteLeadViewInput =
 
 export type ListSavedViewsInput =
   z.infer<typeof listSavedViewsSchema>;
-  
+
 export type DeleteLeadInput =
   z.infer<typeof deleteLeadSchema>;
-  
+
 export type GetLeadScoreInput =
   z.infer<typeof getLeadScoreSchema>;
 
 export type UpdateLeadScoreConfigInput =
   z.infer<typeof updateLeadScoreConfigSchema>;
-  
+
 export type CreateLeadInput =
   z.infer<typeof createLeadSchema>;
 

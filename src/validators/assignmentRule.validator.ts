@@ -43,6 +43,24 @@ export const createAssignmentRuleSchema = z.object({
     )
     .default([]),
 
+  countries: z
+    .array(
+      z.string().trim().min(1)
+    )
+    .default([]),
+
+  languages: z
+    .array(
+      z.string().trim().min(1)
+    )
+    .default([]),
+
+  pinCodes: z
+    .array(
+      z.string().trim().min(1)
+    )
+    .default([]),
+
   minBudget: z
     .coerce
     .number()

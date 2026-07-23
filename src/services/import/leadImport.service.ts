@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../shared/error";
-
+import { assignLeadByRule } from "../assignmentEngine.service";
 import {
   ImportContext,
 } from "./types";
@@ -245,7 +245,7 @@ async function processImport(
     const failedCount =
       failedRows.length;
 
-  
+
     // let errorCsvPath:
     //   | string
     //   | undefined;
@@ -269,11 +269,14 @@ async function processImport(
               batch
             );
 
-          /**
-           * Create LeadActivity +
-           * Organization Activity
-           * using createMany().
-           */
+          for (const lead of leads) {
+            await assignLeadByRule({
+              leadId: lead.id,
+              organizationId: context.organizationId,
+              createdById: context.createdById,
+            });
+          }
+
           await logLeadImportBatch(
             tx,
             context,
@@ -305,7 +308,7 @@ async function processImport(
       );
     }
 
-//part 3
+    //part 3
 
 
     /**
