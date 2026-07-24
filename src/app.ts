@@ -261,7 +261,6 @@ app.use("/payments", paymentRouter);
 
 
 
-
 app.use(
   "/hr/employees",
   requireAuth,
@@ -320,12 +319,6 @@ app.use(
 );
 
 app.use("/finance/reports", reportingRouter);
-
-app.use(
-    "/uploads",
-
-    express.static(path.join(process.cwd(), "uploads"))
-)
 
 app.use('/tasks', requireAuth, taskRouter)
 app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
@@ -396,3 +389,4 @@ if (process.env.NODE_ENV !== "test") {
   });
 }
 export default app;
+
