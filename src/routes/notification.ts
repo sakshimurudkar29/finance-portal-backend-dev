@@ -5,6 +5,7 @@ import { AppError } from "../shared/error";
 import { createNotification } from "../services/notification.service";
 
 export const notificationRouter = Router();
+
 /**
  * @openapi
  * /api/notifications:
@@ -30,6 +31,10 @@ export const notificationRouter = Router();
  *               type:
  *                 type: string
  *                 enum: [INFO, SUCCESS, WARNING, ERROR]
+ *               priority:
+ *                 type: string
+ *                 enum: [normal, reminder, critical]
+ *                 default: normal
  *               entityType:
  *                 type: string
  *                 description: e.g. LEAD, DEAL, TASK, MEETING, INVOICE, PAYMENT
@@ -61,6 +66,9 @@ export const notificationRouter = Router();
  *                   type: string
  *                 type:
  *                   type: string
+ *                 priority:
+ *                   type: string
+ *                   enum: [normal, reminder, critical]
  *                 entityType:
  *                   type: string
  *                   nullable: true
@@ -93,6 +101,7 @@ notificationRouter.post("/", async (req, res, next) => {
       title: z.string().min(1),
       message: z.string().min(1),
       type: z.enum(["INFO", "SUCCESS", "WARNING", "ERROR"]),
+      priority: z.enum(["normal", "reminder", "critical"]).optional(),
       entityType: z.string().optional(),
       entityId: z.string().optional(),
       deepLink: z.string().optional(),
@@ -111,6 +120,7 @@ notificationRouter.post("/", async (req, res, next) => {
     return next(err);
   }
 });
+
 /**
  * @openapi
  * /api/notifications:
@@ -125,6 +135,12 @@ notificationRouter.post("/", async (req, res, next) => {
  *         schema:
  *           type: string
  *           enum: [true, false]
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *           enum: [normal, reminder, critical]
+ *         description: Filter notifications by priority level
  *       - in: query
  *         name: limit
  *         schema:
@@ -162,6 +178,9 @@ notificationRouter.post("/", async (req, res, next) => {
  *                         type: string
  *                       type:
  *                         type: string
+ *                       priority:
+ *                         type: string
+ *                         enum: [normal, reminder, critical]
  *                       entityType:
  *                         type: string
  *                         nullable: true
@@ -192,11 +211,12 @@ notificationRouter.get("/", async (req, res, next) => {
 
     const schema = z.object({
       read: z.enum(["true", "false"]).optional(),
+      priority: z.enum(["normal", "reminder", "critical"]).optional(),
       limit: z.coerce.number().int().positive().default(20),
       offset: z.coerce.number().int().min(0).default(0),
     });
 
-    const { read, limit, offset } = schema.parse(req.query);
+    const { read, priority, limit, offset } = schema.parse(req.query);
 
     const where: any = {
       userId: user.userId,
@@ -205,6 +225,10 @@ notificationRouter.get("/", async (req, res, next) => {
 
     if (read !== undefined) {
       where.read = read === "true";
+    }
+
+    if (priority !== undefined) {
+      where.priority = priority;
     }
 
     const [notifications, total, unreadCount] = await Promise.all([
@@ -232,6 +256,7 @@ notificationRouter.get("/", async (req, res, next) => {
  *   patch:
  *     tags: [Notifications]
  *     summary: Mark notification as read
+ *     description: Called on click-through — when the user clicks a notification (e.g. to follow its deepLink), the frontend calls this to auto-mark it as read.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -243,6 +268,8 @@ notificationRouter.get("/", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Notification marked as read
+ *       404:
+ *         description: Notification not found
  */
 notificationRouter.patch("/:id/read", async (req, res, next) => {
   try {
