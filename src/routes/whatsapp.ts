@@ -6,6 +6,7 @@ import { AppError } from "../shared/error";
 import { requireAuth } from "../middleware/auth";
 import { getIO } from "../lib/socket";
 import { sendBroadcast } from "../services/whatsappBroadcast.service";
+import { whatsappLeadExtractionService } from "../services/ai/whatsappLeadExtraction.service";
 
 export const whatsappRouter = express.Router();
 
@@ -526,17 +527,50 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
 
     let leadId = existingLead?.id;
 
-    if (!existingLead) {
+    if (!existingLead && !existingContact) {
+      let leadName = customerName || phoneNumber || "WhatsApp Lead";
+      let leadSource = "WHATSAPP";
+      let city: string | undefined;
+      let aiExtractionResult = null;
+
+      // Try AI extraction for unknown senders
+      if (message) {
+        const extraction = await whatsappLeadExtractionService.extractLeadFromMessage(message, phoneNumber);
+        if (extraction?.isPotentialLead && extraction.confidence >= 0.75) {
+          aiExtractionResult = extraction;
+          leadName = extraction.extractedData.name || leadName;
+          leadSource = "whatsapp_ai_detection";
+          city = extraction.extractedData.city || undefined;
+        }
+      }
+
       const newLead = await prisma.lead.create({
         data: {
           organizationId,
-          name: customerName || phoneNumber || "WhatsApp Lead",
+          name: leadName,
           phone: phoneNumber,
-          source: "WHATSAPP",
+          source: leadSource,
+          city: city,
         },
       });
 
       leadId = newLead.id;
+
+      if (aiExtractionResult) {
+        await prisma.leadActivity.create({
+          data: {
+            leadId: newLead.id,
+            type: "NOTE_ADDED",
+            message: `🤖 Auto-Detected via WhatsApp AI\n\nExtracted Details:\n- Interest: ${aiExtractionResult.extractedData.interest || "N/A"}\n- Budget: ${aiExtractionResult.extractedData.budget || "N/A"}\n- Project: ${aiExtractionResult.extractedData.project || "N/A"}\n- Timeline: ${aiExtractionResult.extractedData.timeline || "N/A"}`,
+            createdById: undefined,
+            metadata: {
+              isAiDetected: true,
+              extractionData: aiExtractionResult.extractedData,
+              confidence: aiExtractionResult.confidence
+            }
+          }
+        });
+      }
 
       conversation =
         await prisma.whatsAppConversation.update({
@@ -545,8 +579,6 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
           },
           data: {
             leadId: newLead.id,
-            contactId: existingContact?.id,
-            dealId: activeDeal?.id,
           },
         });
     }

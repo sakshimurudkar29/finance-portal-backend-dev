@@ -54,8 +54,6 @@ export async function createNotification(input: CreateNotificationInput) {
       priority: input.priority ?? "normal",
       entityType: input.entityType ?? null,
       entityId: input.entityId ?? null,
-      deepLink,
-      metadata: input.metadata ?? undefined,
     },
   });
 

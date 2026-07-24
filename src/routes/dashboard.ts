@@ -436,7 +436,7 @@ dashboardRouter.patch(
         },
       });
 
-      return res.json(dashboardLayout);
+      return res.json({ layout });
     } catch (err) {
       return next(err);
     }

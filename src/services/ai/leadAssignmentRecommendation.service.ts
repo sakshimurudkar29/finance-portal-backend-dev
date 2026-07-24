@@ -155,7 +155,7 @@ export class LeadAssignmentRecommendationService {
 
     const promptText = interpolateTemplate("LEAD_ASSIGNMENT_SCORING_TEMPLATE", {
       leadContext: leadContextStr,
-      repsContext: repContextStr,
+      eligibleReps: repContextStr,
     });
 
     try {
