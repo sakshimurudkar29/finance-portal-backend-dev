@@ -1619,6 +1619,7 @@ model Notification {
   title      String
   message    String
   type       String // INFO | SUCCESS | WARNING | ERROR
+  priority   String    @default("normal") // normal | reminder | critical
   entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL | INVOICE | PAYMENT
   entityId   String?
   deepLink   String? // Frontend redirect path, e.g. /crm/leads/{leadId}
@@ -1632,6 +1633,7 @@ model Notification {
   @@index([organizationId, userId])
   @@index([userId, read])
   @@index([createdAt])
+  @@index([userId, priority])
 }
 
 enum PermissionModule {
