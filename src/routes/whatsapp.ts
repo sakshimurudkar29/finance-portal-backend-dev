@@ -536,7 +536,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
       // Try AI extraction for unknown senders
       if (message) {
         const extraction = await whatsappLeadExtractionService.extractLeadFromMessage(message, phoneNumber);
-        if (extraction?.isPotentialLead && extraction.confidence >= 0.7) {
+        if (extraction?.isPotentialLead && extraction.confidence >= 0.75) {
           aiExtractionResult = extraction;
           leadName = extraction.extractedData.name || leadName;
           leadSource = "whatsapp_ai_detection";
