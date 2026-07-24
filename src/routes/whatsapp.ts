@@ -9,6 +9,7 @@ import { getIO } from "../lib/socket";
 import { sendBroadcast } from "../services/whatsappBroadcast.service";
 import { whatsappLeadExtractionService } from "../services/ai/whatsappLeadExtraction.service";
 import { logger } from "../shared/logger";
+import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 
 export const whatsappRouter = express.Router();
 
@@ -1224,3 +1225,178 @@ whatsappRouter.post("/broadcast", requireAuth, async (req, res, next) => {
     next(err);
   }
 });
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/ai-summary:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Generate an AI summary of the conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Conversation summary generated successfully
+ */
+whatsappRouter.post(
+  "/conversations/:id/ai-summary",
+  requireAuth,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const user = req.user!;
+      
+      const conversation = await prisma.whatsAppConversation.findFirst({
+        where: { id, organizationId: user.organizationId! },
+        include: {
+          messages: { orderBy: { createdAt: "asc" }, take: 100 },
+          lead: true,
+          contact: true,
+        },
+      });
+
+      if (!conversation) {
+        return res.status(404).json({ message: "Conversation not found" });
+      }
+
+      if (conversation.messages.length === 0) {
+        return res.status(400).json({ message: "No messages to summarize" });
+      }
+
+      const history = conversation.messages
+        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+        .join("\n");
+      const clientName = conversation.customerName || conversation.lead?.name || conversation.contact?.name || conversation.phoneNumber;
+
+      const summary = await whatsAppAiService.generateConversationSummary(history, clientName);
+      
+      return res.json(summary);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/ai-sentiment:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Analyze sentiment of the conversation
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Conversation sentiment analyzed successfully
+ */
+whatsappRouter.post(
+  "/conversations/:id/ai-sentiment",
+  requireAuth,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const user = req.user!;
+      
+      const conversation = await prisma.whatsAppConversation.findFirst({
+        where: { id, organizationId: user.organizationId! },
+        include: {
+          messages: { orderBy: { createdAt: "asc" }, take: 50 },
+        },
+      });
+
+      if (!conversation) {
+        return res.status(404).json({ message: "Conversation not found" });
+      }
+
+      if (conversation.messages.length === 0) {
+        return res.status(400).json({ message: "No messages to analyze" });
+      }
+
+      const history = conversation.messages
+        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+        .join("\n");
+
+      const sentiment = await whatsAppAiService.analyzeSentiment(history);
+      
+      return res.json(sentiment);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /whatsapp/conversations/{id}/ai-suggestions:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Generate AI reply suggestions
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Reply suggestions generated successfully
+ */
+whatsappRouter.post(
+  "/conversations/:id/ai-suggestions",
+  requireAuth,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const user = req.user!;
+      
+      const conversation = await prisma.whatsAppConversation.findFirst({
+        where: { id, organizationId: user.organizationId! },
+        include: {
+          messages: { orderBy: { createdAt: "desc" }, take: 20 },
+          lead: true,
+        },
+      });
+
+      if (!conversation) {
+        return res.status(404).json({ message: "Conversation not found" });
+      }
+
+      if (conversation.messages.length === 0) {
+        return res.status(400).json({ message: "No messages for suggestions" });
+      }
+
+      // Re-reverse for chronological context
+      const messagesAsc = [...conversation.messages].reverse();
+      const history = messagesAsc
+        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+        .join("\n");
+      
+      const lastInbound = conversation.messages.find((m) => m.direction === "INBOUND");
+      const lastMessage = lastInbound ? (lastInbound.message || "[Media]") : "No recent message from client.";
+      
+      let leadContext = `Phone: ${conversation.phoneNumber}`;
+      if (conversation.lead) {
+        leadContext = `Lead: ${conversation.lead.name}, Status: ${conversation.lead.status}`;
+      }
+
+      const suggestions = await whatsAppAiService.generateReplySuggestions(history, lastMessage, leadContext);
+      
+      return res.json(suggestions);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
