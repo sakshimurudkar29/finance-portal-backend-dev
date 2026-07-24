@@ -59,6 +59,7 @@ import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
+import { reminderRouter } from "./routes/reminder";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
 import { roleRouter } from "./routes/role";
@@ -325,6 +326,7 @@ app.use(
 )
 
 app.use('/tasks', requireAuth, taskRouter)
+app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
 app.use('/email', requireAuth, emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
@@ -368,6 +370,15 @@ if (process.env.NODE_ENV !== "test") {
       .then(({ simulateIngestionRun }) => simulateIngestionRun())
       .then((result) => logger.info({ result }, "Ingestion job completed"))
       .catch((err) => logger.error({ err }, "Ingestion job failed"));
+  });
+}
+
+// Smart Reminder & Follow-up Engine - runs every minute to check due reminders
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/reminderEngine.service")
+      .then(({ runReminderEngine }) => runReminderEngine())
+      .catch((err) => logger.error({ err }, "Reminder engine job failed"));
   });
 }
 

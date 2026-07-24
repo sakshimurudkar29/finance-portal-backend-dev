@@ -57,19 +57,14 @@ const swaggerDefinition = {
     { name: "Dashboard", description: "Role-specific dashboard APIs" },
     { name: "Leads", description: "Lead management and workflow" },
     { name: "Chat", description: "Chat sessions and messaging" },
-    { name: "Contact", description: "Contact management" },
+{ name: "Contact", description: "Contact management" },
     { name: "HR", description: "Human Resource management",},
+    { name: "Reminders", description: "Smart reminder and notification management" },
+    { name: "Lead Follow-ups", description: "Lead follow-up timeline and tracking" },
   ],
 };
 
 export const openApiSpec = swaggerJSDoc({
   swaggerDefinition,
- apis: [
-  "src/app.ts",
-  "src/routes/*.ts",
-  "src/routes/**/*.ts",
-  "dist/app.js",
-  "dist/routes/*.js",
-  "dist/routes/**/*.js",
-],
+  apis: ["src/app.ts", "src/routes/*.ts", "src/routes/**/*.ts"],
 });
