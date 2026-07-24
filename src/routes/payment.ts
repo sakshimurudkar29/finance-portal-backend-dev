@@ -61,7 +61,7 @@ paymentRouter.get("/health", requireAuth, requireOrganization, requireRole(["ADM
  *       - in: path
  *         name: paymentId
  *         required: true
- *         description: Internal database payment ID (`data.paymentId` from create-order or `data.id` from verify). Do not use a Razorpay `pay_...` payment ID.
+ *         description: Internal database payment ID from create-order or verify responses. Do not use a Razorpay payment ID.
  *         schema:
  *           type: string
  *         example: cmrq1ivov002yljgzow5xu3ry
@@ -189,15 +189,15 @@ paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRol
  *                 example: cmr67nn1k000pa3nq0lm879cz
  *               orderId:
  *                 type: string
- *                 description: Razorpay order ID returned by `/payments/create-order` (`order_...`).
+ *                 description: Razorpay order ID returned by the create-order endpoint.
  *                 example: order_TDkIl6Qb34wEOL
  *               paymentId:
  *                 type: string
- *                 description: Razorpay payment ID (`razorpay_payment_id`, `pay_...`) returned by a successful Razorpay Checkout. This is not the internal database payment ID.
+ *                 description: Razorpay payment ID returned by a successful Razorpay Checkout. This is not the internal database payment ID.
  *                 example: pay_TDkIl6Qb34wEOL
  *               signature:
  *                 type: string
- *                 description: Razorpay Checkout signature (`razorpay_signature`) returned with the payment ID. Do not generate this value manually.
+ *                 description: Razorpay Checkout signature returned with the payment ID. Do not generate this value manually.
  *                 example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
  *     responses:
  *       200:
@@ -318,7 +318,7 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
  *       - in: path
  *         name: paymentId
  *         required: true
- *         description: Internal database payment ID (`data.paymentId` from create-order or `data.id` from verify). Do not use a Razorpay `pay_...` payment ID.
+ *         description: Internal database payment ID from create-order or verify responses. Do not use a Razorpay payment ID.
  *         schema:
  *           type: string
  *         example: cmrq1ivov002yljgzow5xu3ry
@@ -378,7 +378,7 @@ paymentRouter.get("/:paymentId/status", requireAuth, requireOrganization, requir
  *     tags:
  *       - Payments
  *     summary: Handle Razorpay webhook
- *     description: Razorpay calls this endpoint directly. Do not invoke it from Swagger UI: the X-Razorpay-Signature must be calculated by Razorpay over the exact raw request body.
+ *     description: Razorpay calls this endpoint directly. Do not invoke it from Swagger UI because the X-Razorpay-Signature must be calculated by Razorpay over the exact raw request body.
  *     parameters:
  *       - in: header
  *         name: X-Razorpay-Signature

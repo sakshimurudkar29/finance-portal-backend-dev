@@ -45,6 +45,19 @@ import { getLeadAssignmentHistoryController } from "../controllers/assignmentHis
 
 export const leadsRouter = Router();
 
+const createLeadFollowUpSchema = z.object({
+  title: z.string().min(1).optional(),
+  summary: z.string().optional().nullable(),
+  callNotes: z.string().optional().nullable(),
+  meetingNotes: z.string().optional().nullable(),
+  nextFollowUpAt: z.string().datetime().optional().nullable(),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+  status: z.enum(["PENDING", "SCHEDULED", "COMPLETED", "MISSED", "ESCALATED"]).optional(),
+  assignedToId: z.string().optional().nullable(),
+  metadata: z.record(z.any()).optional(),
+});
+
+const updateLeadFollowUpSchema = createLeadFollowUpSchema.partial();
 
 function buildListWhere(
   user: { userId: string; role: string; organizationId: string },
@@ -1020,6 +1033,265 @@ leadsRouter.post("/add-note/:leadId",
     }
   })
 );
+
+/**
+ * @openapi
+ * /leads/{id}/follow-up:
+ *   post:
+ *     tags:
+ *       - Lead Follow-ups
+ *     summary: Create a follow-up for a lead with call/meeting notes, priority, and next follow-up date
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Lead ID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *               summary:
+ *                 type: string
+ *                 nullable: true
+ *               callNotes:
+ *                 type: string
+ *                 nullable: true
+ *               meetingNotes:
+ *                 type: string
+ *                 nullable: true
+ *               nextFollowUpAt:
+ *                 type: string
+ *                 format: date-time
+ *                 nullable: true
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *               status:
+ *                 type: string
+ *                 enum: [PENDING, SCHEDULED, COMPLETED, MISSED, ESCALATED]
+ *               assignedToId:
+ *                 type: string
+ *                 nullable: true
+ *               metadata:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Follow-up created successfully (auto-creates reminder if nextFollowUpAt is set)
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/follow-up", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+    const input = createLeadFollowUpSchema.parse(req.body);
+
+    const lead = await prisma.lead.findFirst({
+      where: {
+        ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
+        id,
+      },
+      select: { id: true },
+    });
+
+    if (!lead) {
+      return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+    }
+
+    if (input.assignedToId) {
+      const assignee = await prisma.user.findFirst({
+        where: { id: input.assignedToId, organizationId },
+        select: { id: true },
+      });
+
+      if (!assignee) {
+        return next(AppError.badRequest("Assigned user not found in this organization"));
+      }
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const followUp = await tx.leadFollowUp.create({
+        data: {
+          organizationId,
+          leadId: lead.id,
+          createdById: user.userId,
+          assignedToId: input.assignedToId ?? null,
+          title: input.title ?? null,
+          summary: input.summary ?? null,
+          callNotes: input.callNotes ?? null,
+          meetingNotes: input.meetingNotes ?? null,
+          nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
+          priority: (input.priority ?? "MEDIUM") as "LOW" | "MEDIUM" | "HIGH",
+          status: (input.status ?? "PENDING") as "PENDING" | "SCHEDULED" | "COMPLETED" | "MISSED" | "ESCALATED",
+          metadata: input.metadata ?? undefined,
+        },
+      });
+
+      await tx.leadActivity.create({
+        data: {
+          leadId: lead.id,
+          type: LeadActivityType.NOTE_ADDED,
+          message: input.title ? `Follow-up added: ${input.title}` : "Follow-up added",
+          createdById: user.userId,
+        },
+      });
+
+      if (followUp.nextFollowUpAt) {
+        await tx.reminder.create({
+          data: {
+            organizationId,
+            leadId: lead.id,
+            assignedToId: input.assignedToId ?? null,
+            createdById: user.userId,
+            title: input.title ?? "Lead follow-up",
+            message: input.summary ?? input.callNotes ?? input.meetingNotes ?? null,
+            dueAt: followUp.nextFollowUpAt,
+            status: "PENDING",
+            channel: "BROWSER",
+            recurrence: "NONE",
+            metadata: {
+              leadFollowUpId: followUp.id,
+              source: "LEAD_FOLLOW_UP",
+            },
+          },
+        });
+      }
+
+      if (input.assignedToId && input.assignedToId !== user.userId) {
+        await createNotification({
+          organizationId,
+          userId: input.assignedToId,
+          title: "New lead follow-up",
+          message: `A new follow-up was created for lead ${id}`,
+          type: "INFO",
+          entityType: "LEAD",
+          entityId: lead.id,
+          metadata: { leadFollowUpId: followUp.id },
+        });
+      }
+
+      return followUp;
+    });
+
+    return res.status(201).json(created);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+leadsRouter.get("/:id/follow-up-timeline", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: {
+        ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
+        id,
+      },
+      select: { id: true },
+    });
+
+    if (!lead) {
+      return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+    }
+
+    const followUps = await prisma.leadFollowUp.findMany({
+      where: { leadId: id, organizationId },
+      orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }],
+      include: {
+        assignedTo: { select: { id: true, name: true, email: true } },
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    return res.status(200).json(followUps);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+leadsRouter.patch("/:id/follow-up/:followUpId", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id, followUpId } = req.params;
+    const input = updateLeadFollowUpSchema.parse(req.body);
+
+    const followUp = await prisma.leadFollowUp.findFirst({
+      where: { id: followUpId, leadId: id, organizationId },
+    });
+
+    if (!followUp) {
+      return next(AppError.notFound("Follow-up not found"));
+    }
+
+    const updated = await prisma.leadFollowUp.update({
+      where: { id: followUpId },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.summary !== undefined ? { summary: input.summary } : {}),
+        ...(input.callNotes !== undefined ? { callNotes: input.callNotes } : {}),
+        ...(input.meetingNotes !== undefined ? { meetingNotes: input.meetingNotes } : {}),
+        ...(input.nextFollowUpAt !== undefined ? { nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null } : {}),
+        ...(input.priority ? { priority: input.priority as "LOW" | "MEDIUM" | "HIGH" } : {}),
+        ...(input.status ? { status: input.status as "PENDING" | "SCHEDULED" | "COMPLETED" | "MISSED" | "ESCALATED" } : {}),
+        ...(input.assignedToId !== undefined ? { assignedToId: input.assignedToId } : {}),
+        ...(input.metadata ? { metadata: input.metadata } : {}),
+      },
+    });
+
+    return res.status(200).json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+leadsRouter.delete("/:id/follow-up/:followUpId", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id, followUpId } = req.params;
+
+    const followUp = await prisma.leadFollowUp.findFirst({
+      where: { id: followUpId, leadId: id, organizationId },
+      select: { id: true },
+    });
+
+    if (!followUp) {
+      return next(AppError.notFound("Follow-up not found"));
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.reminder.deleteMany({
+        where: {
+          organizationId,
+          leadId: id,
+          metadata: {
+            path: ["leadFollowUpId"],
+            equals: followUpId,
+          },
+        },
+      });
+      await tx.leadFollowUp.delete({ where: { id: followUpId } });
+    });
+
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // ===============================
 // UPDATED: CONVERT LEAD → DEAL (FINAL)
