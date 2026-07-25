@@ -293,3 +293,25 @@ export function getFallbackAnomalies(role?: string): { anomalies: AnomalyAlertRe
   };
 }
 
+/**
+ * Schema for Weekly Executive Briefing
+ */
+export const WeeklyBriefingSchema = z.object({
+  summary: z.string().min(1),
+  keyAchievements: z.array(z.string()),
+  criticalRisks: z.array(z.string()),
+  strategicPriorities: z.array(z.string())
+});
+
+export type WeeklyBriefingResult = z.infer<typeof WeeklyBriefingSchema>;
+
+export function getFallbackWeeklyBriefing(): WeeklyBriefingResult {
+  return {
+    summary: "Weekly AI intelligence data could not be fully aggregated at this time.",
+    keyAchievements: ["Sustained core operational metrics across tracked channels."],
+    criticalRisks: ["Pending communication data synchronization."],
+    strategicPriorities: ["Ensure all cross-channel endpoints are connected for the next cycle."]
+  };
+}
+
+
