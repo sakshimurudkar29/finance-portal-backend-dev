@@ -4,12 +4,28 @@ import { sendEmail } from "../services/emailService";
 import { z } from "zod";
 import { replaceVariables } from "../lib/template";
 import { buildActivity } from "../lib/activityLogger";
+import { requireAuth } from "../middleware/auth";
+import {
+  encodeOAuthState,
+  decodeOAuthState,
+  getGoogleAuthUrl,
+  exchangeCodeForTokens,
+} from "../services/googleOAuth";
 
 export const emailRouter = express.Router();
 
+const ALLOWED_FOLDERS = ["INBOX", "SENT", "DRAFTS", "TRASH"] as const;
+
+const attachmentSchema = z.object({
+  filename: z.string(),
+  url: z.string().optional(),
+  content: z.string().optional(),
+});
 
 const sendEmailSchema = z.object({
   to: z.string().email(),
+  cc: z.array(z.string().email()).optional(),
+  bcc: z.array(z.string().email()).optional(),
   subject: z.string().optional(),
   body: z.string().optional(),
   templateId: z.string().optional(),
@@ -17,6 +33,7 @@ const sendEmailSchema = z.object({
   leadId: z.string().optional(),
   dealId: z.string().optional(),
   contactId: z.string().optional(),
+  attachments: z.array(attachmentSchema).optional(),
 });
 
 const bulkEmailSchema = z.object({
@@ -28,7 +45,6 @@ const bulkEmailSchema = z.object({
   dealId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
 });
-
 
 /**
  * @openapi
@@ -50,6 +66,16 @@ const bulkEmailSchema = z.object({
  *               to:
  *                 type: string
  *                 format: email
+ *               cc:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: email
+ *               bcc:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: email
  *               subject:
  *                 type: string
  *               body:
@@ -70,6 +96,17 @@ const bulkEmailSchema = z.object({
  *               contactId:
  *                 type: string
  *                 nullable: true
+ *               attachments:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     filename:
+ *                       type: string
+ *                     url:
+ *                       type: string
+ *                     content:
+ *                       type: string
  *     responses:
  *       201:
  *         description: Email sent successfully
@@ -80,8 +117,7 @@ const bulkEmailSchema = z.object({
  *       404:
  *         description: Template not found
  */
-
-emailRouter.post("/send", async (req, res, next) => {
+emailRouter.post("/send", requireAuth, async (req, res, next) => {
   try {
     const user = req.user as any;
     const organizationId = user.organizationId!;
@@ -111,15 +147,8 @@ emailRouter.post("/send", async (req, res, next) => {
         });
       }
 
-      subject = replaceVariables(
-        template.subject,
-        input.variables || {}
-      );
-
-      body = replaceVariables(
-        template.body,
-        input.variables || {}
-      );
+      subject = replaceVariables(template.subject, input.variables || {});
+      body = replaceVariables(template.body, input.variables || {});
     }
 
     if (!subject || !body) {
@@ -131,17 +160,23 @@ emailRouter.post("/send", async (req, res, next) => {
 
     const result = await sendEmail({
       to: input.to,
+      cc: input.cc,
+      bcc: input.bcc,
       subject,
       body,
+      attachments: input.attachments,
     });
 
- const email = await prisma.email.create({
+    const email = await prisma.email.create({
       data: {
         organizationId,
 
         to: input.to,
+        cc: input.cc ?? [],
+        bcc: input.bcc ?? [],
         subject,
         body,
+        attachments: input.attachments ?? undefined,
 
         templateId: input.templateId ?? null,
 
@@ -153,10 +188,11 @@ emailRouter.post("/send", async (req, res, next) => {
 
         providerMessageId: result.data?.id ?? null,
         status: "SENT",
+        folder: "SENT",
       },
     });
 
-    //ADDED: ACTIVITY LOGGING  
+    //ADDED: ACTIVITY LOGGING
     const entityType = input.contactId
       ? "CONTACT"
       : input.leadId
@@ -165,8 +201,7 @@ emailRouter.post("/send", async (req, res, next) => {
       ? "DEAL"
       : null;
 
-    const entityId =
-      input.contactId || input.leadId || input.dealId;
+    const entityId = input.contactId || input.leadId || input.dealId;
 
     if (entityType && entityId) {
       await prisma.activity.create({
@@ -181,17 +216,15 @@ emailRouter.post("/send", async (req, res, next) => {
             subject,
             to: input.to,
           },
-          createdById: user.userId, 
+          createdById: user.userId,
         },
       });
     }
     return res.status(201).json(email);
   } catch (err) {
-    //console.error(" EMAIL ERROR:", err); 
     next(err);
   }
 });
-
 
 /**
  * @openapi
@@ -237,7 +270,7 @@ emailRouter.post("/send", async (req, res, next) => {
  *       200:
  *         description: Bulk emails sent
  */
-emailRouter.post("/send-bulk", async (req, res, next) => {
+emailRouter.post("/send-bulk", requireAuth, async (req, res, next) => {
   try {
     const user = req.user!;
     const organizationId = user.organizationId;
@@ -273,6 +306,7 @@ emailRouter.post("/send-bulk", async (req, res, next) => {
             sentById: user.userId ?? null,
             providerMessageId: result.data?.id ?? null,
             status: "SENT",
+            folder: "SENT",
           },
         });
 
@@ -298,30 +332,54 @@ emailRouter.post("/send-bulk", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /email/get-emails:
  *   get:
  *     tags: [Email]
- *     summary: Get all email logs
+ *     summary: Get email logs, optionally filtered by folder
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: folder
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [inbox, sent, drafts, trash]
+ *         description: Filter emails by folder (case-insensitive)
  *     responses:
  *       200:
  *         description: List of emails
+ *       400:
+ *         description: Invalid folder value
  *       401:
  *         description: Unauthorized
  */
-
-emailRouter.get("/get-emails", async (req, res, next) => {
+emailRouter.get("/get-emails", requireAuth, async (req, res, next) => {
   try {
     const user = req.user!;
     const organizationId = user.organizationId!;
 
+    const folderParam = req.query.folder;
+
+    let folder: string | undefined;
+    if (typeof folderParam === "string" && folderParam.length > 0) {
+      const normalized = folderParam.toUpperCase();
+      if (!ALLOWED_FOLDERS.includes(normalized as any)) {
+        return res.status(400).json({
+          error: `Invalid folder. Must be one of: ${ALLOWED_FOLDERS.join(
+            ", "
+          ).toLowerCase()}`,
+        });
+      }
+      folder = normalized;
+    }
+
     const emails = await prisma.email.findMany({
       where: {
         organizationId,
+        ...(folder ? { folder } : {}),
       },
       orderBy: {
         createdAt: "desc",
@@ -346,15 +404,14 @@ emailRouter.get("/get-emails", async (req, res, next) => {
  *       200:
  *         description: Sync triggered successfully
  */
-
-emailRouter.post("/sync", async (_req, res) => {
+emailRouter.post("/sync", requireAuth, async (_req, res) => {
   return res.status(200).json({
     success: true,
-    message: "Email sync stub created. IMAP integration pending."
+    message: "Email sync stub created. IMAP integration pending.",
   });
 });
 
-emailRouter.post("/webhook", async (req, res, next) => {
+emailRouter.post("/webhook", requireAuth, async (req, res, next) => {
   try {
     const user = req.user as any;
     const payload = req.body;
@@ -375,5 +432,122 @@ emailRouter.post("/webhook", async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+});
+
+/**
+ * @openapi
+ * /email/oauth/gmail/connect:
+ *   post:
+ *     tags: [Email]
+ *     summary: Start Gmail OAuth connect flow
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Returns the Google consent URL to redirect the user to
+ *       400:
+ *         description: User is not associated with an organization
+ */
+emailRouter.post("/oauth/gmail/connect", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user as any;
+    const organizationId = user.organizationId;
+
+    if (!organizationId) {
+      return res.status(400).json({
+        error: "User is not associated with an organization",
+      });
+    }
+
+    const state = encodeOAuthState(organizationId, user.userId);
+    const url = getGoogleAuthUrl(state);
+
+    return res.status(200).json({ url });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /email/oauth/callback:
+ *   get:
+ *     tags: [Email]
+ *     summary: Gmail OAuth callback — exchanges code for tokens and stores the account
+ *     parameters:
+ *       - in: query
+ *         name: code
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: state
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Gmail account connected successfully
+ *       400:
+ *         description: Missing or invalid code/state, or token exchange failed
+ */
+// NOTE: this route is hit directly by Google's redirect, not through the
+// app's normal authenticated client flow — there is no req.user here.
+// organizationId/userId are recovered from the signed `state` param instead.
+// Intentionally NOT behind requireAuth.
+emailRouter.get("/oauth/callback", async (req, res, next) => {
+  try {
+    const { code, state, error: googleError } = req.query;
+
+    if (googleError) {
+      return res.status(400).json({
+        error: `Google OAuth error: ${googleError}`,
+      });
+    }
+
+    if (typeof code !== "string" || typeof state !== "string") {
+      return res.status(400).json({
+        error: "Missing code or state query parameter",
+      });
+    }
+
+    const { organizationId, userId } = decodeOAuthState(state);
+
+    const tokens = await exchangeCodeForTokens(code);
+
+    const account = await prisma.emailAccount.upsert({
+      where: {
+        userId_provider: {
+          userId,
+          provider: "GMAIL",
+        },
+      },
+      update: {
+        organizationId,
+        emailAddress: tokens.emailAddress,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        tokenExpiresAt: tokens.expiresAt,
+        scope: tokens.scope ?? undefined,
+      },
+      create: {
+        organizationId,
+        userId,
+        provider: "GMAIL",
+        emailAddress: tokens.emailAddress,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        tokenExpiresAt: tokens.expiresAt,
+        scope: tokens.scope ?? undefined,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      emailAddress: account.emailAddress,
+    });
+  } catch (err) {
+    next(err);
   }
 });

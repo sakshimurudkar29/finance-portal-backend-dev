@@ -327,7 +327,10 @@ app.use(
 
 app.use('/tasks', requireAuth, taskRouter)
 app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
-app.use('/email', requireAuth, emailRouter)
+// requireAuth is applied per-route inside emailRouter (not globally here) so
+// that GET /email/oauth/callback — hit directly by Google's browser redirect,
+// with no Authorization header — can stay public.
+app.use('/email', emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
 app.use("/whatsapp", whatsappRouter);
