@@ -2,7 +2,10 @@ import { groq, GROQ_MODELS } from "../../lib/groq";
 import { 
   MorningBriefingSchema, 
   MorningBriefingResult, 
-  getFallbackBriefing 
+  getFallbackBriefing,
+  WeeklyBriefingSchema,
+  WeeklyBriefingResult,
+  getFallbackWeeklyBriefing
 } from "./validators/dashboardValidators";
 
 /**
@@ -148,6 +151,71 @@ You MUST respond with valid JSON matching exactly this schema:
   } catch (error) {
     console.error("❌ Groq API Error during Morning Briefing generation:", error);
     return getFallbackBriefing(userName, role);
+  }
+}
+
+export async function generateWeeklyBriefing(
+  context: OvernightDashboardContext
+): Promise<WeeklyBriefingResult> {
+  const { 
+    userName, 
+    newLeadsCount, 
+    recentDealsSummary,
+    overdueTasksSummary = [],
+    urgentEmailsSummary = []
+  } = context;
+
+  const systemPrompt = `
+You are ZY, the autonomous AI Chief of Staff embedded inside Zyoris.
+Your goal is to deliver an executive 7-day weekly rollup briefing based on the organization's past week of activity.
+
+### Weekly Aggregated Organization Data:
+- New Leads Captured (7 days): ${newLeadsCount}
+- Critical / Overdue Tasks: ${JSON.stringify(overdueTasksSummary)}
+- Urgent Communications: ${JSON.stringify(urgentEmailsSummary)}
+- Deals Pipeline Movements (7 days): ${JSON.stringify(recentDealsSummary)}
+
+### Output Requirements:
+You MUST respond with valid JSON matching exactly this schema:
+{
+  "summary": "A 2-3 sentence high-level executive summary of the week's overall performance and trajectory.",
+  "keyAchievements": [
+    "Highlight of a major deal progression or lead volume success",
+    "Another notable achievement or operational metric"
+  ],
+  "criticalRisks": [
+    "A major risk factor such as overdue critical tasks or urgent client complaints",
+    "Another risk if applicable"
+  ],
+  "strategicPriorities": [
+    "Top recommended strategic action for the upcoming week based on data",
+    "Second priority"
+  ]
+}
+`;
+
+  try {
+    const response = await groq.chat.completions.create({
+      model: GROQ_MODELS.REASONING,
+      messages: [{ role: "system", content: systemPrompt }],
+      response_format: { type: "json_object" },
+      temperature: 0.3,
+      max_tokens: 800,
+    });
+
+    const rawContent = response.choices[0]?.message?.content || "{}";
+    const parsedJson = JSON.parse(rawContent);
+
+    const validated = WeeklyBriefingSchema.safeParse(parsedJson);
+    if (validated.success) {
+      return validated.data;
+    }
+
+    console.warn("⚠️ Groq Weekly Briefing Schema mismatch, using fallback:", validated.error);
+    return getFallbackWeeklyBriefing();
+  } catch (error) {
+    console.error("❌ Groq API Error during Weekly Briefing generation:", error);
+    return getFallbackWeeklyBriefing();
   }
 }
 

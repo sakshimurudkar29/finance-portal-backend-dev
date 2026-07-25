@@ -4,6 +4,7 @@ import { DealStage, TaskStatus } from "@prisma/client";
 import { z } from "zod";
 import { getLeadScores } from "../services/leadScore.service";
 import { getActiveProvider } from "../services/aiProviderService";
+import { communicationIntelligenceService } from "../services/ai/communicationIntelligence.service";
 
 export const crmRouter = Router();
 
@@ -454,6 +455,107 @@ Give one specific, actionable recommendation with a reason why.`,
     );
 
     return res.json({ dealId: id, nextAction });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ─── CROSS-CHANNEL AI COMMUNICATION INTELLIGENCE ───
+
+/**
+ * @openapi
+ * /crm/communication-intelligence/{leadId}:
+ *   get:
+ *     tags: [CRM]
+ *     summary: Get cross-channel communication intelligence for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Communication intelligence payload
+ */
+crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { leadId } = req.params;
+
+    const sixtyDaysAgo = new Date();
+    sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
+
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, organizationId },
+      include: {
+        emails: {
+          where: { createdAt: { gte: sixtyDaysAgo } },
+          orderBy: { createdAt: "desc" },
+          take: 20
+        },
+        meetings: {
+          orderBy: { startTime: "desc" },
+          take: 10
+        },
+        whatsappConversations: {
+          include: {
+            messages: {
+              where: { createdAt: { gte: sixtyDaysAgo } },
+              orderBy: { createdAt: "desc" },
+              take: 30
+            }
+          }
+        }
+      }
+    });
+
+    if (!lead) return res.status(404).json({ message: "Lead not found" });
+
+    // Fetch Calls if lead has a phone number by mapping through Contact
+    let calls: any[] = [];
+    if (lead.phone) {
+      const contacts = await prisma.contact.findMany({
+        where: { organizationId, phone: lead.phone }
+      });
+      if (contacts.length > 0) {
+        const contactIds = contacts.map(c => c.id);
+        calls = await prisma.call.findMany({
+          where: { organizationId, contactId: { in: contactIds }, createdAt: { gte: sixtyDaysAgo } },
+          include: { callNotes: true },
+          orderBy: { createdAt: "desc" },
+          take: 20
+        });
+      }
+    }
+
+    const leadProfile = `Name: ${lead.name}, Phone: ${lead.phone || "N/A"}, Email: ${lead.email || "N/A"}, Status: ${lead.status}, Budget: ${lead.budget || "N/A"}`;
+    
+    const emailThreads = lead.emails.map(e => `[${e.createdAt.toISOString()}] Subject: ${e.subject} | Status: ${e.status}`).join("\n");
+    
+    const meetingNotes = lead.meetings.map(m => `[${m.startTime.toISOString()}] Title: ${m.title}`).join("\n");
+    
+    const whatsappSignals = lead.whatsappConversations.flatMap(c => 
+      c.messages.map(m => `[${m.createdAt.toISOString()}] ${m.direction}: ${m.message}`)
+    ).join("\n");
+
+    const callTranscripts = calls.map(c => `[${c.createdAt.toISOString()}] Duration: ${c.duration}s, Outcome: ${c.outcome}, Notes: ${c.notes || c.transcriptText || "None"}`).join("\n");
+
+    const intelligence = await communicationIntelligenceService.aggregateCrossChannelSignals(
+      leadProfile,
+      callTranscripts || "No recent calls",
+      whatsappSignals || "No recent WhatsApp messages",
+      emailThreads || "No recent emails",
+      meetingNotes || "No recent meetings"
+    );
+
+    return res.json(intelligence);
   } catch (err) {
     return next(err);
   }

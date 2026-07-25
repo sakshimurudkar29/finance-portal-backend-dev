@@ -8,7 +8,7 @@ import {
 } from "../services/analyticsService";
 import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
 import { fetchOvernightDashboardContext, fetchMetricComparisons } from "../services/dashboardDataService";
-import { generateMorningBriefing } from "../services/ai/dashboardBriefingService";
+import { generateMorningBriefing, generateWeeklyBriefing } from "../services/ai/dashboardBriefingService";
 import { generateDashboardAnomalies } from "../services/ai/dashboardAnomalyService";
 
 export const dashboardRouter = Router();
@@ -201,7 +201,14 @@ dashboardRouter.get(
   requireOrganization,
   async (req, res, next) => {
     try {
-      const context = await fetchOvernightDashboardContext(req.user!);
+      const isWeekly = req.query.weekly === "true";
+      const context = await fetchOvernightDashboardContext(req.user!, isWeekly ? 7 : 1);
+      
+      if (isWeekly) {
+        const briefing = await generateWeeklyBriefing(context);
+        return res.json(briefing);
+      }
+      
       const briefing = await generateMorningBriefing(context);
       return res.json(briefing);
     } catch (err) {

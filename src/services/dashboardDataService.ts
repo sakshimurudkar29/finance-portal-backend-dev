@@ -4,7 +4,7 @@ import { OvernightDashboardContext } from "./ai/dashboardBriefingService";
 import { MetricBaselineComparison } from "./ai/dashboardAnomalyService";
 import { computeRevenueDrivers } from "./analyticsService";
 
-export async function fetchOvernightDashboardContext(user: AuthPayload): Promise<OvernightDashboardContext> {
+export async function fetchOvernightDashboardContext(user: AuthPayload, days: number = 1): Promise<OvernightDashboardContext> {
   const organizationId = user.organizationId || "";
   const userId = user.userId;
   const role = user.role;
@@ -18,9 +18,9 @@ export async function fetchOvernightDashboardContext(user: AuthPayload): Promise
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setDate(yesterday.getDate() - days);
   const fortyEightHoursAgo = new Date(today);
-  fortyEightHoursAgo.setDate(fortyEightHoursAgo.getDate() - 2);
+  fortyEightHoursAgo.setDate(fortyEightHoursAgo.getDate() - (days + 1));
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
