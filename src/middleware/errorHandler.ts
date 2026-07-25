@@ -122,6 +122,9 @@ export function errorHandler(
     } satisfies ErrorResponse);
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
+     if (err.code === "P2022") {
+    console.dir(err, { depth: null });
+  }
     const appErr = mapPrismaError(err);
 
     logger.warn(

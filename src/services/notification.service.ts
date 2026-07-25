@@ -1,12 +1,15 @@
 import { prisma } from "../lib/prisma";
 import { getIO } from "../lib/socket";
 
+export type NotificationPriority = "normal" | "reminder" | "critical";
+
 export interface CreateNotificationInput {
   organizationId: string;
   userId: string;
   title: string;
   message: string;
   type: "INFO" | "SUCCESS" | "WARNING" | "ERROR";
+  priority?: NotificationPriority;
   entityType?: string;
   entityId?: string;
   deepLink?: string;
@@ -48,10 +51,9 @@ export async function createNotification(input: CreateNotificationInput) {
       title: input.title,
       message: input.message,
       type: input.type,
+      priority: input.priority ?? "normal",
       entityType: input.entityType ?? null,
       entityId: input.entityId ?? null,
-      deepLink,
-      metadata: input.metadata ?? undefined,
     },
   });
 

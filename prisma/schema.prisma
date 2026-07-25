@@ -32,6 +32,35 @@ enum TaskPriority {
   HIGH
 }
 
+enum ReminderStatus {
+  PENDING
+  SNOOZED
+  COMPLETED
+  SKIPPED
+}
+
+enum ReminderChannel {
+  EMAIL
+  WHATSAPP
+  BROWSER
+}
+
+enum ReminderRecurrence {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum FollowUpStatus {
+  PENDING
+  SCHEDULED
+  COMPLETED
+  MISSED
+  ESCALATED
+}
+
 enum ProjectStatus {
   NEW
   PLANNING
@@ -99,6 +128,8 @@ model Organization {
   savedFilters          SavedFilter[]
   tasks                 Task[]
   users                 User[]
+  reminders             Reminder[]
+  leadFollowUps         LeadFollowUp[]
   whatsAppConversations WhatsAppConversation[]
   assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
@@ -206,6 +237,10 @@ model User {
   createdLeadImports            LeadImportJob[]          @relation("LeadImportCreatedBy")
   notifications                 Notification[]           @relation("UserNotifications")
   emailAccounts                 EmailAccount[]
+  remindersCreated              Reminder[]               @relation("ReminderCreatedBy")
+  remindersAssigned             Reminder[]               @relation("ReminderAssignedTo")
+  leadFollowUpsCreated          LeadFollowUp[]           @relation("LeadFollowUpCreatedBy")
+  leadFollowUpsAssigned         LeadFollowUp[]           @relation("LeadFollowUpAssignedTo")
 
   @@index([organizationId])
 }
@@ -808,6 +843,8 @@ model Lead {
   deals                 Deal[]
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
+  reminders             Reminder[]
+  followUps             LeadFollowUp[]
   assignmentHistory     LeadAssignmentHistory[]
 
   @@index([organizationId, status])
@@ -840,6 +877,59 @@ model LeadNote {
   createdAt   DateTime @default(now())
 
   @@index([leadId, createdAt])
+}
+
+model Reminder {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leadId         String?
+  lead           Lead?             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedToId   String?
+  assignedTo     User?             @relation("ReminderAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdById    String
+  createdBy      User              @relation("ReminderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  title          String
+  message        String?
+  dueAt          DateTime
+  status         ReminderStatus   @default(PENDING)
+  channel        ReminderChannel  @default(BROWSER)
+  recurrence     ReminderRecurrence @default(NONE)
+  snoozedUntil   DateTime?
+  completedAt    DateTime?
+  metadata       Json?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([organizationId, status, dueAt])
+  @@index([leadId, status])
+  @@index([assignedToId])
+}
+
+model LeadFollowUp {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leadId         String
+  lead           Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedToId   String?
+  assignedTo     User?           @relation("LeadFollowUpAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdById    String
+  createdBy      User            @relation("LeadFollowUpCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  title          String?
+  summary        String?
+  callNotes      String?
+  meetingNotes   String?
+  nextFollowUpAt DateTime?
+  priority       TaskPriority    @default(MEDIUM)
+  status         FollowUpStatus  @default(PENDING)
+  metadata       Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([organizationId, status, nextFollowUpAt])
+  @@index([leadId, status])
+  @@index([assignedToId])
 }
 
 model LeadActivity {
@@ -1654,6 +1744,7 @@ model Notification {
   title      String
   message    String
   type       String // INFO | SUCCESS | WARNING | ERROR
+  priority   String    @default("normal") // normal | reminder | critical
   entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL | INVOICE | PAYMENT
   entityId   String?
   deepLink   String? // Frontend redirect path, e.g. /crm/leads/{leadId}
@@ -1667,6 +1758,7 @@ model Notification {
   @@index([organizationId, userId])
   @@index([userId, read])
   @@index([createdAt])
+  @@index([userId, priority])
 }
 
 enum PermissionModule {

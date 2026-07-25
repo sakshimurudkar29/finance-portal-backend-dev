@@ -59,6 +59,7 @@ import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
+import { reminderRouter } from "./routes/reminder";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
 import { roleRouter } from "./routes/role";
@@ -69,7 +70,7 @@ import { permissionMatrixRouter } from "./routes/permissionMatrix";
 import userRoleAssignmentRouter from "./routes/userRoleAssignment";
 import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
-import assignmentRuleRouter from "./routes/assignmentRule";
+// import assignmentRuleRouter from "./routes/assignmentRule";
 
 const app = express();
 const selfOrigins = new Set([
@@ -229,7 +230,7 @@ app.use("/recommendations", requireAuth, requireOrganization, recommendationRout
 app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
-app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
+// app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
@@ -325,6 +326,7 @@ app.use(
 )
 
 app.use('/tasks', requireAuth, taskRouter)
+app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
 // requireAuth is applied per-route inside emailRouter (not globally here) so
 // that GET /email/oauth/callback — hit directly by Google's browser redirect,
 // with no Authorization header — can stay public.
@@ -371,6 +373,15 @@ if (process.env.NODE_ENV !== "test") {
       .then(({ simulateIngestionRun }) => simulateIngestionRun())
       .then((result) => logger.info({ result }, "Ingestion job completed"))
       .catch((err) => logger.error({ err }, "Ingestion job failed"));
+  });
+}
+
+// Smart Reminder & Follow-up Engine - runs every minute to check due reminders
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/reminderEngine.service")
+      .then(({ runReminderEngine }) => runReminderEngine())
+      .catch((err) => logger.error({ err }, "Reminder engine job failed"));
   });
 }
 
