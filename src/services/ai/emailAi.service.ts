@@ -1,5 +1,6 @@
 import { modelRouter } from "./core/modelRouter";
 import { interpolateTemplate } from "./templates/promptRegistry";
+import { prisma } from "../../lib/prisma";
 
 export interface EmailSummaryResult {
   summaryBullets: string[];
@@ -35,13 +36,22 @@ export class EmailAiService {
     return EmailAiService.instance;
   }
 
+  private stripHtml(html: string): string {
+    return html.replace(/<[^>]*>?/gm, '').replace(/\s\s+/g, ' ').trim();
+  }
+
   /**
    * Generates a summary of an email thread
    */
   public async generateSummary(
-    emailContent: string,
-    contextPayload: string
+    emailId: string
   ): Promise<EmailSummaryResult | null> {
+    const email = await prisma.email.findUnique({ where: { id: emailId } });
+    if (!email || !email.body) return null;
+
+    const emailContent = this.stripHtml(email.body);
+    const contextPayload = `Subject: ${email.subject}\nTo: ${email.to}\nDate: ${email.createdAt.toISOString()}`;
+
     const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
       actionType: "SUMMARY",
       emailContent,
@@ -67,10 +77,22 @@ export class EmailAiService {
   /**
    * Generates context-aware reply suggestions for an email thread
    */
-  public async generateReplySuggestion(
-    emailContent: string,
-    contextPayload: string
-  ): Promise<EmailReplySuggestionResult | null> {
+  public async generateReplySuggestion(payload: {
+    emailId?: string;
+    draftContext?: string;
+    tone?: string;
+  }): Promise<EmailReplySuggestionResult | null> {
+    let emailContent = "No previous email context.";
+    let contextPayload = `Tone requested: ${payload.tone || "Any"}\nDraft context: ${payload.draftContext || "None"}`;
+
+    if (payload.emailId) {
+      const email = await prisma.email.findUnique({ where: { id: payload.emailId } });
+      if (email && email.body) {
+        emailContent = this.stripHtml(email.body);
+        contextPayload += `\nOriginal Subject: ${email.subject}\nOriginal To: ${email.to}`;
+      }
+    }
+
     const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
       actionType: "REPLY_SUGGESTION",
       emailContent,
@@ -96,10 +118,14 @@ export class EmailAiService {
   /**
    * Generates subject line suggestions for a draft email
    */
-  public async generateSubjectSuggestion(
-    emailContent: string,
-    contextPayload: string
-  ): Promise<EmailSubjectSuggestionResult | null> {
+  public async generateSubjectSuggestion(payload: {
+    threadContext?: string;
+    draftBody?: string;
+    purpose?: string;
+  }): Promise<EmailSubjectSuggestionResult | null> {
+    const emailContent = payload.threadContext ? this.stripHtml(payload.threadContext) : "No thread context.";
+    const contextPayload = `Draft body: ${payload.draftBody || "None"}\nPurpose: ${payload.purpose || "None"}`;
+
     const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
       actionType: "SUBJECT_SUGGESTION",
       emailContent,

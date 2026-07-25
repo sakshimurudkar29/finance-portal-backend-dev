@@ -64,6 +64,10 @@ export interface OvernightDashboardContext {
     understockedSkusCount: number;
     highPriorityTasksCount: number;
   };
+  aiLeadDetectionVelocity?: number;
+  topCrossChannelSignals?: string[];
+  highRiskDeals?: string[];
+  topNextBestActions?: string[];
 }
 
 export async function generateMorningBriefing(
@@ -162,7 +166,11 @@ export async function generateWeeklyBriefing(
     newLeadsCount, 
     recentDealsSummary,
     overdueTasksSummary = [],
-    urgentEmailsSummary = []
+    urgentEmailsSummary = [],
+    aiLeadDetectionVelocity = 0,
+    topCrossChannelSignals = [],
+    highRiskDeals = [],
+    topNextBestActions = []
   } = context;
 
   const systemPrompt = `
@@ -171,6 +179,10 @@ Your goal is to deliver an executive 7-day weekly rollup briefing based on the o
 
 ### Weekly Aggregated Organization Data:
 - New Leads Captured (7 days): ${newLeadsCount}
+- AI Lead Detection Velocity: ${aiLeadDetectionVelocity} leads auto-created via AI
+- Top Cross-Channel Signals: ${JSON.stringify(topCrossChannelSignals)}
+- High-Risk Deals Flagged: ${JSON.stringify(highRiskDeals)}
+- Top Rep Next-Best-Actions: ${JSON.stringify(topNextBestActions)}
 - Critical / Overdue Tasks: ${JSON.stringify(overdueTasksSummary)}
 - Urgent Communications: ${JSON.stringify(urgentEmailsSummary)}
 - Deals Pipeline Movements (7 days): ${JSON.stringify(recentDealsSummary)}

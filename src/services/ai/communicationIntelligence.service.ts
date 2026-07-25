@@ -21,6 +21,7 @@ export interface Objection {
 
 export interface MissedOpportunity {
   description: string;
+  detectedAt: string;
 }
 
 export interface NextBestAction {

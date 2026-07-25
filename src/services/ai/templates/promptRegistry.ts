@@ -236,7 +236,8 @@ Respond strictly in valid JSON matching exactly this schema:
   ],
   "missedOpportunities": [
     {
-      "description": "Delayed response (>48h) or unpitched complementary service"
+      "description": "Delayed response (>48h) or unpitched complementary service",
+      "detectedAt": "2026-07-25"
     }
   ],
   "nextBestAction": {
