@@ -87,6 +87,7 @@ model Organization {
   leads                 Lead[]
   leadScoreConfig       LeadScoreConfig?
   notifications         Notification[]
+  emailAccounts         EmailAccount[]
   marketing             MarketingSpend[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
@@ -204,6 +205,7 @@ model User {
   role                          Role                     @relation(fields: [roleId], references: [id])
   createdLeadImports            LeadImportJob[]          @relation("LeadImportCreatedBy")
   notifications                 Notification[]           @relation("UserNotifications")
+  emailAccounts                 EmailAccount[]
 
   @@index([organizationId])
 }
@@ -1200,9 +1202,16 @@ model Email {
   organizationId    String
   organization      Organization @relation(fields: [organizationId], references: [id])
   to                String
+  cc                String[]     @default([])
+  bcc               String[]     @default([])
   subject           String
   body              String
+  attachments        Json?
   providerMessageId String?
+  gmailMessageId    String?      @unique
+  gmailThreadId     String?
+  direction         String       @default("OUTBOUND") // INBOUND | OUTBOUND
+  folder            String       @default("SENT") // INBOX | SENT | DRAFTS | TRASH
   templateId        String?
   status            EmailStatus  @default(SENT)
   leadId            String?
@@ -1218,7 +1227,33 @@ model Email {
   @@index([organizationId])
   @@index([leadId])
   @@index([dealId])
+  @@index([organizationId, folder])
 }
+
+model EmailAccount {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  provider     String    @default("GMAIL")
+  emailAddress String
+  accessToken  String
+  refreshToken String
+  tokenExpiresAt DateTime
+  scope        String?
+
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, provider])
+  @@index([organizationId])
+}
+
+
+
 
 model EmailTemplate {
   id             String       @id @default(cuid())
