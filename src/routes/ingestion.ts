@@ -8,6 +8,8 @@ import { validateWebhookSignature } from "../security/webhook";
 import { detectColumns, analyzeRows, type UploadAnalysis } from "../services/fileAnalysisService";
 import { generateDataSenseReport, type DataSenseReport } from "../services/dataSenseAnalysisService";
 import { AppError, ErrorCode } from "../shared/error";
+import { processWebhookLead } from "../services/lead/webhookLeadIngestion.service";
+import { WebhookLeadSource } from "../services/lead/webhookSourceMapper.service";
 
 export const ingestionRouter = Router();
 
@@ -36,52 +38,9 @@ ingestionRouter.post("/run", async (req, res, next) => {
     return next(err);
   }
 });
+  
+/*previously ingestion/weebhook/crm endpoint code 
 
-/**
- * @openapi
- * /ingestion/webhook/crm:
- *   post:
- *     tags: [Ingestion]
- *     summary: Receive CRM webhook event
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: header
- *         name: x-zyoris-signature
- *         required: true
- *         schema:
- *           type: string
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [externalId, name, stage, amount, currency]
- *             properties:
- *               externalId:
- *                 type: string
- *               name:
- *                 type: string
- *               stage:
- *                 type: string
- *               amount:
- *                 type: number
- *               currency:
- *                 type: string
- *               closeDate:
- *                 type: string
- *                 format: date-time
- *               owner:
- *                 type: string
- *     responses:
- *       200:
- *         description: Webhook processed
- *       400:
- *         description: Missing signature
- *       401:
- *         description: Invalid signature
- */
 ingestionRouter.post("/webhook/crm", async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
@@ -134,7 +93,122 @@ ingestionRouter.post("/webhook/crm", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});     */
+
+// Refactored CRM webhook to use the common lead ingestion flow, aligning it with Facebook, Google, and Website lead webhooks.
+/**
+ * @openapi
+ * /ingestion/webhook/crm:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Receive CRM Lead webhook
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: x-zyoris-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *             properties:
+ *               name:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *                 nullable: true
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 nullable: true
+ *               company:
+ *                 type: string
+ *                 nullable: true
+ *               city:
+ *                 type: string
+ *                 nullable: true
+ *               state:
+ *                 type: string
+ *                 nullable: true
+ *               country:
+ *                 type: string
+ *                 nullable: true
+ *               language:
+ *                 type: string
+ *                 nullable: true
+ *               pinCode:
+ *                 type: string
+ *                 nullable: true
+ *               territory:
+ *                 type: string
+ *                 nullable: true
+ *               product:
+ *                 type: string
+ *                 nullable: true
+ *               budget:
+ *                 type: number
+ *                 nullable: true
+ *               note:
+ *                 type: string
+ *                 nullable: true
+ *               tags:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: CRM webhook processed successfully
+ *       400:
+ *         description: Missing webhook signature
+ *       401:
+ *         description: Invalid webhook signature
+ */
+ingestionRouter.post("/webhook/crm", async (req, res, next) => {
+  try {
+    const signature = req.headers["x-zyoris-signature"];
+
+    if (typeof signature !== "string") {
+      return next(
+        AppError.badRequest("Missing webhook signature header.")
+      );
+    }
+
+    const bodyString = JSON.stringify(req.body);
+
+    if (!validateWebhookSignature(bodyString, signature)) {
+      return next(
+        new AppError(
+          ErrorCode.UNAUTHORIZED,
+          "Invalid webhook signature.",
+          401
+        )
+      );
+    }
+
+    const lead = await processWebhookLead({
+      organizationId: req.user!.organizationId!,
+      createdById: req.user!.userId,
+      source: "CRM" as WebhookLeadSource,
+      payload: req.body,
+    });
+
+    return res.json({
+      status: "ok",
+      source: "CRM",
+      lead,
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
+
 
 /**
  * @openapi
@@ -335,6 +409,201 @@ ingestionRouter.get("/summary", async (req, res, next) => {
       expenseCount,
       marketingCount,
       inventoryCount,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /ingestion/webhook/facebook-leads:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Receive Facebook Lead Ads webhook
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: x-zyoris-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Facebook webhook processed
+ *       400:
+ *         description: Missing signature
+ *       401:
+ *         description: Invalid signature
+ */
+ingestionRouter.post("/webhook/facebook-leads", async (req, res, next) => {
+  try {
+    const signature = req.headers["x-zyoris-signature"];
+
+    if (typeof signature !== "string") {
+      return next(AppError.badRequest("Missing webhook signature header."));
+    }
+
+    const bodyString = JSON.stringify(req.body);
+
+    if (!validateWebhookSignature(bodyString, signature)) {
+      return next(
+        new AppError(
+          ErrorCode.UNAUTHORIZED,
+          "Invalid webhook signature.",
+          401
+        )
+      );
+    }
+
+    const lead = await processWebhookLead({
+      organizationId: req.user!.organizationId!,
+      createdById: req.user!.userId,
+      source: "FACEBOOK" as WebhookLeadSource,
+      payload: req.body,
+    });
+
+    return res.json({
+      status: "ok",
+      source: "FACEBOOK",
+      lead,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /ingestion/webhook/google-leads:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Receive Google Lead Forms webhook
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: x-zyoris-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Google webhook processed
+ *       400:
+ *         description: Missing signature
+ *       401:
+ *         description: Invalid signature
+ */
+ingestionRouter.post("/webhook/google-leads", async (req, res, next) => {
+  try {
+    const signature = req.headers["x-zyoris-signature"];
+
+    if (typeof signature !== "string") {
+      return next(AppError.badRequest("Missing webhook signature header."));
+    }
+
+    const bodyString = JSON.stringify(req.body);
+
+    if (!validateWebhookSignature(bodyString, signature)) {
+      return next(
+        new AppError(
+          ErrorCode.UNAUTHORIZED,
+          "Invalid webhook signature.",
+          401
+        )
+      );
+    }
+
+    const lead = await processWebhookLead({
+      organizationId: req.user!.organizationId!,
+      createdById: req.user!.userId,
+      source: "GOOGLE" as WebhookLeadSource,
+      payload: req.body,
+    });
+
+    return res.json({
+      status: "ok",
+      source: "GOOGLE",
+      lead,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /ingestion/webhook/website-form:
+ *   post:
+ *     tags: [Ingestion]
+ *     summary: Receive Website/Landing Page lead form webhook
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: x-zyoris-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Website webhook processed
+ *       400:
+ *         description: Missing signature
+ *       401:
+ *         description: Invalid signature
+ */
+ingestionRouter.post("/webhook/website-form", async (req, res, next) => {
+  try {
+    const signature = req.headers["x-zyoris-signature"];
+
+    if (typeof signature !== "string") {
+      return next(AppError.badRequest("Missing webhook signature header."));
+    }
+
+    const bodyString = JSON.stringify(req.body);
+
+    if (!validateWebhookSignature(bodyString, signature)) {
+      return next(
+        new AppError(
+          ErrorCode.UNAUTHORIZED,
+          "Invalid webhook signature.",
+          401
+        )
+      );
+    }
+
+    const lead = await processWebhookLead({
+      organizationId: req.user!.organizationId!,
+      createdById: req.user!.userId,
+      source: "WEBSITE" as WebhookLeadSource,
+      payload: req.body,
+    });
+
+    return res.json({
+      status: "ok",
+      source: "WEBSITE",
+      lead,
     });
   } catch (err) {
     return next(err);
