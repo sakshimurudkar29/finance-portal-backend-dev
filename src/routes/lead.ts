@@ -38,7 +38,7 @@ import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadV
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
 import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
 import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
-import { assignLeadByRule } from "../services/assignmentEngine.service";
+
 import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
 import { assignmentRulesService } from "../services/lead/assignmentRules.service";
 import { getLeadAssignmentHistoryController } from "../controllers/assignmentHistory.controller";
@@ -326,11 +326,12 @@ leadsRouter.post("/create-leads",
       });
 
       try {
-        await assignLeadByRule({
-          leadId: created!.id,
+        await assignmentRulesService.executeAssignmentRule(
           organizationId,
-          createdById: user.userId,
-        });
+          created!.id,
+          undefined,
+          user.userId
+        );
 
         await runAutomation(AutomationTrigger.LEAD_CREATED, {
           leadId: created!.id,
