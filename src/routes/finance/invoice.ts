@@ -7,6 +7,8 @@ import {
   calculateInvoiceTotals,
   updateInvoiceStatus,
 } from "../../services/finance/invoiceService";
+import { buildActivity } from "../../lib/activityLogger";
+import { resolveInvoiceEntity } from "../../services/activityHelper.service";
 
 export const invoiceRouter = Router();
 
@@ -41,6 +43,34 @@ async function validateClient(clientId: string, organizationId: string) {
 
   if (!client) {
     throw AppError.badRequest("Invalid clientId.");
+  }
+}
+
+async function logInvoiceActivity(
+  invoiceId: string,
+  organizationId: string,
+  userId: string,
+  type: string,
+  message: string,
+  metadata: Record<string, any> = {}
+) {
+  try {
+    const entity = await resolveInvoiceEntity(invoiceId, organizationId);
+    if (entity) {
+      await prisma.activity.create({
+        data: buildActivity({
+          organizationId,
+          entityType: entity.entityType,
+          entityId: entity.entityId,
+          type,
+          message,
+          userId,
+          metadata: { ...metadata, invoiceId },
+        }),
+      });
+    }
+  } catch (e) {
+    console.error("Failed to log invoice activity:", e);
   }
 }
 
@@ -121,6 +151,18 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
       },
     });
 
+    // Log timeline activity for invoice update
+    if (input.status && input.status !== invoice.status) {
+      await logInvoiceActivity(
+        invoice.id,
+        req.user!.organizationId!,
+        req.user!.userId,
+        "INVOICE_STATUS_CHANGED",
+        `Invoice status changed from ${invoice.status} to ${input.status}`,
+        { fromStatus: invoice.status, toStatus: input.status }
+      );
+    }
+
     return res.json(updatedInvoice);
   } catch (err) {
     next(err);
@@ -196,6 +238,16 @@ invoiceRouter.post("/create", async (req, res, next) => {
         items: true,
       },
     });
+
+    // Log timeline activity for invoice creation
+    await logInvoiceActivity(
+      invoice.id,
+      organizationId,
+      req.user!.userId,
+      "INVOICE_CREATED",
+      `Invoice created for ${input.clientName} (${input.status})`,
+      { status: input.status }
+    );
 
     return res.status(201).json(invoice);
   } catch (err) {
