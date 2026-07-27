@@ -117,6 +117,7 @@ model Organization {
   leadScoreConfig       LeadScoreConfig?
   notifications         Notification[]
   emailAccounts         EmailAccount[]
+  scheduledEmails       ScheduledEmail[]
   marketing             MarketingSpend[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
@@ -1356,6 +1357,36 @@ model EmailTemplate {
   updatedAt      DateTime     @updatedAt
 
   @@index([organizationId])
+}
+
+model ScheduledEmail {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  to           String
+  cc           String[] @default([])
+  bcc          String[] @default([])
+  subject      String
+  body         String
+  templateId   String?
+  attachments  Json?
+
+  leadId    String?
+  dealId    String?
+  contactId String?
+
+  scheduledAt  DateTime
+  status       String    @default("PENDING") // PENDING | SENT | FAILED | CANCELLED
+  sentEmailId  String?
+  errorMessage String?
+  createdById  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([status, scheduledAt])
 }
 
 enum WhatsAppDirection {

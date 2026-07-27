@@ -385,4 +385,12 @@ if (process.env.NODE_ENV !== "test") {
   });
 }
 
+// Scheduled email sender - runs every minute to send due ScheduledEmail records
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/scheduledEmailProcessor.service")
+      .then(({ processDueScheduledEmails }) => processDueScheduledEmails())
+      .catch((err) => logger.error({ err }, "Scheduled email processor job failed"));
+  });
+}
 export default app;
