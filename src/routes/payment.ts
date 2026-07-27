@@ -16,10 +16,39 @@ import { razorpay } from "../lib/razorpay";
 import { paymentRateLimiter } from "../middleware/paymentRateLimit";
 import { config } from "../shared/config";
 import { paymentRecoveryMetrics } from "../services/payment/paymentRecovery.service";
+import { buildActivity } from "../lib/activityLogger";
+import { resolveInvoiceEntity } from "../services/activityHelper.service";
 
 export const paymentRouter = Router();
 
 const PAYMENT_EXPIRY_MS = config.payments.expiryMs;
+
+async function logPaymentActivity(
+  invoiceId: string,
+  organizationId: string,
+  type: string,
+  message: string,
+  metadata: Record<string, any> = {}
+) {
+  try {
+    const entity = await resolveInvoiceEntity(invoiceId, organizationId);
+    if (entity) {
+      await prisma.activity.create({
+        data: buildActivity({
+          organizationId,
+          entityType: entity.entityType,
+          entityId: entity.entityId,
+          type,
+          message,
+          userId: undefined,
+          metadata: { ...metadata, invoiceId },
+        }),
+      });
+    }
+  } catch (e) {
+    console.error("Failed to log payment activity:", e);
+  }
+}
 
 /**
  * @openapi
@@ -291,6 +320,15 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
     });
     await recordPaymentEvent({ paymentId: updatedPayment.id, previousStatus: existingPayment.status, status: PaymentStatus.PAID, source: PaymentEventSource.VERIFY, message: "Payment verified successfully" });
 
+    // Log timeline activity for payment verification
+    await logPaymentActivity(
+      invoiceId,
+      req.user!.organizationId!,
+      "PAYMENT_VERIFIED",
+      `Payment of ${existingPayment.amount} ${existingPayment.currency} verified successfully`,
+      { amount: existingPayment.amount, currency: existingPayment.currency, razorpayPaymentId: paymentId }
+    );
+
     return res.json({
       success: true,
       message: "Payment verified successfully.",
@@ -498,6 +536,29 @@ paymentRouter.post("/webhook", async (req, res) => {
           status: "PAID",
         },
       });
+
+      // Log timeline activity for webhook payment capture
+      try {
+        const capturedInvoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { organizationId: true } });
+        if (capturedInvoice) {
+          const entityRes = await resolveInvoiceEntity(invoiceId, capturedInvoice.organizationId);
+          if (entityRes) {
+            await prisma.activity.create({
+              data: buildActivity({
+                organizationId: capturedInvoice.organizationId,
+                entityType: entityRes.entityType,
+                entityId: entityRes.entityId,
+                type: "PAYMENT_CAPTURED",
+                message: "Payment captured via webhook",
+                userId: undefined,
+                metadata: { razorpayPaymentId: entity.id, invoiceId, event: "payment.captured" },
+              }),
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to log webhook payment capture activity:", e);
+      }
     }
 
     if (event === "payment.failed") {
@@ -516,6 +577,28 @@ paymentRouter.post("/webhook", async (req, res) => {
         },
       });
 
+      // Log timeline activity for webhook payment failure
+      try {
+        const failedInvoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { organizationId: true } });
+        if (failedInvoice) {
+          const entityRes = await resolveInvoiceEntity(invoiceId, failedInvoice.organizationId);
+          if (entityRes) {
+            await prisma.activity.create({
+              data: buildActivity({
+                organizationId: failedInvoice.organizationId,
+                entityType: entityRes.entityType,
+                entityId: entityRes.entityId,
+                type: "PAYMENT_FAILED",
+                message: "Payment failed via webhook",
+                userId: undefined,
+                metadata: { razorpayPaymentId: entity.id, invoiceId, event: "payment.failed" },
+              }),
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to log webhook payment failure activity:", e);
+      }
     }
 
     await prisma.paymentWebhookEvent.update({
@@ -775,6 +858,15 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
     if (retryPayment) {
       await recordPaymentEvent({ paymentId: retryPayment.id, status: PaymentStatus.CREATED, source: PaymentEventSource.RETRY, message: "Retry requested" });
     }
+
+    // Log timeline activity for payment retry
+    await logPaymentActivity(
+      invoiceWithItems.id,
+      req.user!.organizationId!,
+      "PAYMENT_RETRY",
+      "Payment retry initiated for invoice",
+      { amount: totalAmount }
+    );
 
     return res.json({
       success: true,
