@@ -43,7 +43,6 @@ function resolveDeepLink(entityType?: string, entityId?: string, explicitDeepLin
 
 export async function createNotification(input: CreateNotificationInput) {
   const deepLink = resolveDeepLink(input.entityType, input.entityId, input.deepLink);
-
   const notification = await prisma.notification.create({
     data: {
       organizationId: input.organizationId,
@@ -54,6 +53,8 @@ export async function createNotification(input: CreateNotificationInput) {
       priority: input.priority ?? "normal",
       entityType: input.entityType ?? null,
       entityId: input.entityId ?? null,
+      deepLink,
+      metadata: input.metadata ?? undefined,
     },
   });
 
