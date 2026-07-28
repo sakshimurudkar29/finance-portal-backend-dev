@@ -71,6 +71,7 @@ import userRoleAssignmentRouter from "./routes/userRoleAssignment";
 import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
 // import assignmentRuleRouter from "./routes/assignmentRule";
+import { webhookRouter } from "./routes/webhook";
 
 const app = express();
 const selfOrigins = new Set([
@@ -250,6 +251,7 @@ app.use("/permission-matrix", requireAuth, requireOrganization, permissionMatrix
 app.use("/user-role-assignment", requireAuth, requireOrganization, userRoleAssignmentRouter);
 app.use("/role-overview", requireAuth, requireOrganization, roleHierarchyRouter);
 app.use("/rbac-metrics", requireAuth, requireOrganization, rbacMetricsRouter);
+app.use("/webhooks", webhookRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
