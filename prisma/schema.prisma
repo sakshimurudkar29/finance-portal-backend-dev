@@ -1498,6 +1498,9 @@ model Meeting {
 
   location    String?
   meetingLink String?
+  provider    String? // GOOGLE_MEET | ZOOM | TEAMS
+  joinUrl     String?
+  recordingUrl String?
 
   attendees Json?
 
