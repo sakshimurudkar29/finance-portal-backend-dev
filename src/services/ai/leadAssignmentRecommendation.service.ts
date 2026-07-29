@@ -57,6 +57,8 @@ export class LeadAssignmentRecommendationService {
     const reps = await prisma.user.findMany({
       where: {
         organizationId,
+        isActive: true,
+        isSuspended: false,
       },
       select: {
         id: true,
@@ -167,7 +169,9 @@ export class LeadAssignmentRecommendationService {
 
       if (aiResponse.success && aiResponse.data) {
         const data = aiResponse.data;
-        const recommendedRepId = data.recommendedRepId || topReps[0].repId;
+        const recommendedRepId = topReps.some((rep) => rep.repId === data.recommendedRepId)
+          ? data.recommendedRepId
+          : topReps[0].repId;
 
         // Merge AI rationales with numeric scores
         if (Array.isArray(data.rankings)) {
