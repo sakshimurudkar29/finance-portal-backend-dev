@@ -468,6 +468,11 @@ Give one specific, actionable recommendation with a reason why.`,
  *   get:
  *     tags: [CRM]
  *     summary: Get cross-channel communication intelligence for a lead
+ *     description: |
+ *       Aggregates communication history (WhatsApp, Email, Calls, Meetings, internal notes,
+ *       and tasks) from the last 60 days for the given lead and generates AI-derived
+ *       intelligence: buying probability, risk indicators, recommended next action,
+ *       suggested follow-up date, pending commitments, and a communication summary.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -479,6 +484,125 @@ Give one specific, actionable recommendation with a reason why.`,
  *     responses:
  *       200:
  *         description: Communication intelligence payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 intent:
+ *                   type: string
+ *                   enum: [HIGH_INTENT, EXPLORATORY, PRICE_SHOPPING, STALLED]
+ *                 intentExplanation:
+ *                   type: string
+ *                 mood:
+ *                   type: string
+ *                   enum: [ENTHUSIASTIC, SATISFIED, NEUTRAL, FRUSTRATED, ANXIOUS]
+ *                 moodDrivers:
+ *                   type: string
+ *                 buyingProbability:
+ *                   type: number
+ *                   description: 0-100 lead score / buying probability
+ *                 probabilityFactors:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 urgency:
+ *                   type: string
+ *                   enum: [CRITICAL, HIGH, MEDIUM, LOW]
+ *                 urgencyTriggers:
+ *                   type: string
+ *                 risk:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       riskLevel:
+ *                         type: string
+ *                         enum: [HIGH, MEDIUM, LOW]
+ *                       description:
+ *                         type: string
+ *                       sourceChannel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                 keyDates:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       date:
+ *                         type: string
+ *                       event:
+ *                         type: string
+ *                       significance:
+ *                         type: string
+ *                 objections:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       objection:
+ *                         type: string
+ *                       channel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL]
+ *                       status:
+ *                         type: string
+ *                         enum: [UNRESOLVED, ADDRESSED]
+ *                 missedOpportunities:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       description:
+ *                         type: string
+ *                       detectedAt:
+ *                         type: string
+ *                 nextBestAction:
+ *                   type: object
+ *                   properties:
+ *                     actionTitle:
+ *                       type: string
+ *                     detailedRationale:
+ *                       type: string
+ *                     recommendedChannel:
+ *                       type: string
+ *                       enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                     priority:
+ *                       type: string
+ *                       enum: [URGENT, NORMAL]
+ *                 suggestedFollowUp:
+ *                   type: object
+ *                   description: Recommended date/timeframe for the next follow-up
+ *                   properties:
+ *                     date:
+ *                       type: string
+ *                     reason:
+ *                       type: string
+ *                 pendingCommitments:
+ *                   type: array
+ *                   description: Unanswered questions or outstanding commitments from either side
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       description:
+ *                         type: string
+ *                       raisedBy:
+ *                         type: string
+ *                         enum: [CLIENT, REP]
+ *                       channel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                       detectedAt:
+ *                         type: string
+ *                 summary:
+ *                   type: string
+ *                   description: Concise summary of the overall communication history and current relationship state
+ *       400:
+ *         description: Organization missing or invalid leadId
+ *       404:
+ *         description: Lead not found
+ *       502:
+ *         description: Communication intelligence generation failed (AI service error)
  */
 crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
   try {
@@ -488,6 +612,10 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
 
     const organizationId = req.user.organizationId;
     const { leadId } = req.params;
+
+    if (!leadId || typeof leadId !== "string") {
+      return res.status(400).json({ message: "A valid leadId is required" });
+    }
 
     const sixtyDaysAgo = new Date();
     sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
@@ -512,6 +640,14 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
               take: 30
             }
           }
+        },
+        notes: {
+          orderBy: { createdAt: "desc" },
+          take: 20
+        },
+        tasks: {
+          orderBy: { createdAt: "desc" },
+          take: 20
         }
       }
     });
@@ -536,24 +672,36 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
     }
 
     const leadProfile = `Name: ${lead.name}, Phone: ${lead.phone || "N/A"}, Email: ${lead.email || "N/A"}, Status: ${lead.status}, Budget: ${lead.budget || "N/A"}`;
-    
+
     const emailThreads = lead.emails.map(e => `[${e.createdAt.toISOString()}] Subject: ${e.subject} | Status: ${e.status}`).join("\n");
-    
+
     const meetingNotes = lead.meetings.map(m => `[${m.startTime.toISOString()}] Title: ${m.title}`).join("\n");
-    
-    const whatsappSignals = lead.whatsappConversations.flatMap(c => 
+
+    const whatsappSignals = lead.whatsappConversations.flatMap(c =>
       c.messages.map(m => `[${m.createdAt.toISOString()}] ${m.direction}: ${m.message}`)
     ).join("\n");
 
     const callTranscripts = calls.map(c => `[${c.createdAt.toISOString()}] Duration: ${c.duration}s, Outcome: ${c.outcome}, Notes: ${c.notes || c.transcriptText || "None"}`).join("\n");
+
+    const internalNotes = lead.notes.map(n => `[${n.createdAt.toISOString()}] ${n.note}`).join("\n");
+
+    const tasksText = lead.tasks.map(t => `[${t.createdAt.toISOString()}] ${t.title} - Status: ${t.status}${t.dueDate ? `, Due: ${t.dueDate.toISOString()}` : ""}`).join("\n");
 
     const intelligence = await communicationIntelligenceService.aggregateCrossChannelSignals(
       leadProfile,
       callTranscripts || "No recent calls",
       whatsappSignals || "No recent WhatsApp messages",
       emailThreads || "No recent emails",
-      meetingNotes || "No recent meetings"
+      meetingNotes || "No recent meetings",
+      internalNotes || "No internal notes",
+      tasksText || "No open tasks"
     );
+
+    if (!intelligence) {
+      return res.status(502).json({
+        message: "Communication intelligence generation failed. Please try again shortly.",
+      });
+    }
 
     return res.json(intelligence);
   } catch (err) {

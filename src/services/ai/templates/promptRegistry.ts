@@ -180,9 +180,9 @@ Respond strictly in valid JSON matching exactly this schema:
   COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE: {
     key: "COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE",
     description: "Synthesizes multi-channel logs (Calls, WhatsApp, Emails, Meetings) into cross-channel intent, mood, buying probability, urgency, risks, and next-best actions.",
-    expectedVariables: ["leadProfile", "callTranscripts", "whatsappSignals", "emailThreads", "meetingNotes"],
+    expectedVariables: ["leadProfile", "callTranscripts", "whatsappSignals", "emailThreads", "meetingNotes", "internalNotes", "tasks"],
     template: `You are ZY, the Cross-Channel AI Communication Intelligence Engine inside Zyoris.
-Your task is to aggregate and synthesize multi-channel interactions over the past 60 days for this client across Calls, WhatsApp, Emails, and Meetings to compute comprehensive behavioral signals.
+Your task is to aggregate and synthesize multi-channel interactions over the past 60 days for this client across Calls, WhatsApp, Emails, Meetings, internal notes, and tasks to compute comprehensive behavioral signals.
 
 ### Client / Lead Profile:
 {{leadProfile}}
@@ -198,6 +198,12 @@ Your task is to aggregate and synthesize multi-channel interactions over the pas
 
 ### 4. Meeting Notes & Outcomes:
 {{meetingNotes}}
+
+### 5. Internal Notes:
+{{internalNotes}}
+
+### 6. Open/Recent Tasks:
+{{tasks}}
 
 ### Output Requirement:
 Respond strictly in valid JSON matching exactly this schema:
@@ -240,12 +246,25 @@ Respond strictly in valid JSON matching exactly this schema:
       "detectedAt": "2026-07-25"
     }
   ],
-  "nextBestAction": {
+ "nextBestAction": {
     "actionTitle": "Clear, specific immediate recommended action for the representative",
     "detailedRationale": "Why this action has the highest probability of moving the deal forward right now",
     "recommendedChannel": "CALL" | "WHATSAPP" | "EMAIL" | "MEETING",
     "priority": "URGENT" | "NORMAL"
-  }
+  },
+  "suggestedFollowUp": {
+    "date": "2026-07-30",
+    "reason": "Why this specific date/timeframe is recommended for the next follow-up"
+  },
+  "pendingCommitments": [
+    {
+      "description": "An unanswered question or commitment made by the rep or client that is still outstanding",
+      "raisedBy": "CLIENT" | "REP",
+      "channel": "CALL" | "WHATSAPP" | "EMAIL" | "MEETING",
+      "detectedAt": "2026-07-25"
+    }
+  ],
+  "summary": "A concise 2-4 sentence summary of the overall communication history and current state of this relationship"
 }`,
   },
 
