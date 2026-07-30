@@ -443,10 +443,12 @@ You are performing email assistance of type: {{actionType}}.
 ### Output Requirement:
 If actionType is "SUMMARY", respond strictly with valid JSON:
 {
-  "summaryBullets": ["bullet 1", "bullet 2", "bullet 3"],
-  "sentiment": "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT",
-  "actionRequired": true,
-  "deadlineDetected": "string or null"
+  "mainDiscussionPoints": ["discussion point"],
+  "decisionsMade": ["decision, or an empty array"],
+  "outstandingQuestions": ["unanswered question, or an empty array"],
+  "actionItems": ["owner/action if stated, or an empty array"],
+  "nextRecommendedSteps": ["practical next step"],
+  "sentiment": "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT"
 }
 
 If actionType is "REPLY_SUGGESTION", respond strictly with valid JSON:
@@ -461,11 +463,9 @@ If actionType is "REPLY_SUGGESTION", respond strictly with valid JSON:
 If actionType is "SUBJECT_SUGGESTION", respond strictly with valid JSON:
 {
   "subjectLines": [
-    { "subject": "Option 1: Clear & Urgent", "rationale": "Why this works best for high open rate" },
-    { "subject": "Option 2: Value-Focused", "rationale": "Why this works best for value alignment" },
-    { "subject": "Option 3: Concise Inquiry", "rationale": "Why this works best for quick response" },
-    { "subject": "Option 4: Action Required", "rationale": "Why this works best for deadlines" },
-    { "subject": "Option 5: Follow-up & Next Steps", "rationale": "Why this works best for continuity" }
+    { "subject": "Clear professional subject", "rationale": "Why it fits", "confidence": 0.91 },
+    { "subject": "Alternative professional subject", "rationale": "Why it fits", "confidence": 0.84 },
+    { "subject": "Another concise option", "rationale": "Why it fits", "confidence": 0.78 }
   ]
 }`,
   },
