@@ -38,10 +38,13 @@ import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadV
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
 import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
 import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
-
 import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
 import { assignmentRulesService } from "../services/lead/assignmentRules.service";
 import { getLeadAssignmentHistoryController } from "../controllers/assignmentHistory.controller";
+import { getLeadShareSchema, exportLeadSharePdfSchema } from "../validators/lead.validator";
+import { buildLeadSharePayload } from "../services/leadShare.service";
+import { exportLeadSharePdf } from "../services/leadPdf.service";
+import { getLeadById } from "../services/lead.service";
 
 export const leadsRouter = Router();
 
@@ -517,8 +520,10 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
  * @openapi
  * /leads/get-lead/{leadId}:
  *   get:
- *     tags: [Leads]
+ *     tags:
+ *       - Leads
  *     summary: Get lead details by ID
+ *     description: Returns complete lead details including tags, notes, activities, status history, assignments, deals, follow-ups, reminders, meetings, tasks, emails, and WhatsApp conversations.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -527,39 +532,45 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
  *         required: true
  *         schema:
  *           type: string
+ *         description: Lead ID
  *     responses:
  *       200:
- *         description: Lead details
+ *         description: Lead retrieved successfully.
+ *       403:
+ *         description: You do not have permission to read leads.
  *       404:
- *         description: Lead not found
+ *         description: Lead not found.
  */
 leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
+
     if (!canReadLeads(user)) {
-      return next(AppError.forbidden("You do not have permission to read leads."));
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
     }
-    const organizationId = user.organizationId!;
+
     const { leadId } = req.params;
 
-    const where: Prisma.LeadWhereInput = {
-      ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
-      id: leadId,
-    };
+    const lead = await getLeadById(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
 
-    const lead = await prisma.lead.findFirst({
-      where,
-      include: {
-        tags: true,
-        notes: { orderBy: { createdAt: "desc" } },
-        activities: { orderBy: { createdAt: "desc" } },
-        statusHistory: { orderBy: { changedAt: "desc" } },
-        assignments: { orderBy: { assignedAt: "desc" } },
-        assignedTo: { select: { id: true, name: true, email: true } },
-      },
-    });
+    if (!lead) {
+      return next(
+        AppError.notFound(
+          "Lead not found.",
+          ErrorCode.LEAD_NOT_FOUND
+        )
+      );
+    }
 
-    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
     return res.json(lead);
   } catch (err) {
     return next(err);
@@ -3980,3 +3991,121 @@ leadsRouter.get(
   "/assignment-history",
   getLeadAssignmentHistoryController
 );
+
+/**
+ * @openapi
+ * /leads/{leadId}/share:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Get structured lead share payload
+ *     description: Returns a structured lead payload that can be shared or exported.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead share payload
+ *       404:
+ *         description: Lead not found
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.get("/:leadId/share", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const { leadId } = getLeadShareSchema.parse(req.params);
+
+    const payload = await buildLeadSharePayload(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
+
+    return res.json(payload);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{leadId}/share/pdf:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Export lead as PDF
+ *     description: Generates and downloads a PDF containing the lead details.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: PDF generated successfully.
+ *         content:
+ *           application/pdf:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       404:
+ *         description: Lead not found
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.post("/:leadId/share/pdf", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const { leadId } =
+      exportLeadSharePdfSchema.parse(req.params);
+
+    const pdf = await exportLeadSharePdf(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
+
+    res.setHeader(
+      "Content-Type",
+      "application/pdf"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="lead-${leadId}.pdf"`
+    );
+
+    return res.send(pdf);
+  } catch (err) {
+    return next(err);
+  }
+});

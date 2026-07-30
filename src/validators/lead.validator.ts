@@ -540,11 +540,31 @@ export const bulkDeleteLeadSchema = z.object({
     .max(500),
 });
 
+export const getLeadShareSchema = z.object({
+  leadId: z
+    .string()
+    .trim()
+    .min(1),
+});
+
+export const exportLeadSharePdfSchema = z.object({
+  leadId: z
+    .string()
+    .trim()
+    .min(1),
+});
+
 /**
  * --------------------------------------------------
  * Exported Types
  * --------------------------------------------------
  */
+export type GetLeadShareInput =
+  z.infer<typeof getLeadShareSchema>;
+
+export type ExportLeadSharePdfInput =
+  z.infer<typeof exportLeadSharePdfSchema>;
+  
 export type BulkAssignLeadInput =
   z.infer<typeof bulkAssignLeadSchema>;
 
