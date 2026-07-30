@@ -61,6 +61,7 @@ const swaggerDefinition = {
     { name: "HR", description: "Human Resource management",},
     { name: "Reminders", description: "Smart reminder and notification management" },
     { name: "Lead Follow-ups", description: "Lead follow-up timeline and tracking" },
+    { name: "Email", description: "Email sending, thread management, and AI assistance" },
   ],
 };
 

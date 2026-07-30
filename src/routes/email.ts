@@ -871,6 +871,66 @@ function aiFailure(error: unknown, operation: string): AppError {
   return new AppError(ErrorCode.INTERNAL_ERROR, "Unable to generate AI content. Please try again.", 502);
 }
 
+/**
+ * @openapi
+ * /email/ai-reply-suggestion:
+ *   post:
+ *     tags: [Email]
+ *     summary: Generate AI reply suggestions for an email thread
+ *     description: Resolves the full organization-scoped email thread from an email ID or Gmail thread ID and returns ready-to-send, context-aware replies.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               emailId:
+ *                 type: string
+ *                 description: Local Email record ID
+ *               threadId:
+ *                 type: string
+ *                 description: Gmail thread ID
+ *               draftContext:
+ *                 type: string
+ *                 maxLength: 10000
+ *               tone:
+ *                 type: string
+ *                 example: Professional and concise
+ *             anyOf:
+ *               - required: [emailId]
+ *               - required: [threadId]
+ *     responses:
+ *       200:
+ *         description: Reply suggestions generated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     threadId: { type: string }
+ *                     messageCount: { type: integer }
+ *                     suggestions:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           tone: { type: string }
+ *                           subject: { type: string }
+ *                           body: { type: string }
+ *                 meta: { type: object }
+ *       400: { description: Invalid request or organization missing }
+ *       401: { description: Unauthorized }
+ *       404: { description: Email or thread not found }
+ *       502: { description: AI provider failed }
+ *       504: { description: AI provider timed out }
+ */
 /** Generate contextual, ready-to-send reply options for an email or Gmail thread. */
 emailRouter.post("/ai-reply-suggestion", requireAuth, async (req, res, next) => {
   try {
@@ -888,6 +948,51 @@ emailRouter.post("/ai-reply-suggestion", requireAuth, async (req, res, next) => 
   }
 });
 
+/**
+ * @openapi
+ * /email/{id}/ai-summary:
+ *   post:
+ *     tags: [Email]
+ *     summary: Generate an AI summary of an email thread
+ *     description: Uses the complete organization-scoped email or Gmail thread, while bounding long thread context for efficient generation.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: Local Email record ID or Gmail thread ID
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Thread summary generated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     threadId: { type: string }
+ *                     messageCount: { type: integer }
+ *                     summary:
+ *                       type: object
+ *                       properties:
+ *                         mainDiscussionPoints: { type: array, items: { type: string } }
+ *                         decisionsMade: { type: array, items: { type: string } }
+ *                         outstandingQuestions: { type: array, items: { type: string } }
+ *                         actionItems: { type: array, items: { type: string } }
+ *                         nextRecommendedSteps: { type: array, items: { type: string } }
+ *                         sentiment: { type: string, enum: [POSITIVE, NEUTRAL, NEGATIVE, URGENT] }
+ *                 meta: { type: object }
+ *       400: { description: Invalid request or organization missing }
+ *       401: { description: Unauthorized }
+ *       404: { description: Email or thread not found }
+ *       502: { description: AI provider failed }
+ *       504: { description: AI provider timed out }
+ */
 /** Generate a structured summary for the full email or Gmail thread containing :id. */
 emailRouter.post("/:id/ai-summary", requireAuth, async (req, res, next) => {
   try {
@@ -902,6 +1007,51 @@ emailRouter.post("/:id/ai-summary", requireAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /email/ai-subject-suggestion:
+ *   post:
+ *     tags: [Email]
+ *     summary: Generate AI subject line suggestions for an email draft
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [draftBody]
+ *             properties:
+ *               draftBody: { type: string, maxLength: 50000 }
+ *               threadContext: { type: string, maxLength: 50000 }
+ *               purpose: { type: string, maxLength: 500 }
+ *     responses:
+ *       200:
+ *         description: Subject suggestions generated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     subjectLines:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           subject: { type: string }
+ *                           rationale: { type: string }
+ *                           confidence: { type: number, format: float }
+ *                 meta: { type: object }
+ *       400: { description: Invalid request or organization missing }
+ *       401: { description: Unauthorized }
+ *       502: { description: AI provider failed }
+ *       504: { description: AI provider timed out }
+ */
 /** Generate professional subjects for a new email draft. */
 emailRouter.post("/ai-subject-suggestion", requireAuth, async (req, res, next) => {
   try {
