@@ -448,12 +448,21 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         },
       });
 
-    const organizationId = existingConversation?.organizationId;
+    let organizationId = existingConversation?.organizationId;
+
+    // FIX: Fallback to the primary organization if the Meta Phone ID isn't registered to a conversation yet.
+    // This allows testing and receiving the very first inbound message.
+    if (!organizationId) {
+      const fallbackOrg = await prisma.organization.findFirst();
+      if (fallbackOrg) {
+        organizationId = fallbackOrg.id;
+      }
+    }
 
     if (!organizationId) {
       return res.status(400).json({
         success: false,
-        message: 'Webhook received for unknown WhatsApp phone number',
+        message: 'Webhook received for unknown WhatsApp phone number, and no organizations found in DB',
       });
     }
 
