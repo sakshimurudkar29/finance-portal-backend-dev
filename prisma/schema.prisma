@@ -117,6 +117,9 @@ model Organization {
   leadScoreConfig       LeadScoreConfig?
   notifications         Notification[]
   emailAccounts         EmailAccount[]
+  scheduledEmails       ScheduledEmail[]
+  reminders             Reminder[]
+  leadFollowUps         LeadFollowUp[]
   marketing             MarketingSpend[]
   meetings              Meeting[]
   teamMessages          TeamMessage[]
@@ -128,8 +131,6 @@ model Organization {
   savedFilters          SavedFilter[]
   tasks                 Task[]
   users                 User[]
-  reminders             Reminder[]
-  leadFollowUps         LeadFollowUp[]
   whatsAppConversations WhatsAppConversation[]
   assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
@@ -854,6 +855,7 @@ model Lead {
   @@index([phone])
   @@index([organizationId, createdAt, id]) //Cursor Pagination Index
   @@index([organizationId, status, createdAt, id]) //Faster filtering by status
+  @@unique([organizationId, phone])
 }
 
 model LeadTag {
@@ -880,26 +882,26 @@ model LeadNote {
 }
 
 model Reminder {
-  id             String            @id @default(cuid())
+  id             String             @id @default(cuid())
   organizationId String
-  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   leadId         String?
-  lead           Lead?             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead           Lead?              @relation(fields: [leadId], references: [id], onDelete: Cascade)
   assignedToId   String?
-  assignedTo     User?             @relation("ReminderAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTo     User?              @relation("ReminderAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
   createdById    String
-  createdBy      User              @relation("ReminderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy      User               @relation("ReminderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   title          String
   message        String?
   dueAt          DateTime
-  status         ReminderStatus   @default(PENDING)
-  channel        ReminderChannel  @default(BROWSER)
+  status         ReminderStatus     @default(PENDING)
+  channel        ReminderChannel    @default(BROWSER)
   recurrence     ReminderRecurrence @default(NONE)
   snoozedUntil   DateTime?
   completedAt    DateTime?
   metadata       Json?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   @@index([organizationId, status, dueAt])
   @@index([leadId, status])
@@ -907,25 +909,25 @@ model Reminder {
 }
 
 model LeadFollowUp {
-  id             String          @id @default(cuid())
+  id             String         @id @default(cuid())
   organizationId String
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   leadId         String
-  lead           Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
   assignedToId   String?
-  assignedTo     User?           @relation("LeadFollowUpAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTo     User?          @relation("LeadFollowUpAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
   createdById    String
-  createdBy      User            @relation("LeadFollowUpCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy      User           @relation("LeadFollowUpCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   title          String?
   summary        String?
   callNotes      String?
   meetingNotes   String?
   nextFollowUpAt DateTime?
-  priority       TaskPriority    @default(MEDIUM)
-  status         FollowUpStatus  @default(PENDING)
+  priority       TaskPriority   @default(MEDIUM)
+  status         FollowUpStatus @default(PENDING)
   metadata       Json?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   @@index([organizationId, status, nextFollowUpAt])
   @@index([leadId, status])
@@ -1358,6 +1360,36 @@ model EmailTemplate {
   @@index([organizationId])
 }
 
+model ScheduledEmail {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  to           String
+  cc           String[] @default([])
+  bcc          String[] @default([])
+  subject      String
+  body         String
+  templateId   String?
+  attachments  Json?
+
+  leadId    String?
+  dealId    String?
+  contactId String?
+
+  scheduledAt  DateTime
+  status       String    @default("PENDING") // PENDING | SENT | FAILED | CANCELLED
+  sentEmailId  String?
+  errorMessage String?
+  createdById  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([status, scheduledAt])
+}
+
 enum WhatsAppDirection {
   INBOUND
   OUTBOUND
@@ -1498,6 +1530,9 @@ model Meeting {
 
   location    String?
   meetingLink String?
+  provider    String? // GOOGLE_MEET | ZOOM | TEAMS
+  joinUrl     String?
+  recordingUrl String?
 
   attendees Json?
 

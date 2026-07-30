@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import express from "express";
 import axios from "axios";
@@ -7,6 +8,7 @@ import { requireAuth } from "../middleware/auth";
 import { getIO } from "../lib/socket";
 import { sendBroadcast } from "../services/whatsappBroadcast.service";
 import { whatsappLeadExtractionService } from "../services/ai/whatsappLeadExtraction.service";
+import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 
 export const whatsappRouter = express.Router();
@@ -64,6 +66,9 @@ const broadcastSchema = z.object({
   templateName: z.string().min(1),
   language: z.string().default("en_US"),
   parameters: z.array(z.string()).default([]),
+});
+const conversationIdSchema = z.object({
+  id: z.string().uuid(),
 });
 
 // NOTE: No requireAuth on this route — Meta calls it directly for webhook verification.
@@ -128,24 +133,24 @@ whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
 
     const payload = mediaType && mediaUrl
       ? {
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to,
-          type: metaMediaTypeMap[mediaType],
-          [metaMediaTypeMap[mediaType]]: {
-            link: mediaUrl,
-            ...(mediaCaption && mediaType !== "STICKER" && mediaType !== "AUDIO" ? { caption: mediaCaption } : {}),
-          },
-        }
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: metaMediaTypeMap[mediaType],
+        [metaMediaTypeMap[mediaType]]: {
+          link: mediaUrl,
+          ...(mediaCaption && mediaType !== "STICKER" && mediaType !== "AUDIO" ? { caption: mediaCaption } : {}),
+        },
+      }
       : {
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to,
-          type: "text",
-          text: {
-            body: message,
-          },
-        };
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: "text",
+        text: {
+          body: message,
+        },
+      };
 
     const response = await axios.post(
       `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
@@ -230,9 +235,14 @@ whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
       success: true,
       metaMessageId,
     });
-  } catch (err) {
+  }/* catch (err) {
     next(err);
-  }
+  }*/catch (err: any) {
+  console.log("ERROR RESPONSE:", err.response?.data);
+  console.log("STATUS:", err.response?.status);
+  console.log("MESSAGE:", err.message);
+  next(err);
+}
 });
 
 /**
@@ -365,6 +375,7 @@ whatsappRouter.post("/send-template", requireAuth, async (req, res, next) => {
  *         description: Webhook processed successfully
  */
 whatsappRouter.post("/webhook", async (req, res, next) => {
+  let metaId: string | undefined;
   try {
     const body = metaWebhookSchema.parse(req.body);
 
@@ -404,8 +415,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
     const mediaMetaId = isMediaMessage ? incomingMessage?.[messageType]?.id : undefined;
     const mediaMimeType = isMediaMessage ? incomingMessage?.[messageType]?.mime_type : undefined;
 
-    const metaId =
-      incomingMessage?.id;
+    metaId = incomingMessage?.id;
 
     const metaPhoneNumberId =
       change?.metadata?.phone_number_id;
@@ -422,6 +432,10 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         success: false,
         message: 'phone_number_id not found in webhook payload',
       });
+    }
+
+    if (!metaId) {
+      return res.status(400).json({ success: false, message: "message id missing from webhook payload" });
     }
 
     const existingConversation =
@@ -475,115 +489,125 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
 
     const activeDeal = existingContact
       ? await prisma.deal.findFirst({
-          where: {
-            contactId: existingContact.id,
-            organizationId,
-            stage: {
-              notIn: ["WON", "LOST"],
-            },
+        where: {
+          contactId: existingContact.id,
+          organizationId,
+          stage: {
+            notIn: ["WON", "LOST"],
           },
-          orderBy: {
-            createdAt: "desc",
-          },
-        })
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+      })
       : null;
 
-    let conversation =
-      await prisma.whatsAppConversation.findFirst({
-        where: {
-          phoneNumber,
-          organizationId,
-        },
-      });
-
-    if (!conversation) {
-      conversation =
-        await prisma.whatsAppConversation.create({
-          data: {
-            organizationId,
-            phoneNumber,
-            customerName,
-            leadId: existingLead?.id,
-            contactId: existingContact?.id,
-            dealId: activeDeal?.id,
-            metaPhoneNumberId,
-          },
-        });
-    }
-
-    if (
-      conversation &&
-      (!conversation.contactId || !conversation.dealId)
-    ) {
-      conversation = await prisma.whatsAppConversation.update({
-        where: {
-          id: conversation.id,
-        },
-        data: {
-          contactId: conversation.contactId ?? existingContact?.id,
-          dealId: conversation.dealId ?? activeDeal?.id,
-        },
-      });
-    }
+    let conversation = await prisma.whatsAppConversation.upsert({
+      where: { organizationId_phoneNumber: { organizationId, phoneNumber } },
+      create: {
+        organizationId,
+        phoneNumber,
+        customerName,
+        leadId: existingLead?.id,
+        contactId: existingContact?.id,
+        dealId: activeDeal?.id,
+        metaPhoneNumberId,
+      },
+      update: {
+        customerName: customerName ?? undefined,
+        metaPhoneNumberId: metaPhoneNumberId ?? undefined,
+        leadId: existingLead?.id,
+        contactId: existingContact?.id,
+        dealId: activeDeal?.id,
+      },
+    });
 
     let leadId = existingLead?.id;
 
+    // === AUTO-CREATE LEAD for unknown numbers (atomic transaction) ===
     if (!existingLead && !existingContact) {
-      let leadName = customerName || phoneNumber || "WhatsApp Lead";
-      let leadSource = "WHATSAPP";
-      let city: string | undefined;
-      let aiExtractionResult = null;
+      logger.info(
+        { phoneNumber, organizationId, customerName, message: message?.substring(0, 100) },
+        "Creating new lead from WhatsApp webhook"
+      );
 
-      // Try AI extraction for unknown senders
+      let leadName = customerName || phoneNumber || "WhatsApp Lead";
+      const leadSource = "WHATSAPP";
+      let city: string | undefined;
+      let aiExtractionResult: any = null;
+
+      // Try AI extraction with graceful error handling
       if (message) {
-        const extraction = await whatsappLeadExtractionService.extractLeadFromMessage(message, phoneNumber);
-        if (extraction?.isPotentialLead && extraction.confidence >= 0.75) {
-          aiExtractionResult = extraction;
-          leadName = extraction.extractedData.name || leadName;
-          leadSource = "whatsapp_ai_detection";
-          city = extraction.extractedData.city || undefined;
+        try {
+          const extraction = await whatsappLeadExtractionService.extractLeadFromMessage(message, phoneNumber);
+          if (extraction?.isPotentialLead && extraction.confidence >= 0.75) {
+            aiExtractionResult = extraction;
+            leadName = extraction.extractedData.name || leadName;
+            city = extraction.extractedData.city || undefined;
+          }
+        } catch (aiErr) {
+          logger.warn({ err: aiErr, phoneNumber }, "AI extraction failed, proceeding with default lead creation");
         }
       }
 
-      const newLead = await prisma.lead.create({
-        data: {
-          organizationId,
-          name: leadName,
-          phone: phoneNumber,
-          source: leadSource,
-          city: city,
-        },
+      // Atomic transaction: create lead + activity + link conversation
+      const result = await prisma.$transaction(async (tx) => {
+        // Double-check no lead exists yet (idempotency inside transaction)
+        const existingInTx = await tx.lead.findFirst({
+          where: {
+            organizationId,
+            phone: phoneNumber,
+          },
+          select: {
+            id: true,
+          },
+        });
+        const newLead = await tx.lead.create({
+          data: {
+            organizationId,
+            name: leadName,
+            phone: phoneNumber,
+            email: null,
+            company: null,
+            source: leadSource,
+            status: "NEW",
+            city: city || null,
+          },
+        });
+
+        if (!existingInTx && aiExtractionResult) {
+          await tx.leadActivity.create({
+            data: {
+              leadId: newLead.id,
+              type: "NOTE_ADDED",
+              message: "🤖 Auto-Detected via WhatsApp AI\n\nExtracted Details:\n- Interest: " + (aiExtractionResult.extractedData.interest || "N/A") + "\n- Budget: " + (aiExtractionResult.extractedData.budget || "N/A") + "\n- Project: " + (aiExtractionResult.extractedData.project || "N/A") + "\n- Timeline: " + (aiExtractionResult.extractedData.timeline || "N/A"),
+              createdById: undefined,
+              metadata: {
+                isAiDetected: true,
+                extractionData: aiExtractionResult.extractedData,
+                confidence: aiExtractionResult.confidence,
+              },
+            },
+          });
+        }
+
+        await tx.whatsAppConversation.update({
+          where: { id: conversation.id },
+          data: { leadId: newLead.id },
+        });
+
+        return { leadId: newLead.id, isExisting: Boolean(existingInTx) };
       });
 
-      leadId = newLead.id;
+      leadId = result.leadId;
 
-      if (aiExtractionResult) {
-        await prisma.leadActivity.create({
-          data: {
-            leadId: newLead.id,
-            type: "NOTE_ADDED",
-            message: `🤖 Auto-Detected via WhatsApp AI\n\nExtracted Details:\n- Interest: ${aiExtractionResult.extractedData.interest || "N/A"}\n- Budget: ${aiExtractionResult.extractedData.budget || "N/A"}\n- Project: ${aiExtractionResult.extractedData.project || "N/A"}\n- Timeline: ${aiExtractionResult.extractedData.timeline || "N/A"}`,
-            createdById: undefined,
-            metadata: {
-              isAiDetected: true,
-              extractionData: aiExtractionResult.extractedData,
-              confidence: aiExtractionResult.confidence
-            }
-          }
-        });
-      }
-
-      conversation =
-        await prisma.whatsAppConversation.update({
-          where: {
-            id: conversation.id,
-          },
-          data: {
-            leadId: newLead.id,
-          },
-        });
+      logger.info(
+        { leadId, phoneNumber, source: leadSource, isExisting: result.isExisting },
+        result.isExisting ? "Lead already existed (race condition handled)" : "New lead created from WhatsApp"
+      );
     }
 
+    // === RESOLVE MEDIA URL ===
     let resolvedMediaUrl: string | undefined;
 
     if (mediaMetaId) {
@@ -594,10 +618,11 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         );
         resolvedMediaUrl = mediaLookup.data?.url;
       } catch (mediaErr) {
-        console.error("Failed to resolve WhatsApp media URL:", mediaErr);
+        logger.error({ err: mediaErr, mediaMetaId }, "Failed to resolve WhatsApp media URL");
       }
     }
 
+    // === STORE MESSAGE ===
     await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
@@ -610,6 +635,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
       },
     });
 
+    // === EMIT SOCKET EVENT ===
     getIO().to(`org:${organizationId}`).emit("whatsapp:message", {
       conversationId: conversation.id,
       direction: "INBOUND",
@@ -620,14 +646,18 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
       createdAt: new Date().toISOString(),
     });
 
+    // === UPDATE CONVERSATION METADATA ===
     await prisma.whatsAppConversation.update({
-      where: {
-        id: conversation.id,
-      },
+      where: { id: conversation.id },
       data: {
         customerName: customerName ?? conversation.customerName,
       },
     });
+
+    logger.info(
+      { conversationId: conversation.id, leadId, phoneNumber },
+      "WhatsApp webhook processed successfully"
+    );
 
     return res.status(200).json({
       success: true,
@@ -636,7 +666,14 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
       dealId: activeDeal?.id,
     });
   } catch (err) {
-    next(err);
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && metaId) {
+      const duplicateMessage = await prisma.whatsAppMessage.findUnique({ where: { metaId } });
+      if (duplicateMessage) {
+        return res.status(200).json({ success: true, duplicate: true });
+      }
+    }
+    logger.error({ err }, "WhatsApp webhook processing failed");
+    return next(err);
   }
 });
 
@@ -1204,53 +1241,150 @@ whatsappRouter.post("/broadcast", requireAuth, async (req, res, next) => {
  * @openapi
  * /whatsapp/conversations/{id}/ai-summary:
  *   post:
- *     tags: [WhatsApp]
- *     summary: Generate an AI summary of the conversation
+ *     tags: [WhatsApp AI]
+ *     summary: Generate AI conversation summary
+ *     description: |
+ *       Generates an executive summary of the complete WhatsApp conversation
+ *       including discussion overview, customer requirements, key decisions,
+ *       pending actions, and follow-up items.
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
+ *         description: WhatsApp Conversation ID
  *         schema:
  *           type: string
+ *           format: uuid
  *     responses:
  *       200:
  *         description: Conversation summary generated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     discussionOverview:
+ *                       type: string
+ *                       example: Customer requested pricing and product demo.
+ *                     summary:
+ *                       type: string
+ *                       example: Customer is evaluating the CRM and requested a quotation before scheduling a demo.
+ *                     currentConversationStage:
+ *                       type: string
+ *                       example: QUALIFICATION
+ *                     keyDecisions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                     customerRequirements:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                     pendingActions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                     followUpItems:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           item:
+ *                             type: string
+ *                             example: Send quotation
+ *                           priority:
+ *                             type: string
+ *                             example: HIGH
+ *       400:
+ *         description: Invalid conversation or conversation has no messages
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Conversation not found
+ *       500:
+ *         description: Unable to generate AI conversation summary
  */
 whatsappRouter.post(
   "/conversations/:id/ai-summary",
   requireAuth,
   async (req, res, next) => {
     try {
-      const { id } = req.params;
-      const user = req.user!;
-      
+      const { id } = conversationIdSchema.parse(req.params);
+
       const conversation = await prisma.whatsAppConversation.findFirst({
-        where: { id, organizationId: user.organizationId! },
+        where: {
+          id,
+          organizationId: req.user!.organizationId!,
+        },
         include: {
-          messages: { orderBy: { createdAt: "asc" }, take: 100 },
+          messages: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
           lead: true,
           contact: true,
         },
       });
 
       if (!conversation) {
-        return res.status(404).json({ message: "Conversation not found" });
+        return res.status(404).json({
+          success: false,
+          message: "Conversation not found",
+        });
       }
 
-      if (conversation.messages.length === 0) {
-        return res.status(400).json({ message: "No messages to summarize" });
+      if (!conversation.messages.length) {
+        return res.status(400).json({
+          success: false,
+          message: "Conversation has no messages",
+        });
       }
 
       const history = conversation.messages
-        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+        .map(
+          (m) =>
+            `${m.direction === "INBOUND" ? "Customer" : "Agent"}: ${m.message || "[Media]"
+            }`
+        )
         .join("\n");
-      const clientName = conversation.customerName || conversation.lead?.name || conversation.contact?.name || conversation.phoneNumber;
 
-      const summary = await whatsAppAiService.generateConversationSummary(history, clientName);
-      
-      return res.json(summary);
+      const optimizedHistory =
+        history.length > 18000
+          ? history.slice(history.length - 18000)
+          : history;
+
+      const clientName =
+        conversation.customerName ||
+        conversation.lead?.name ||
+        conversation.contact?.name ||
+        conversation.phoneNumber;
+
+      const result =
+        await whatsAppAiService.generateConversationSummary(
+          optimizedHistory,
+          clientName
+        );
+
+      if (!result) {
+        return res.status(500).json({
+          success: false,
+          message: "Unable to generate conversation summary",
+        });
+      }
+
+      return res.json({
+        success: true,
+        data: result,
+      });
     } catch (err) {
       return next(err);
     }
@@ -1261,50 +1395,152 @@ whatsappRouter.post(
  * @openapi
  * /whatsapp/conversations/{id}/ai-sentiment:
  *   post:
- *     tags: [WhatsApp]
- *     summary: Analyze sentiment of the conversation
+ *     tags: [WhatsApp AI]
+ *     summary: Analyze customer sentiment
+ *     description: |
+ *       Performs AI-powered sentiment analysis on the complete WhatsApp
+ *       conversation and returns overall sentiment, confidence score,
+ *       business risk level, customer intent, urgency, and recommended next action.
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
+ *         description: WhatsApp Conversation ID
  *         schema:
  *           type: string
+ *           format: uuid
  *     responses:
  *       200:
- *         description: Conversation sentiment analyzed successfully
+ *         description: Sentiment analysis completed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     overallSentiment:
+ *                       type: string
+ *                       enum:
+ *                         - POSITIVE
+ *                         - NEUTRAL
+ *                         - NEGATIVE
+ *                       example: POSITIVE
+ *                     confidence:
+ *                       type: number
+ *                       format: float
+ *                       example: 0.94
+ *                     riskLevel:
+ *                       type: string
+ *                       enum:
+ *                         - LOW
+ *                         - MEDIUM
+ *                         - HIGH
+ *                       example: LOW
+ *                     intentLevel:
+ *                       type: string
+ *                       enum:
+ *                         - HIGH
+ *                         - MEDIUM
+ *                         - LOW
+ *                       example: HIGH
+ *                     urgency:
+ *                       type: string
+ *                       enum:
+ *                         - LOW
+ *                         - MEDIUM
+ *                         - HIGH
+ *                         - CRITICAL
+ *                       example: MEDIUM
+ *                     keyReasons:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example:
+ *                         - Customer requested pricing.
+ *                         - Customer asked for a product demo.
+ *                     recommendedNextAction:
+ *                       type: string
+ *                       example: Share pricing details and schedule a demo meeting.
+ *       400:
+ *         description: Invalid conversation or conversation has no messages
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Conversation not found
+ *       500:
+ *         description: Unable to analyze conversation sentiment
  */
 whatsappRouter.post(
   "/conversations/:id/ai-sentiment",
   requireAuth,
   async (req, res, next) => {
     try {
-      const { id } = req.params;
-      const user = req.user!;
-      
+      const { id } = conversationIdSchema.parse(req.params);
+
       const conversation = await prisma.whatsAppConversation.findFirst({
-        where: { id, organizationId: user.organizationId! },
+        where: {
+          id,
+          organizationId: req.user!.organizationId!,
+        },
         include: {
-          messages: { orderBy: { createdAt: "asc" }, take: 50 },
+          messages: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
         },
       });
 
       if (!conversation) {
-        return res.status(404).json({ message: "Conversation not found" });
+        return res.status(404).json({
+          success: false,
+          message: "Conversation not found",
+        });
       }
 
-      if (conversation.messages.length === 0) {
-        return res.status(400).json({ message: "No messages to analyze" });
+      if (!conversation.messages.length) {
+        return res.status(400).json({
+          success: false,
+          message: "Conversation has no messages",
+        });
       }
 
       const history = conversation.messages
-        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+        .map(
+          (m) =>
+            `${m.direction === "INBOUND" ? "Customer" : "Agent"}: ${m.message || "[Media]"
+            }`
+        )
         .join("\n");
 
-      const sentiment = await whatsAppAiService.analyzeSentiment(history);
-      
-      return res.json(sentiment);
+      const optimizedHistory =
+        history.length > 18000
+          ? history.slice(history.length - 18000)
+          : history;
+
+      const result =
+        await whatsAppAiService.analyzeSentiment(
+          optimizedHistory
+        );
+
+      if (!result) {
+        return res.status(500).json({
+          success: false,
+          message: "Unable to analyze sentiment",
+        });
+      }
+
+      return res.json({
+        success: true,
+        data: result,
+      });
     } catch (err) {
       return next(err);
     }
@@ -1315,61 +1551,150 @@ whatsappRouter.post(
  * @openapi
  * /whatsapp/conversations/{id}/ai-suggestions:
  *   post:
- *     tags: [WhatsApp]
- *     summary: Generate AI reply suggestions
+ *     tags: [WhatsApp AI]
+ *     summary: Generate AI reply suggestions for a WhatsApp conversation
+ *     description: |
+ *       Generates 2–5 context-aware reply suggestions using the complete
+ *       conversation history. Suggestions consider conversation context,
+ *       customer intent, previous responses, and conversation stage.
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
+ *         description: WhatsApp Conversation ID
  *         schema:
  *           type: string
+ *           format: uuid
  *     responses:
  *       200:
  *         description: Reply suggestions generated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     suggestions:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           tone:
+ *                             type: string
+ *                             example: Professional
+ *                           text:
+ *                             type: string
+ *                             example: Thank you for your interest. I'd be happy to share more details.
+ *                           confidence:
+ *                             type: number
+ *                             format: float
+ *                             example: 0.96
+ *                     metadata:
+ *                       type: object
+ *                       properties:
+ *                         conversationStage:
+ *                           type: string
+ *                           example: QUALIFICATION
+ *                         customerIntent:
+ *                           type: string
+ *                           example: PRICE_ENQUIRY
+ *                         reasoning:
+ *                           type: string
+ *                           example: Customer is interested in pricing and requested more details.
+ *       400:
+ *         description: Invalid conversation or conversation has no messages
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Conversation not found
+ *       500:
+ *         description: Unable to generate AI reply suggestions
  */
 whatsappRouter.post(
   "/conversations/:id/ai-suggestions",
   requireAuth,
   async (req, res, next) => {
     try {
-      const { id } = req.params;
-      const user = req.user!;
-      
+      const { id } = conversationIdSchema.parse(req.params);
+
       const conversation = await prisma.whatsAppConversation.findFirst({
-        where: { id, organizationId: user.organizationId! },
+        where: {
+          id,
+          organizationId: req.user!.organizationId!,
+        },
         include: {
-          messages: { orderBy: { createdAt: "desc" }, take: 20 },
+          messages: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
           lead: true,
         },
       });
 
       if (!conversation) {
-        return res.status(404).json({ message: "Conversation not found" });
+        return res.status(404).json({
+          success: false,
+          message: "Conversation not found",
+        });
       }
 
-      if (conversation.messages.length === 0) {
-        return res.status(400).json({ message: "No messages for suggestions" });
+      if (!conversation.messages.length) {
+        return res.status(400).json({
+          success: false,
+          message: "Conversation has no messages",
+        });
       }
 
-      // Re-reverse for chronological context
-      const messagesAsc = [...conversation.messages].reverse();
-      const history = messagesAsc
-        .map((m) => `${m.direction === "INBOUND" ? "Client" : "Zyoris"}: ${m.message || "[Media]"}`)
+      const history = conversation.messages
+        .map(
+          (m) =>
+            `${m.direction === "INBOUND" ? "Customer" : "Agent"}: ${m.message || "[Media]"
+            }`
+        )
         .join("\n");
-      
-      const lastInbound = conversation.messages.find((m) => m.direction === "INBOUND");
-      const lastMessage = lastInbound ? (lastInbound.message || "[Media]") : "No recent message from client.";
-      
-      let leadContext = `Phone: ${conversation.phoneNumber}`;
-      if (conversation.lead) {
-        leadContext = `Lead: ${conversation.lead.name}, Status: ${conversation.lead.status}`;
+
+      const optimizedHistory =
+        history.length > 18000
+          ? history.slice(history.length - 18000)
+          : history;
+
+      const lastCustomerMessage =
+        [...conversation.messages]
+          .reverse()
+          .find((m) => m.direction === "INBOUND");
+
+      const leadContext = conversation.lead
+        ? `Lead Name: ${conversation.lead.name}
+Status: ${conversation.lead.status}
+Phone: ${conversation.phoneNumber}`
+        : `Phone: ${conversation.phoneNumber}`;
+
+      const result =
+        await whatsAppAiService.generateReplySuggestions(
+          optimizedHistory,
+          lastCustomerMessage?.message || "",
+          leadContext
+        );
+
+      if (!result) {
+        return res.status(500).json({
+          success: false,
+          message: "Unable to generate reply suggestions",
+        });
       }
 
-      const suggestions = await whatsAppAiService.generateReplySuggestions(history, lastMessage, leadContext);
-      
-      return res.json(suggestions);
+      return res.json({
+        success: true,
+        data: result,
+      });
     } catch (err) {
       return next(err);
     }

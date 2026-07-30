@@ -31,6 +31,18 @@ export interface NextBestAction {
   priority: "URGENT" | "NORMAL";
 }
 
+export interface SuggestedFollowUp {
+  date: string;
+  reason: string;
+}
+
+export interface PendingCommitment {
+  description: string;
+  raisedBy: "CLIENT" | "REP";
+  channel: "CALL" | "WHATSAPP" | "EMAIL" | "MEETING";
+  detectedAt: string;
+}
+
 export interface CrossChannelIntelligenceResult {
   intent: "HIGH_INTENT" | "EXPLORATORY" | "PRICE_SHOPPING" | "STALLED";
   intentExplanation: string;
@@ -45,6 +57,9 @@ export interface CrossChannelIntelligenceResult {
   objections: Objection[];
   missedOpportunities: MissedOpportunity[];
   nextBestAction: NextBestAction;
+  suggestedFollowUp: SuggestedFollowUp;
+  pendingCommitments: PendingCommitment[];
+  summary: string;
 }
 
 export class CommunicationIntelligenceService {
@@ -67,7 +82,9 @@ export class CommunicationIntelligenceService {
     callTranscripts: string,
     whatsappSignals: string,
     emailThreads: string,
-    meetingNotes: string
+    meetingNotes: string,
+    internalNotes: string = "No internal notes",
+    tasks: string = "No open tasks"
   ): Promise<CrossChannelIntelligenceResult | null> {
     const promptText = interpolateTemplate("COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE", {
       leadProfile,
@@ -75,6 +92,8 @@ export class CommunicationIntelligenceService {
       whatsappSignals,
       emailThreads,
       meetingNotes,
+      internalNotes,
+      tasks,
     });
 
     try {
@@ -97,12 +116,14 @@ export class CommunicationIntelligenceService {
    * Generates a weekly rollup of communication intelligence.
    * Leverages the same aggregation engine but tailored for weekly context.
    */
-  public async generateWeeklyRollup(
+ public async generateWeeklyRollup(
     leadProfile: string,
     callTranscripts: string,
     whatsappSignals: string,
     emailThreads: string,
-    meetingNotes: string
+    meetingNotes: string,
+    internalNotes: string = "No internal notes",
+    tasks: string = "No open tasks"
   ): Promise<CrossChannelIntelligenceResult | null> {
     // For now, we reuse the same base template and logic.
     // In the future, a specific weekly rollup template could be added to promptRegistry.ts
@@ -111,7 +132,9 @@ export class CommunicationIntelligenceService {
       callTranscripts,
       whatsappSignals,
       emailThreads,
-      meetingNotes
+      meetingNotes,
+      internalNotes,
+      tasks
     );
   }
 }

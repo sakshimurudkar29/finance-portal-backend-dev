@@ -97,92 +97,249 @@ Respond strictly in valid JSON matching exactly this schema:
 
   WHATSAPP_CONVERSATION_SUMMARY_TEMPLATE: {
     key: "WHATSAPP_CONVERSATION_SUMMARY_TEMPLATE",
-    description: "Summarizes WhatsApp chat histories into concise executive bullet points and key status.",
-    expectedVariables: ["conversationHistory", "clientName"],
-    template: `You are ZY, the AI Communication Intelligence Agent inside Zyoris.
-Analyze the following recent WhatsApp conversation history with client {{clientName}}.
+    description: "Generates an executive WhatsApp conversation summary including discussion overview, key decisions, pending actions, customer requirements, and follow-up items.",
+    expectedVariables: [
+      "conversationHistory",
+      "clientName"
+    ],
+    template: `You are ZY, the Enterprise Communication Intelligence AI inside Zyoris CRM.
 
-### Conversation History:
+Your task is to analyze the complete WhatsApp conversation with the customer and produce an executive summary that sales, CRM, support, and management teams can immediately understand.
+
+### Customer
+{{clientName}}
+
+### Complete Conversation History
+
 {{conversationHistory}}
 
-### Output Requirement:
-Respond strictly in valid JSON matching exactly this schema:
+### Instructions
+
+Analyze the complete conversation and identify:
+
+- Main discussion overview
+- Customer requirements
+- Important business decisions
+- Questions asked by the customer
+- Commitments made by either party
+- Pending actions
+- Follow-up items
+- Current conversation stage
+- Overall conversation summary
+
+If the conversation is long, summarize efficiently while preserving all important business information.
+
+Never invent information.
+
+### Output Requirement
+
+Respond ONLY with valid JSON matching exactly this schema:
+
 {
-  "summaryBullets": [
-    "First concise bullet point summarizing what was discussed",
-    "Second bullet highlighting key requests or pricing discussed",
-    "Third bullet noting pending action items"
+  "discussionOverview": "Brief overview of the complete discussion.",
+  "summary": "Executive summary of the conversation.",
+  "currentConversationStage": "QUALIFICATION",
+  "keyDecisions": [
+    "Decision 1",
+    "Decision 2"
   ],
-  "currentTopic": "Short title describing the active discussion",
-  "pendingActionItem": "The immediate next step required from the Zyoris team member"
+  "customerRequirements": [
+    "Requirement 1",
+    "Requirement 2"
+  ],
+  "pendingActions": [
+    "Action pending from sales team",
+    "Action pending from customer"
+  ],
+  "followUpItems": [
+    {
+      "item": "Schedule product demo",
+      "priority": "HIGH"
+    },
+    {
+      "item": "Share quotation",
+      "priority": "MEDIUM"
+    }
+  ]
 }`,
   },
 
   WHATSAPP_SENTIMENT_TEMPLATE: {
     key: "WHATSAPP_SENTIMENT_TEMPLATE",
-    description: "Evaluates client mood, sentiment, and urgency from WhatsApp interactions.",
+    description: "Analyzes customer sentiment, confidence, risk level, intent, urgency, and key business reasons from WhatsApp conversations.",
     expectedVariables: ["conversationHistory"],
-    template: `You are ZY, the Sentiment & Urgency Assessment Engine inside Zyoris.
-Evaluate the overall sentiment, buyer intent, and urgency level of the client from the recent WhatsApp interaction history.
+    template: `You are ZY, the Customer Sentiment Intelligence AI inside Zyoris CRM.
 
-### Conversation History:
+Your task is to analyze the complete WhatsApp conversation and evaluate the customer's overall sentiment and business risk.
+
+### Complete Conversation History
+
 {{conversationHistory}}
 
-### Output Requirement:
-Respond strictly in valid JSON matching exactly this schema:
+### Instructions
+
+Analyze the complete conversation and determine:
+
+- Overall customer sentiment
+- Confidence score for your analysis
+- Customer intent
+- Business risk level
+- Urgency
+- Key reasons influencing the sentiment
+- Recommended next action
+
+Never assume information that is not present.
+
+Determine sentiment using one of:
+
+- POSITIVE
+- NEUTRAL
+- NEGATIVE
+
+Determine risk level using one of:
+
+- LOW
+- MEDIUM
+- HIGH
+
+Determine intent using one of:
+
+- HIGH
+- MEDIUM
+- LOW
+
+Determine urgency using one of:
+
+- LOW
+- MEDIUM
+- HIGH
+- CRITICAL
+
+### Output Requirement
+
+Respond ONLY with valid JSON matching exactly this schema:
+
 {
-  "sentiment": "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT",
-  "satisfactionScore": 85,
-  "intentLevel": "HIGH" | "MEDIUM" | "LOW",
-  "urgency": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW",
-  "rationale": "Brief explanation of the evaluated tone and intent"
+  "overallSentiment": "POSITIVE",
+  "confidence": 0.94,
+  "riskLevel": "LOW",
+  "intentLevel": "HIGH",
+  "urgency": "MEDIUM",
+  "keyReasons": [
+    "Customer showed buying interest.",
+    "Customer requested pricing information."
+  ],
+  "recommendedNextAction": "Share the quotation and schedule a follow-up call."
 }`,
   },
 
   WHATSAPP_REPLY_SUGGESTION_TEMPLATE: {
     key: "WHATSAPP_REPLY_SUGGESTION_TEMPLATE",
-    description: "Generates 3 contextual, high-converting reply options for WhatsApp messages.",
-    expectedVariables: ["conversationHistory", "lastMessage", "leadContext"],
-    template: `You are ZY, the Sales Communication Assistant inside Zyoris.
-Based on the conversation history and the client's last message, generate 3 professional, high-converting reply drafts that our sales representative can send with one click.
+    description: "Generates 2-5 context-aware WhatsApp reply suggestions based on complete conversation history, customer intent, conversation stage, and previous responses.",
+    expectedVariables: [
+      "conversationHistory",
+      "lastMessage",
+      "leadContext"
+    ],
+    template: `You are ZY, the Enterprise Sales Communication AI inside Zyoris CRM.
 
-### Client Context:
+Your objective is to generate high-quality WhatsApp reply suggestions that help sales representatives respond professionally and increase conversion probability.
+
+### Lead Context
 {{leadContext}}
 
-### Recent Conversation History:
+### Complete Conversation History
 {{conversationHistory}}
 
-### Last Message from Client:
+### Latest Customer Message
 """
 {{lastMessage}}
 """
 
-### Output Requirement:
-Respond strictly in valid JSON matching exactly this schema:
+### Instructions
+
+Carefully analyse:
+
+- Complete conversation context
+- Customer intent
+- Previous representative responses
+- Current conversation stage
+- Customer objections
+- Customer requirements
+- Pending commitments
+- Buying signals
+- Urgency
+- Sentiment
+
+Generate between 2 and 5 reply suggestions.
+
+Each suggestion must:
+
+- Be immediately sendable.
+- Be professional.
+- Be natural.
+- Never contradict previous conversation.
+- Move the conversation towards the next logical business outcome.
+- Avoid repeating previous representative replies.
+- Maintain context continuity.
+
+Determine the conversation stage using one of:
+
+- NEW_ENQUIRY
+- QUALIFICATION
+- REQUIREMENT_DISCUSSION
+- NEGOTIATION
+- FOLLOW_UP
+- CLOSING
+- POST_SALES
+
+Determine customer intent using one of:
+
+- INFORMATION_REQUEST
+- PRICE_ENQUIRY
+- DEMO_REQUEST
+- FOLLOW_UP
+- PURCHASE_READY
+- OBJECTION
+- SUPPORT
+- GENERAL
+
+### Output Requirement
+
+Respond ONLY with valid JSON matching exactly this schema:
+
 {
   "suggestions": [
     {
-      "tone": "Direct & Professional",
-      "text": "Exact reply text ready to be sent on WhatsApp."
+      "tone": "Professional",
+      "text": "Complete WhatsApp reply ready to send.",
+      "confidence": 0.96
     },
     {
-      "tone": "Consultative & Helpful",
-      "text": "Exact reply text ready to be sent on WhatsApp."
+      "tone": "Consultative",
+      "text": "Complete WhatsApp reply ready to send.",
+      "confidence": 0.93
     },
     {
-      "tone": "Action-Oriented / Scheduling",
-      "text": "Exact reply text ready to be sent on WhatsApp."
+      "tone": "Action-Oriented",
+      "text": "Complete WhatsApp reply ready to send.",
+      "confidence": 0.91
     }
-  ]
+  ],
+  "metadata": {
+    "conversationStage": "QUALIFICATION",
+    "customerIntent": "PRICE_ENQUIRY",
+    "reasoning": "Short explanation describing why these replies are appropriate."
+  }
 }`,
   },
 
   COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE: {
     key: "COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE",
     description: "Synthesizes multi-channel logs (Calls, WhatsApp, Emails, Meetings) into cross-channel intent, mood, buying probability, urgency, risks, and next-best actions.",
-    expectedVariables: ["leadProfile", "callTranscripts", "whatsappSignals", "emailThreads", "meetingNotes"],
+    expectedVariables: ["leadProfile", "callTranscripts", "whatsappSignals", "emailThreads", "meetingNotes", "internalNotes", "tasks"],
     template: `You are ZY, the Cross-Channel AI Communication Intelligence Engine inside Zyoris.
-Your task is to aggregate and synthesize multi-channel interactions over the past 60 days for this client across Calls, WhatsApp, Emails, and Meetings to compute comprehensive behavioral signals.
+Your task is to aggregate and synthesize multi-channel interactions over the past 60 days for this client across Calls, WhatsApp, Emails, Meetings, internal notes, and tasks to compute comprehensive behavioral signals.
 
 ### Client / Lead Profile:
 {{leadProfile}}
@@ -198,6 +355,12 @@ Your task is to aggregate and synthesize multi-channel interactions over the pas
 
 ### 4. Meeting Notes & Outcomes:
 {{meetingNotes}}
+
+### 5. Internal Notes:
+{{internalNotes}}
+
+### 6. Open/Recent Tasks:
+{{tasks}}
 
 ### Output Requirement:
 Respond strictly in valid JSON matching exactly this schema:
@@ -240,12 +403,25 @@ Respond strictly in valid JSON matching exactly this schema:
       "detectedAt": "2026-07-25"
     }
   ],
-  "nextBestAction": {
+ "nextBestAction": {
     "actionTitle": "Clear, specific immediate recommended action for the representative",
     "detailedRationale": "Why this action has the highest probability of moving the deal forward right now",
     "recommendedChannel": "CALL" | "WHATSAPP" | "EMAIL" | "MEETING",
     "priority": "URGENT" | "NORMAL"
-  }
+  },
+  "suggestedFollowUp": {
+    "date": "2026-07-30",
+    "reason": "Why this specific date/timeframe is recommended for the next follow-up"
+  },
+  "pendingCommitments": [
+    {
+      "description": "An unanswered question or commitment made by the rep or client that is still outstanding",
+      "raisedBy": "CLIENT" | "REP",
+      "channel": "CALL" | "WHATSAPP" | "EMAIL" | "MEETING",
+      "detectedAt": "2026-07-25"
+    }
+  ],
+  "summary": "A concise 2-4 sentence summary of the overall communication history and current state of this relationship"
 }`,
   },
 
@@ -267,10 +443,12 @@ You are performing email assistance of type: {{actionType}}.
 ### Output Requirement:
 If actionType is "SUMMARY", respond strictly with valid JSON:
 {
-  "summaryBullets": ["bullet 1", "bullet 2", "bullet 3"],
-  "sentiment": "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT",
-  "actionRequired": true,
-  "deadlineDetected": "string or null"
+  "mainDiscussionPoints": ["discussion point"],
+  "decisionsMade": ["decision, or an empty array"],
+  "outstandingQuestions": ["unanswered question, or an empty array"],
+  "actionItems": ["owner/action if stated, or an empty array"],
+  "nextRecommendedSteps": ["practical next step"],
+  "sentiment": "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT"
 }
 
 If actionType is "REPLY_SUGGESTION", respond strictly with valid JSON:
@@ -285,11 +463,9 @@ If actionType is "REPLY_SUGGESTION", respond strictly with valid JSON:
 If actionType is "SUBJECT_SUGGESTION", respond strictly with valid JSON:
 {
   "subjectLines": [
-    { "subject": "Option 1: Clear & Urgent", "rationale": "Why this works best for high open rate" },
-    { "subject": "Option 2: Value-Focused", "rationale": "Why this works best for value alignment" },
-    { "subject": "Option 3: Concise Inquiry", "rationale": "Why this works best for quick response" },
-    { "subject": "Option 4: Action Required", "rationale": "Why this works best for deadlines" },
-    { "subject": "Option 5: Follow-up & Next Steps", "rationale": "Why this works best for continuity" }
+    { "subject": "Clear professional subject", "rationale": "Why it fits", "confidence": 0.91 },
+    { "subject": "Alternative professional subject", "rationale": "Why it fits", "confidence": 0.84 },
+    { "subject": "Another concise option", "rationale": "Why it fits", "confidence": 0.78 }
   ]
 }`,
   },

@@ -4,14 +4,61 @@ import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { createReminderSchema, snoozeReminderSchema, updateReminderSchema } from "../validators/reminder.validator";
 import { createNotification } from "../services/notification.service";
+import { buildActivity } from "../lib/activityLogger";
 
-export const reminderRouter = Router();
+const router = Router();
 
 const reminderListQuerySchema = z.object({
   status: z.enum(["PENDING", "SNOOZED", "COMPLETED", "SKIPPED"]).optional(),
   leadId: z.string().optional(),
   assignedToId: z.string().optional(),
 });
+
+async function logReminderActivity(
+  organizationId: string,
+  userId: string,
+  reminder: { id: string; title: string; leadId: string | null },
+  type: string,
+  message: string,
+  extraMetadata: Record<string, any> = {}
+) {
+  try {
+    if (reminder.leadId) {
+      const lead = await prisma.lead.findUnique({
+        where: { id: reminder.leadId },
+        select: { id: true },
+      });
+      if (lead) {
+        await prisma.activity.create({
+          data: buildActivity({
+            organizationId,
+            entityType: "LEAD",
+            entityId: reminder.leadId,
+            type,
+            message,
+            userId,
+            metadata: { ...extraMetadata, reminderId: reminder.id, reminderTitle: reminder.title },
+          }),
+        });
+        return;
+      }
+    }
+    // Fallback: use reminder id as entity id
+    await prisma.activity.create({
+      data: buildActivity({
+        organizationId,
+        entityType: "LEAD",
+        entityId: reminder.id,
+        type,
+        message,
+        userId,
+        metadata: { ...extraMetadata, reminderTitle: reminder.title, source: "reminder" },
+      }),
+    });
+  } catch (e) {
+    console.error("Failed to log reminder activity:", e);
+  }
+}
 
 /**
  * @openapi
@@ -68,7 +115,7 @@ const reminderListQuerySchema = z.object({
  *       400:
  *         description: Validation error
  */
-reminderRouter.post("/", async (req, res, next) => {
+router.post("/", async (req, res, next) => {
   try {
     const user = req.user!;
     const organizationId = user.organizationId!;
@@ -124,6 +171,16 @@ reminderRouter.post("/", async (req, res, next) => {
       });
     }
 
+    // Log timeline activity for reminder creation
+    await logReminderActivity(
+      organizationId,
+      user.userId,
+      { id: reminder.id, title: reminder.title, leadId: reminder.leadId },
+      "REMINDER_CREATED",
+      `Reminder created: "${reminder.title}"`,
+      { channel: reminder.channel, recurrence: reminder.recurrence, dueAt: reminder.dueAt }
+    );
+
     return res.status(201).json(reminder);
   } catch (err) {
     return next(err);
@@ -160,7 +217,7 @@ reminderRouter.post("/", async (req, res, next) => {
  *       200:
  *         description: List of reminders
  */
-reminderRouter.get("/", async (req, res, next) => {
+router.get("/", async (req, res, next) => {
   try {
     const user = req.user!;
     const organizationId = user.organizationId!;
@@ -204,7 +261,7 @@ reminderRouter.get("/", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.get("/:id", async (req, res, next) => {
+router.get("/:id", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -276,7 +333,7 @@ reminderRouter.get("/:id", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.patch("/:id", async (req, res, next) => {
+router.patch("/:id", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -284,7 +341,7 @@ reminderRouter.patch("/:id", async (req, res, next) => {
 
     const existing = await prisma.reminder.findFirst({
       where: { id, organizationId: user.organizationId! },
-      select: { id: true },
+      select: { id: true, title: true, leadId: true },
     });
 
     if (!existing) {
@@ -305,6 +362,16 @@ reminderRouter.patch("/:id", async (req, res, next) => {
         ...(input.metadata ? { metadata: input.metadata } : {}),
       },
     });
+
+    // Log timeline activity for reminder update
+    await logReminderActivity(
+      user.organizationId!,
+      user.userId,
+      { id: reminder.id, title: reminder.title, leadId: reminder.leadId },
+      "REMINDER_UPDATED",
+      `Reminder updated: "${reminder.title}"`,
+      { changes: Object.keys(input) }
+    );
 
     return res.status(200).json(reminder);
   } catch (err) {
@@ -334,19 +401,28 @@ reminderRouter.patch("/:id", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.delete("/:id", async (req, res, next) => {
+router.delete("/:id", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
 
     const existing = await prisma.reminder.findFirst({
       where: { id, organizationId: user.organizationId! },
-      select: { id: true },
+      select: { id: true, title: true, leadId: true },
     });
 
     if (!existing) {
       return next(AppError.notFound("Reminder not found"));
     }
+
+    // Log before delete
+    await logReminderActivity(
+      user.organizationId!,
+      user.userId,
+      existing,
+      "REMINDER_DELETED",
+      `Reminder deleted: "${existing.title}"`
+    );
 
     await prisma.reminder.delete({ where: { id } });
 
@@ -390,7 +466,7 @@ reminderRouter.delete("/:id", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.patch("/:id/snooze", async (req, res, next) => {
+router.patch("/:id/snooze", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -411,6 +487,16 @@ reminderRouter.patch("/:id/snooze", async (req, res, next) => {
         snoozedUntil: new Date(input.snoozedUntil),
       },
     });
+
+    // Log timeline activity for reminder snooze
+    await logReminderActivity(
+      user.organizationId!,
+      user.userId,
+      { id: updated.id, title: updated.title, leadId: updated.leadId },
+      "REMINDER_SNOOZED",
+      `Reminder snoozed: "${updated.title}"`,
+      { snoozedUntil: input.snoozedUntil }
+    );
 
     return res.status(200).json(updated);
   } catch (err) {
@@ -440,7 +526,7 @@ reminderRouter.patch("/:id/snooze", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.patch("/:id/complete", async (req, res, next) => {
+router.patch("/:id/complete", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -460,6 +546,15 @@ reminderRouter.patch("/:id/complete", async (req, res, next) => {
         completedAt: new Date(),
       },
     });
+
+    // Log timeline activity for reminder completion
+    await logReminderActivity(
+      user.organizationId!,
+      user.userId,
+      { id: updated.id, title: updated.title, leadId: updated.leadId },
+      "REMINDER_COMPLETED",
+      `Reminder completed: "${updated.title}"`
+    );
 
     return res.status(200).json(updated);
   } catch (err) {
@@ -489,7 +584,7 @@ reminderRouter.patch("/:id/complete", async (req, res, next) => {
  *       404:
  *         description: Reminder not found
  */
-reminderRouter.patch("/:id/skip", async (req, res, next) => {
+router.patch("/:id/skip", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
@@ -509,8 +604,19 @@ reminderRouter.patch("/:id/skip", async (req, res, next) => {
       },
     });
 
+    // Log timeline activity for reminder skip
+    await logReminderActivity(
+      user.organizationId!,
+      user.userId,
+      { id: updated.id, title: updated.title, leadId: updated.leadId },
+      "REMINDER_SKIPPED",
+      `Reminder skipped: "${updated.title}"`
+    );
+
     return res.status(200).json(updated);
   } catch (err) {
     return next(err);
   }
 });
+
+export const reminderRouter = router;

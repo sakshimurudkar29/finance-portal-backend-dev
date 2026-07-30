@@ -2,8 +2,15 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
+import { generateJoinLink } from "../services/meetingProviderLink.service";
 
 export const meetingRouter = Router();
+
+const PROVIDER_MAP: Record<string, "GOOGLE_MEET" | "ZOOM" | "TEAMS"> = {
+  google_meet: "GOOGLE_MEET",
+  zoom: "ZOOM",
+  teams: "TEAMS",
+};
 
 const createMeetingSchema = z.object({
   title: z.string().min(1),
@@ -12,6 +19,7 @@ const createMeetingSchema = z.object({
   attendees: z.array(z.string()).optional().default([]),
   location: z.string().optional().nullable(),
   meetingLink: z.string().optional().nullable(),
+  provider: z.enum(["google_meet", "zoom", "teams"]).optional(),
   leadId: z.string().optional().nullable(),
   dealId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
@@ -24,7 +32,12 @@ const updateMeetingSchema = createMeetingSchema.partial();
  * /api/meetings/create:
  *   post:
  *     tags: [Meetings]
- *     summary: Create a meeting
+ *     summary: Create a meeting, optionally generating a real provider join link
+ *     description: |
+ *       If `provider` is set to `google_meet`, a real Google Meet link is generated via
+ *       the Google Calendar API using the creator's connected Gmail/Google account
+ *       (see POST /email/oauth/gmail/connect). If `zoom` or `teams`, a placeholder
+ *       join link is generated pending real Zoom/Teams OAuth integration.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -33,9 +46,43 @@ const updateMeetingSchema = createMeetingSchema.partial();
  *         application/json:
  *           schema:
  *             type: object
+ *             required: [title, startTime, endTime]
+ *             properties:
+ *               title:
+ *                 type: string
+ *               startTime:
+ *                 type: string
+ *                 format: date-time
+ *               endTime:
+ *                 type: string
+ *                 format: date-time
+ *               attendees:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               location:
+ *                 type: string
+ *                 nullable: true
+ *               meetingLink:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Manual link, used if provider is omitted
+ *               provider:
+ *                 type: string
+ *                 enum: [google_meet, zoom, teams]
+ *                 description: If set, a join link is auto-generated for this provider
+ *               leadId:
+ *                 type: string
+ *                 nullable: true
+ *               dealId:
+ *                 type: string
+ *                 nullable: true
+ *               contactId:
+ *                 type: string
+ *                 nullable: true
  *     responses:
  *       201:
- *         description: Meeting created
+ *         description: Meeting created. `providerLinkError` is present (non-null) if link generation failed but the meeting was still created.
  */
 meetingRouter.post("/create", async (req, res, next) => {
   try {
@@ -47,6 +94,27 @@ meetingRouter.post("/create", async (req, res, next) => {
 
     const input = createMeetingSchema.parse(req.body);
 
+    let joinUrl: string | null = null;
+    let providerLinkError: string | null = null;
+
+    if (input.provider) {
+      try {
+        joinUrl = await generateJoinLink(
+          PROVIDER_MAP[input.provider],
+          user.userId,
+          input.title,
+          input.startTime,
+          input.endTime,
+          input.attendees
+        );
+      } catch (err: any) {
+        // Don't block meeting creation if link generation fails (e.g. no
+        // connected Google account for GOOGLE_MEET) — surface it in the
+        // response instead so the caller can retry or add a link manually.
+        providerLinkError = err?.message ?? "Failed to generate provider join link";
+      }
+    }
+
     const meeting = await prisma.meeting.create({
       data: {
         title: input.title,
@@ -54,7 +122,9 @@ meetingRouter.post("/create", async (req, res, next) => {
         endTime: input.endTime,
         attendees: input.attendees,
         location: input.location,
-        meetingLink: input.meetingLink,
+        meetingLink: input.meetingLink ?? joinUrl,
+        provider: input.provider ? PROVIDER_MAP[input.provider] : null,
+        joinUrl,
         leadId: input.leadId,
         dealId: input.dealId,
         contactId: input.contactId,
@@ -95,12 +165,11 @@ meetingRouter.post("/create", async (req, res, next) => {
       });
     }
 
-    return res.status(201).json(meeting);
+   return res.status(201).json({ ...meeting, providerLinkError });
   } catch (err) {
     return next(err);
   }
 });
-
 /**
  * @openapi
  * /api/meetings/get-meetings:
@@ -109,9 +178,43 @@ meetingRouter.post("/create", async (req, res, next) => {
  *     summary: Get meetings
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: startDate
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: endDate
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: attendee
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Meetings list
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   id:
+ *                     type: string
+ *                   title:
+ *                     type: string
+ *                   provider:
+ *                     type: string
+ *                     nullable: true
+ *                     enum: [GOOGLE_MEET, ZOOM, TEAMS]
+ *                   joinUrl:
+ *                     type: string
+ *                     nullable: true
+ *                   recordingUrl:
+ *                     type: string
+ *                     nullable: true
  */
 meetingRouter.get("/get-meetings", async (req, res, next) => {
   try {

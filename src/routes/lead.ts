@@ -849,8 +849,16 @@ leadsRouter.post("/assign-lead/:leadId",
 
 /**
  * @route POST /leads/:id/assignment-recommendation
- * @desc Computes multi-factor AI assignment recommendation for a lead
+ * @desc Computes multi-factor AI assignment recommendation for a lead.
+ *       Supports optional auto-assignment when autoAssign=true in request body.
+ *       Stores recommendation metadata (recommendedBy, assignmentReason, confidence, timestamp).
+ *       Prevents reassigning leads that already have an assignee or are in closed statuses (WON, LOST, DEAD).
  */
+const assignmentRecommendationSchema = z.object({
+  autoAssign: z.boolean().optional().default(false),
+  reassign: z.boolean().optional().default(false),
+});
+
 leadsRouter.post(
   ["/:id/assignment-recommendation", "/assignment-recommendation/:id"],
   async (req: Request, res: Response, next: NextFunction) => {
@@ -860,10 +868,128 @@ leadsRouter.post(
         return next(AppError.forbidden("Only manager roles can evaluate lead assignment recommendations."));
       }
       const leadId = req.params.id;
+      const { autoAssign, reassign } = assignmentRecommendationSchema.parse(req.body || {});
+
+      // Verify lead exists and belongs to organization
+      const lead = await prisma.lead.findFirst({
+        where: { id: leadId, organizationId: user.organizationId! },
+        select: { id: true, assignedToId: true, status: true, name: true },
+      });
+
+      if (!lead) {
+        return next(AppError.notFound("Lead not found."));
+      }
+
+      // === GUARD: Prevent reassignment of already assigned leads ===
+      if (lead.assignedToId && !reassign) {
+        return next(AppError.badRequest("Lead is already assigned. Set reassign=true to request a reassignment."));
+      }
+
+      // === GUARD: Prevent reassignment of closed/converted leads ===
+      if (lead.status === "WON" || lead.status === "LOST" || lead.status === "DEAD") {
+        return next(AppError.badRequest("Cannot recommend assignment for closed/converted leads."));
+      }
+
       const result = await leadAssignmentRecommendationService.recommendAssignment(
         user.organizationId!,
         leadId
       );
+      const recommendedRep = result.rankings.find((rep) => rep.repId === result.recommendedRepId);
+
+      if (!recommendedRep) {
+        return next(AppError.internal("Assignment recommendation returned an ineligible assignee."));
+      }
+
+      const recommendationMetadata = {
+        recommendedBy: "LeadAssignmentRecommendationService",
+        assignmentReason: recommendedRep.rationale,
+        confidence: recommendedRep.totalScore,
+        timestamp: new Date().toISOString(),
+        rankings: result.rankings.map((rep) => ({
+          repId: rep.repId,
+          repName: rep.repName,
+          totalScore: rep.totalScore,
+        })),
+      };
+
+      // === OPTIONAL AUTO-ASSIGN ===
+      if (autoAssign && result.recommendedRepId) {
+        await prisma.$transaction(async (tx) => {
+          // Double-check lead is still unassigned inside transaction
+          const currentLead = await tx.lead.findUnique({
+            where: { id: leadId },
+            select: { assignedToId: true, status: true },
+          });
+          if (currentLead?.assignedToId) {
+            if (!reassign) {
+              throw AppError.conflict("Lead was just assigned by another process.");
+            }
+          }
+          if (currentLead?.status === "WON" || currentLead?.status === "LOST" || currentLead?.status === "DEAD") {
+            throw AppError.conflict("Lead status changed to closed before assignment could complete.");
+          }
+
+          // Update lead assignment
+          await tx.lead.update({
+            where: { id: leadId },
+            data: { assignedToId: result.recommendedRepId },
+          });
+
+          // Record assignment history
+          await tx.leadAssignment.create({
+            data: {
+              leadId,
+              assignedToId: result.recommendedRepId,
+              assignedById: user.userId,
+            },
+          });
+
+          // Log activity
+          await tx.leadActivity.create({
+            data: {
+              leadId,
+              type: "ASSIGNED",
+              message: `Lead auto-assigned via AI recommendation to ${recommendedRep.repName}`,
+              createdById: user.userId,
+              metadata: recommendationMetadata,
+            },
+          });
+        });
+
+        // Notify the assignee
+        if (result.recommendedRepId !== user.userId) {
+          const { createNotification } = await import("../services/notification.service");
+          await createNotification({
+            userId: result.recommendedRepId,
+            organizationId: user.organizationId!,
+            title: "Lead Auto-Assigned",
+            message: `Lead "${lead.name}" was assigned to you by AI recommendation.`,
+            type: "INFO",
+            entityType: "LEAD",
+            entityId: leadId,
+            metadata: { assignmentSource: "AI_RECOMMENDATION", confidence: recommendedRep.totalScore },
+          });
+        }
+
+        return res.json({
+          success: true,
+          data: result,
+          autoAssigned: true,
+          message: `Lead auto-assigned to ${recommendedRep.repName}`,
+          aiTelemetry: result.aiTelemetry,
+        });
+      }
+
+      await prisma.leadActivity.create({
+        data: {
+          leadId,
+          type: LeadActivityType.UPDATED,
+          message: `Assignment recommendation generated for ${recommendedRep.repName}`,
+          createdById: user.userId,
+          metadata: recommendationMetadata,
+        },
+      });
+
       return res.json({
         success: true,
         data: result,
