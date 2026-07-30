@@ -848,11 +848,39 @@ leadsRouter.post("/assign-lead/:leadId",
 );
 
 /**
- * @route POST /leads/:id/assignment-recommendation
- * @desc Computes multi-factor AI assignment recommendation for a lead.
- *       Supports optional auto-assignment when autoAssign=true in request body.
- *       Stores recommendation metadata (recommendedBy, assignmentReason, confidence, timestamp).
- *       Prevents reassigning leads that already have an assignee or are in closed statuses (WON, LOST, DEAD).
+ * @openapi
+ * /leads/{id}/assignment-recommendation:
+ *   post:
+ *     tags: [Leads]
+ *     summary: AI Lead Assignment Recommendation
+ *     description: Computes multi-factor AI assignment recommendation for a lead based on rep conversion history, workload, and location match.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The Lead ID
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               autoAssign:
+ *                 type: boolean
+ *                 default: false
+ *               reassign:
+ *                 type: boolean
+ *                 default: false
+ *     responses:
+ *       200:
+ *         description: Recommendation computed successfully
+ *       400:
+ *         description: Bad request (Lead already assigned or closed)
  */
 const assignmentRecommendationSchema = z.object({
   autoAssign: z.boolean().optional().default(false),
