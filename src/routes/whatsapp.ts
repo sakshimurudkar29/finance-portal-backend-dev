@@ -581,7 +581,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
             source: leadSource,
             status: "NEW",
             city: city || null,
-            estimatedValue: aiExtractionResult?.extractedData?.budget || null,
+            budget: aiExtractionResult?.extractedData?.budget || null,
           },
         });
 
