@@ -1,151 +1,118 @@
+import { prisma } from "../../lib/prisma";
 import { modelRouter } from "./core/modelRouter";
 import { interpolateTemplate } from "./templates/promptRegistry";
-import { prisma } from "../../lib/prisma";
 
-export interface EmailSummaryResult {
-  summaryBullets: string[];
+const MAX_THREAD_CHARACTERS = 24_000;
+const AI_TIMEOUT_MS = 25_000;
+
+export interface EmailThreadSummaryResult {
+  mainDiscussionPoints: string[];
+  decisionsMade: string[];
+  outstandingQuestions: string[];
+  actionItems: string[];
+  nextRecommendedSteps: string[];
   sentiment: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "URGENT";
-  actionRequired: boolean;
-  deadlineDetected: string | null;
 }
 
 export interface EmailReplySuggestionResult {
-  suggestions: {
-    tone: string;
-    subject: string;
-    body: string;
-  }[];
+  suggestions: Array<{ tone: string; subject: string; body: string }>;
 }
 
 export interface EmailSubjectSuggestionResult {
-  subjectLines: {
-    subject: string;
-    rationale: string;
-  }[];
+  subjectLines: Array<{ subject: string; rationale: string; confidence?: number }>;
 }
 
 export class EmailAiService {
   private static instance: EmailAiService;
 
-  private constructor() {}
-
   public static getInstance(): EmailAiService {
-    if (!EmailAiService.instance) {
-      EmailAiService.instance = new EmailAiService();
-    }
+    if (!EmailAiService.instance) EmailAiService.instance = new EmailAiService();
     return EmailAiService.instance;
   }
 
-  private stripHtml(html: string): string {
-    return html.replace(/<[^>]*>?/gm, '').replace(/\s\s+/g, ' ').trim();
+  private stripHtml(value: string): string {
+    return value.replace(/<[^>]*>?/gm, " ").replace(/\s+/g, " ").trim();
   }
 
-  /**
-   * Generates a summary of an email thread
-   */
-  public async generateSummary(
-    emailId: string
-  ): Promise<EmailSummaryResult | null> {
-    const email = await prisma.email.findUnique({ where: { id: emailId } });
-    if (!email || !email.body) return null;
+  /** Resolves an email or Gmail thread ID to its complete, organization-scoped thread. */
+  public async getThread(emailId: string, organizationId: string) {
+    const seed = await prisma.email.findFirst({
+      where: { organizationId, OR: [{ id: emailId }, { gmailThreadId: emailId }] },
+      select: { id: true, gmailThreadId: true },
+    });
+    if (!seed) return null;
 
-    const emailContent = this.stripHtml(email.body);
-    const contextPayload = `Subject: ${email.subject}\nTo: ${email.to}\nDate: ${email.createdAt.toISOString()}`;
-
-    const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
-      actionType: "SUMMARY",
-      emailContent,
-      contextPayload,
+    const emails = await prisma.email.findMany({
+      where: {
+        organizationId,
+        ...(seed.gmailThreadId ? { gmailThreadId: seed.gmailThreadId } : { id: seed.id }),
+      },
+      select: {
+        id: true, subject: true, body: true, to: true, direction: true,
+        folder: true, createdAt: true, gmailThreadId: true,
+      },
+      orderBy: { createdAt: "asc" },
     });
 
-    try {
-      const aiResponse = await modelRouter.routeCompletion<EmailSummaryResult>({
-        tier: "FAST",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
-
-      if (aiResponse.success && aiResponse.data) {
-        return aiResponse.data;
-      }
-    } catch (error: any) {
-      console.warn("[EmailAiService] AI summary generation failed:", error.message);
-    }
-    return null;
+    return { threadId: seed.gmailThreadId ?? seed.id, emails };
   }
 
-  /**
-   * Generates context-aware reply suggestions for an email thread
-   */
-  public async generateReplySuggestion(payload: {
-    emailId?: string;
-    draftContext?: string;
-    tone?: string;
-  }): Promise<EmailReplySuggestionResult | null> {
-    let emailContent = "No previous email context.";
-    let contextPayload = `Tone requested: ${payload.tone || "Any"}\nDraft context: ${payload.draftContext || "None"}`;
-
-    if (payload.emailId) {
-      const email = await prisma.email.findUnique({ where: { id: payload.emailId } });
-      if (email && email.body) {
-        emailContent = this.stripHtml(email.body);
-        contextPayload += `\nOriginal Subject: ${email.subject}\nOriginal To: ${email.to}`;
-      }
-    }
-
-    const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
-      actionType: "REPLY_SUGGESTION",
-      emailContent,
-      contextPayload,
+  private formatThread(thread: NonNullable<Awaited<ReturnType<EmailAiService["getThread"]>>>): string {
+    const messages = thread.emails.map((email) => {
+      const sender = email.direction === "INBOUND" ? "Customer" : "Team";
+      return `[${email.createdAt.toISOString()}] ${sender}\nSubject: ${email.subject}\n${this.stripHtml(email.body)}`;
     });
+    const wholeThread = messages.join("\n\n---\n\n");
+    if (wholeThread.length <= MAX_THREAD_CHARACTERS) return wholeThread;
 
-    try {
-      const aiResponse = await modelRouter.routeCompletion<EmailReplySuggestionResult>({
-        tier: "REASONING",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
-
-      if (aiResponse.success && aiResponse.data) {
-        return aiResponse.data;
-      }
-    } catch (error: any) {
-      console.warn("[EmailAiService] AI reply suggestion generation failed:", error.message);
-    }
-    return null;
+    // Retain both the opening context and the most recent messages, which are most useful for replies.
+    const half = Math.floor(MAX_THREAD_CHARACTERS / 2);
+    return `${wholeThread.slice(0, half)}\n\n[Earlier thread content omitted for length]\n\n${wholeThread.slice(-half)}`;
   }
 
-  /**
-   * Generates subject line suggestions for a draft email
-   */
-  public async generateSubjectSuggestion(payload: {
-    threadContext?: string;
-    draftBody?: string;
-    purpose?: string;
-  }): Promise<EmailSubjectSuggestionResult | null> {
-    const emailContent = payload.threadContext ? this.stripHtml(payload.threadContext) : "No thread context.";
-    const contextPayload = `Draft body: ${payload.draftBody || "None"}\nPurpose: ${payload.purpose || "None"}`;
+  private async complete<T>(actionType: "SUMMARY" | "REPLY_SUGGESTION" | "SUBJECT_SUGGESTION", emailContent: string, contextPayload: string, tier: "FAST" | "REASONING"): Promise<T> {
+    const prompt = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", { actionType, emailContent, contextPayload });
+    const completion = modelRouter.routeCompletion<T>({ tier, userPrompt: prompt, jsonFormat: true });
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("AI request timed out")), AI_TIMEOUT_MS));
+    const result = await Promise.race([completion, timeout]);
+    if (!result.success || !result.data) throw new Error(result.error || "AI did not return a usable response");
+    return result.data;
+  }
 
-    const promptText = interpolateTemplate("EMAIL_AI_ASSISTANCE_TEMPLATE", {
-      actionType: "SUBJECT_SUGGESTION",
-      emailContent,
-      contextPayload,
-    });
+  public async generateSummary(emailId: string, organizationId: string): Promise<{ threadId: string; messageCount: number; summary: EmailThreadSummaryResult }> {
+    const thread = await this.getThread(emailId, organizationId);
+    if (!thread) throw new EmailThreadNotFoundError();
+    const summary = await this.complete<EmailThreadSummaryResult>(
+      "SUMMARY", this.formatThread(thread),
+      "Summarize the full thread. Do not invent decisions, commitments, deadlines, or action items.", "REASONING",
+    );
+    return { threadId: thread.threadId, messageCount: thread.emails.length, summary };
+  }
 
-    try {
-      const aiResponse = await modelRouter.routeCompletion<EmailSubjectSuggestionResult>({
-        tier: "FAST",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
+  public async generateReplySuggestion(payload: { emailId: string; organizationId: string; draftContext?: string; tone?: string }) {
+    const thread = await this.getThread(payload.emailId, payload.organizationId);
+    if (!thread) throw new EmailThreadNotFoundError();
+    const suggestions = await this.complete<EmailReplySuggestionResult>(
+      "REPLY_SUGGESTION", this.formatThread(thread),
+      `Requested tone: ${payload.tone || "Professional"}\nDraft context: ${payload.draftContext || "None"}\nProvide ready-to-send replies that answer the latest customer intent.`, "REASONING",
+    );
+    return { threadId: thread.threadId, messageCount: thread.emails.length, ...suggestions };
+  }
 
-      if (aiResponse.success && aiResponse.data) {
-        return aiResponse.data;
-      }
-    } catch (error: any) {
-      console.warn("[EmailAiService] AI subject suggestion generation failed:", error.message);
-    }
-    return null;
+  public async generateSubjectSuggestion(payload: { draftBody: string; threadContext?: string; purpose?: string }) {
+    const emailContent = payload.threadContext ? this.stripHtml(payload.threadContext).slice(-MAX_THREAD_CHARACTERS) : "No conversation history supplied.";
+    const subjectLines = await this.complete<EmailSubjectSuggestionResult>(
+      "SUBJECT_SUGGESTION", emailContent,
+      `Draft body: ${this.stripHtml(payload.draftBody)}\nPurpose: ${payload.purpose || "Not specified"}\nReturn concise, distinct professional subject options.`, "FAST",
+    );
+    return subjectLines;
+  }
+}
+
+export class EmailThreadNotFoundError extends Error {
+  constructor() {
+    super("Email or email thread not found");
+    this.name = "EmailThreadNotFoundError";
   }
 }
 

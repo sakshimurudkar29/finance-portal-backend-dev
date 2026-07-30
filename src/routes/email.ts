@@ -12,6 +12,9 @@ import {
   exchangeCodeForTokens,
 } from "../services/googleOAuth";
 import { syncGmailFolder } from "../services/gmailSync.service";
+import { emailAiService, EmailThreadNotFoundError } from "../services/ai/emailAi.service";
+import { AppError, ErrorCode } from "../shared/error";
+import { logger } from "../shared/logger";
 
 export const emailRouter = express.Router();
 
@@ -839,5 +842,75 @@ emailRouter.post("/schedule-send", requireAuth, async (req, res, next) => {
     return res.status(201).json(scheduled);
   } catch (err) {
     next(err);
+  }
+});
+
+const aiReplySuggestionSchema = z.object({
+  emailId: z.string().min(1).optional(),
+  threadId: z.string().min(1).optional(),
+  draftContext: z.string().max(10_000).optional(),
+  tone: z.string().max(100).optional(),
+}).refine((value) => value.emailId || value.threadId, {
+  message: "emailId or threadId is required",
+  path: ["emailId"],
+});
+
+const aiSubjectSuggestionSchema = z.object({
+  draftBody: z.string().min(1).max(50_000),
+  threadContext: z.string().max(50_000).optional(),
+  purpose: z.string().max(500).optional(),
+});
+
+function aiFailure(error: unknown, operation: string): AppError {
+  if (error instanceof EmailThreadNotFoundError) return AppError.notFound(error.message);
+  const message = error instanceof Error ? error.message : "Unknown AI error";
+  logger.error({ err: error, operation }, "Email AI operation failed");
+  if (message === "AI request timed out") {
+    return new AppError(ErrorCode.INTERNAL_ERROR, "AI service timed out. Please try again.", 504);
+  }
+  return new AppError(ErrorCode.INTERNAL_ERROR, "Unable to generate AI content. Please try again.", 502);
+}
+
+/** Generate contextual, ready-to-send reply options for an email or Gmail thread. */
+emailRouter.post("/ai-reply-suggestion", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) throw AppError.badRequest("User is not associated with an organization");
+    const input = aiReplySuggestionSchema.parse(req.body);
+    const data = await emailAiService.generateReplySuggestion({
+      emailId: input.emailId ?? input.threadId!, organizationId,
+      draftContext: input.draftContext, tone: input.tone,
+    });
+    return res.status(200).json({ success: true, data, meta: { feature: "email-reply-suggestion" } });
+  } catch (error) {
+    if (error instanceof z.ZodError || error instanceof AppError) return next(error);
+    return next(aiFailure(error, "reply-suggestion"));
+  }
+});
+
+/** Generate a structured summary for the full email or Gmail thread containing :id. */
+emailRouter.post("/:id/ai-summary", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) throw AppError.badRequest("User is not associated with an organization");
+    const id = z.string().min(1).parse(req.params.id);
+    const data = await emailAiService.generateSummary(id, organizationId);
+    return res.status(200).json({ success: true, data, meta: { feature: "email-thread-summary" } });
+  } catch (error) {
+    if (error instanceof z.ZodError || error instanceof AppError) return next(error);
+    return next(aiFailure(error, "thread-summary"));
+  }
+});
+
+/** Generate professional subjects for a new email draft. */
+emailRouter.post("/ai-subject-suggestion", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) throw AppError.badRequest("User is not associated with an organization");
+    const input = aiSubjectSuggestionSchema.parse(req.body);
+    const data = await emailAiService.generateSubjectSuggestion(input);
+    return res.status(200).json({ success: true, data, meta: { feature: "email-subject-suggestion" } });
+  } catch (error) {
+    if (error instanceof z.ZodError || error instanceof AppError) return next(error);
+    return next(aiFailure(error, "subject-suggestion"));
   }
 });
