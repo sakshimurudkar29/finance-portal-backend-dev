@@ -72,6 +72,7 @@ import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
 // import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
+import "./services/webhook/webhookModuleRegistry";
 
 const app = express();
 const selfOrigins = new Set([
