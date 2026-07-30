@@ -7,7 +7,7 @@ import {
   computeRevenueDrivers,
 } from "../services/analyticsService";
 import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
-import { fetchOvernightDashboardContext, fetchMetricComparisons } from "../services/dashboardDataService";
+import { fetchOvernightDashboardContext, fetchMetricComparisons, fetchWeeklyBriefingKpis } from "../services/dashboardDataService";
 import { generateMorningBriefing, generateWeeklyBriefing } from "../services/ai/dashboardBriefingService";
 import { generateDashboardAnomalies } from "../services/ai/dashboardAnomalyService";
 
@@ -188,12 +188,86 @@ dashboardRouter.get(
  * /dashboard/briefing:
  *   get:
  *     tags: [Dashboard]
- *     summary: AI morning briefing summary tailored by role
+ *     summary: AI morning briefing summary tailored by role, or a 7-day weekly rollup
+ *     description: |
+ *       By default returns the daily AI morning briefing (unchanged, backward compatible).
+ *       Pass `?weekly=true` to get a 7-day weekly rollup instead, which includes an
+ *       additional `kpis` object with deterministic (non-AI) numeric metrics:
+ *       new leads, leads assigned, deals created/won/lost, revenue generated,
+ *       follow-ups completed/pending, and per-user team performance.
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: weekly
+ *         schema:
+ *           type: string
+ *           enum: ["true"]
+ *         description: If "true", returns the 7-day weekly briefing with KPIs instead of the daily briefing
  *     responses:
  *       200:
- *         description: Morning executive briefing data
+ *         description: Morning briefing (default), or weekly briefing + kpis if weekly=true
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 summary:
+ *                   type: string
+ *                 keyAchievements:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 criticalRisks:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 strategicPriorities:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 kpis:
+ *                   type: object
+ *                   description: Only present when weekly=true
+ *                   properties:
+ *                     period:
+ *                       type: object
+ *                       properties:
+ *                         from:
+ *                           type: string
+ *                         to:
+ *                           type: string
+ *                         days:
+ *                           type: number
+ *                     newLeads:
+ *                       type: number
+ *                     leadsAssigned:
+ *                       type: number
+ *                     dealsCreated:
+ *                       type: number
+ *                     dealsWon:
+ *                       type: number
+ *                     dealsLost:
+ *                       type: number
+ *                     revenueGenerated:
+ *                       type: number
+ *                     followUpsCompleted:
+ *                       type: number
+ *                     pendingFollowUps:
+ *                       type: number
+ *                     teamPerformance:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           userId:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           dealsWon:
+ *                             type: number
+ *                           leadsAssigned:
+ *                             type: number
  */
 dashboardRouter.get(
   "/briefing",
@@ -203,12 +277,19 @@ dashboardRouter.get(
     try {
       const isWeekly = req.query.weekly === "true";
       const context = await fetchOvernightDashboardContext(req.user!, isWeekly ? 7 : 1);
-      
+
       if (isWeekly) {
-        const briefing = await generateWeeklyBriefing(context);
-        return res.json(briefing);
+        const organizationId = req.user!.organizationId!;
+        const [briefing, kpis] = await Promise.all([
+          generateWeeklyBriefing(context),
+          fetchWeeklyBriefingKpis(organizationId, 7),
+        ]);
+        // `kpis` is a separate, additive object so future metrics can be
+        // added there without changing the shape of the narrative fields
+        // or breaking existing consumers of the daily (non-weekly) response.
+        return res.json({ ...briefing, kpis });
       }
-      
+
       const briefing = await generateMorningBriefing(context);
       return res.json(briefing);
     } catch (err) {
