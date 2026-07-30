@@ -44,6 +44,29 @@ const swaggerDefinition = {
           hasPrev: { type: "boolean" },
         },
       },
+      Note: {
+        type: "object",
+        required: ["id", "title", "content", "isPinned", "createdAt", "updatedAt"],
+        properties: {
+          id: { type: "string", example: "cmabc123" },
+          title: { type: "string", example: "Call follow-up" },
+          content: { type: "string", example: "Send the proposal before Friday." },
+          color: { type: "string", nullable: true, example: "yellow" },
+          isPinned: { type: "boolean", example: false },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      UserSetting: {
+        type: "object",
+        required: ["key", "value", "createdAt", "updatedAt"],
+        properties: {
+          key: { type: "string", example: "calendar.defaultView" },
+          value: { nullable: true, example: "month", description: "Any valid JSON value." },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
     },
   },
   tags: [
@@ -62,6 +85,9 @@ const swaggerDefinition = {
     { name: "Reminders", description: "Smart reminder and notification management" },
     { name: "Lead Follow-ups", description: "Lead follow-up timeline and tracking" },
     { name: "Email", description: "Email sending, thread management, and AI assistance" },
+    { name: "Tasks", description: "Task and calendar task management" },
+    { name: "Notes", description: "Personal notes management" },
+    { name: "Settings", description: "Per-user application preferences" },
   ],
 };
 

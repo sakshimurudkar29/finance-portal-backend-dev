@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { TaskPriority, TaskStatus, AutomationTrigger } from "@prisma/client";
 import { runAutomation } from "../services/automation.service";
 import { createNotification } from "../services/notification.service";
+import { AppError } from "../shared/error";
 
 export const taskRouter = express.Router();
 
@@ -35,10 +36,44 @@ const updateTaskSchema = z.object({
   dueDate: z.string().optional(),
   priority: z.nativeEnum(TaskPriority).optional(),
   status: z.nativeEnum(TaskStatus).optional(),
+  leadId: z.string().nullable().optional(),
+  dealId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(),
   reminderMinutes: z.number().int().positive().optional(),
   reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
   dependsOnIds: z.array(z.string()).optional(),
 });
+
+async function validateTaskRelations(
+  organizationId: string,
+  relations: {
+    assignedToId?: string | null;
+    leadId?: string | null;
+    dealId?: string | null;
+    projectId?: string | null;
+  }
+) {
+  const checks = await Promise.all([
+    relations.assignedToId
+      ? prisma.user.findFirst({ where: { id: relations.assignedToId, organizationId }, select: { id: true } })
+      : null,
+    relations.leadId
+      ? prisma.lead.findFirst({ where: { id: relations.leadId, organizationId }, select: { id: true } })
+      : null,
+    relations.dealId
+      ? prisma.deal.findFirst({ where: { id: relations.dealId, organizationId }, select: { id: true } })
+      : null,
+    relations.projectId
+      ? prisma.project.findFirst({ where: { id: relations.projectId, organizationId }, select: { id: true } })
+      : null,
+  ]);
+
+  const [assignee, lead, deal, project] = checks;
+  if (relations.assignedToId && !assignee) throw AppError.badRequest("Invalid assignee for this organization");
+  if (relations.leadId && !lead) throw AppError.badRequest("Invalid lead for this organization");
+  if (relations.dealId && !deal) throw AppError.badRequest("Invalid deal for this organization");
+  if (relations.projectId && !project) throw AppError.badRequest("Invalid project for this organization");
+}
 
 /**
  * @openapi
@@ -96,29 +131,7 @@ taskRouter.post("/create", async (req, res, next) => {
 
     const input = createTaskSchema.parse(req.body);
 
-    if (input.assignedToId) {
-      const assignee = await prisma.user.findUnique({
-        where: {
-          id: input.assignedToId,
-        },
-        select: {
-          id: true,
-          organizationId: true,
-        },
-      });
-
-      if (!assignee) {
-        return res.status(400).json({
-          error: "Assignee does not exist",
-        });
-      }
-
-      if (assignee.organizationId !== organizationId) {
-        return res.status(400).json({
-          error: "Assignee belongs to a different organization",
-        });
-      }
-    }
+    await validateTaskRelations(organizationId, input);
 
    const task = await prisma.task.create({
       data: {
@@ -283,7 +296,9 @@ taskRouter.get("/get-task/:id", async (req, res, next) => {
         organizationId,
       },
       include: {
-        assignedTo: true,
+        assignedTo: { select: { id: true, name: true, email: true } },
+        reminders: true,
+        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
       },
     });
 
@@ -335,9 +350,20 @@ taskRouter.get("/get-task/:id", async (req, res, next) => {
  *               status:
  *                 type: string
  *                 enum: [TODO, IN_PROGRESS, DONE]
+ *               leadId:
+ *                 type: string
+ *                 nullable: true
+ *               dealId:
+ *                 type: string
+ *                 nullable: true
+ *               projectId:
+ *                 type: string
+ *                 nullable: true
  *     responses:
  *       200:
  *         description: Task updated
+ *       400:
+ *         description: Invalid related record or request body
  *       404:
  *         description: Task not found
  */
@@ -360,6 +386,8 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
     if (!existingTask) {
       return res.status(404).json({ error: "Task not found" });
     }
+
+    await validateTaskRelations(organizationId, input);
 
   const { reminderMinutes, reminderType, dependsOnIds, ...taskData } = input;
 
@@ -419,6 +447,52 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
     });
 
     return res.json(taskWithRelations);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /tasks/delete-task/{id}:
+ *   delete:
+ *     tags: [Tasks]
+ *     summary: Delete a task
+ *     description: Deletes a task from both task and calendar views. Related reminders and dependencies are removed by database cascades.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Task deleted
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.delete("/delete-task/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId;
+
+    if (!organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const task = await prisma.task.findFirst({
+      where: { id: req.params.id, organizationId },
+      select: { id: true },
+    });
+
+    if (!task) {
+      return next(AppError.notFound("Task not found"));
+    }
+
+    await prisma.task.delete({ where: { id: task.id } });
+    return res.json({ success: true, message: "Task deleted successfully" });
   } catch (err) {
     return next(err);
   }
