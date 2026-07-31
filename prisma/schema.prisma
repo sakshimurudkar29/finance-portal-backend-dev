@@ -116,6 +116,8 @@ model Organization {
   leads                 Lead[]
   leadScoreConfig       LeadScoreConfig?
   notifications         Notification[]
+  notes                 Note[]
+  userSettings          UserSetting[]
   emailAccounts         EmailAccount[]
   scheduledEmails       ScheduledEmail[]
   reminders             Reminder[]
@@ -242,6 +244,8 @@ model User {
   remindersAssigned             Reminder[]               @relation("ReminderAssignedTo")
   leadFollowUpsCreated          LeadFollowUp[]           @relation("LeadFollowUpCreatedBy")
   leadFollowUpsAssigned         LeadFollowUp[]           @relation("LeadFollowUpAssignedTo")
+  notes                         Note[]
+  settings                      UserSetting[]
 
   @@index([organizationId])
 }
@@ -1287,6 +1291,44 @@ model TaskDependency {
   createdAt DateTime @default(now())
 
   @@unique([dependentId, dependencyId])
+}
+
+// Personal notes shown in the Notes workspace. Notes are isolated by both
+// organization and owner so users cannot read or change another user's notes.
+model Note {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  title          String
+  content        String       @default("")
+  color          String?
+  isPinned       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId])
+  @@index([organizationId, userId, updatedAt])
+}
+
+// Key/value preferences persisted for the current user within an organization.
+// JSON keeps the API flexible while retaining one canonical record per setting.
+model UserSetting {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  key            String
+  value          Json
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId, key])
+  @@index([organizationId, userId])
 }
 
 model Email {

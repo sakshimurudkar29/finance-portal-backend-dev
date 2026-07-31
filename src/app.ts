@@ -60,6 +60,8 @@ import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
+import { noteRouter } from "./routes/note";
+import { settingRouter } from "./routes/setting";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
 import { roleRouter } from "./routes/role";
@@ -322,6 +324,8 @@ app.use(
 app.use("/finance/reports", reportingRouter);
 
 app.use('/tasks', requireAuth, taskRouter)
+app.use('/notes', requireAuth, requireOrganization, noteRouter)
+app.use('/settings', requireAuth, requireOrganization, settingRouter)
 app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
 // requireAuth is applied per-route inside emailRouter (not globally here) so
 // that GET /email/oauth/callback — hit directly by Google's browser redirect,

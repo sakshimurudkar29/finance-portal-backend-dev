@@ -224,9 +224,40 @@ companyRouter.post("/create", async (req, res, next) => {
  *         name: search
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 10
  *     responses:               
  *       200:
- *         description: Company list
+ *         description: Paginated company list with frontend-friendly contact and deal counts.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id: { type: string }
+ *                       name: { type: string }
+ *                       industry: { type: string, nullable: true }
+ *                       website: { type: string, nullable: true }
+ *                       contactCount: { type: integer }
+ *                       dealCount: { type: integer }
+ *                 pagination:
+ *                   $ref: '#/components/schemas/PaginationMeta'
  */
 companyRouter.get("/get-companies", async (req, res, next) => {
   try {
@@ -275,9 +306,21 @@ companyRouter.get("/get-companies", async (req, res, next) => {
       prisma.company.count({ where }),
     ]);
 
+    // Keep the list contract aligned with Contacts. The flattened count fields
+    // are additive aliases for frontend tables that do not consume Prisma's
+    // internal `_count` shape.
     return res.json({
-      data: companies,
-      pagination: { page, limit, total },
+      data: companies.map((company) => ({
+        ...company,
+        contactCount: company._count.contacts,
+        dealCount: company._count.Deal,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
     });
   } catch (err) {
     return next(err);
