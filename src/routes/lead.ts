@@ -45,6 +45,8 @@ import { getLeadShareSchema, exportLeadSharePdfSchema } from "../validators/lead
 import { buildLeadSharePayload } from "../services/leadShare.service";
 import { exportLeadSharePdf } from "../services/leadPdf.service";
 import { getLeadById } from "../services/lead.service";
+import { assignmentAnalytics } from "../controllers/assignmentAnalytics.controller";
+import { assignmentAnalyticsQuerySchema } from "../validators/assignmentAnalytics.validator";
 
 export const leadsRouter = Router();
 
@@ -4137,3 +4139,79 @@ leadsRouter.post("/:leadId/share/pdf", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /leads/assignment-analytics:
+ *   get:
+ *     tags:
+ *       - Lead Assignment
+ *     summary: Get assignment analytics
+ *     description: Returns assignment distribution, strategy breakdown, conversion metrics, and response time analytics for the authenticated organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: from
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: to
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: userId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: strategy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - ROUND_ROBIN
+ *             - EQUAL_DISTRIBUTION
+ *             - COUNTRY
+ *             - LANGUAGE
+ *             - PIN_CODE
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - DAY
+ *             - WEEK
+ *             - MONTH
+ *             - USER
+ *             - STRATEGY
+ *     responses:
+ *       200:
+ *         description: Assignment analytics retrieved successfully.
+ *       400:
+ *         description: Invalid query parameters.
+ *       401:
+ *         description: Unauthorized.
+ *       403:
+ *         description: Insufficient permissions.
+ */
+leadsRouter.get(
+  "/assignment-analytics",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to view assignment analytics."
+          )
+        );
+      }
+
+      return assignmentAnalytics(req, res, next);
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
