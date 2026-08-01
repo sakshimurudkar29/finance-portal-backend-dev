@@ -13,6 +13,22 @@ const createOrganizationSchema = z.object({
   businessType: z.string().optional(),
 });
 
+const optionalText = z.string().trim().min(1).max(500).nullable().optional();
+const myCompanySchema = z.object({
+  companyName: z.string().trim().min(2).max(120).optional(), legalName: optionalText, businessType: optionalText,
+  incorporationDate: z.coerce.date().nullable().optional(), addressLine1: optionalText, addressLine2: optionalText,
+  city: optionalText, state: optionalText, pincode: z.string().trim().min(3).max(20).nullable().optional(), country: optionalText,
+  phone: z.string().trim().min(7).max(25).nullable().optional(), email: z.string().trim().email().nullable().optional(), website: z.string().trim().url().nullable().optional(),
+  gstNumber: z.string().trim().toUpperCase().regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/, "Invalid GST number").nullable().optional(),
+  panNumber: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, "Invalid PAN number").nullable().optional(), cinNumber: optionalText,
+  bankName: optionalText, accountHolderName: optionalText, accountNumber: z.string().trim().min(4).max(64).nullable().optional(),
+  ifscCode: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Invalid IFSC code").nullable().optional(),
+});
+
+function serializeMyCompany<T extends { name: string }>(organization: T) {
+  return { ...organization, companyName: organization.name };
+}
+
 function slugify(value: string) {
   return value
     .trim()
@@ -221,6 +237,75 @@ organizationsRouter.get("/get-orgs", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+/**
+ * @openapi
+ * /organizations/my-company:
+ *   get:
+ *     tags: [Organizations]
+ *     summary: Get the current organization's My Company profile
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: My Company profile }
+ */
+organizationsRouter.get("/my-company", async (req, res, next) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return next(AppError.badRequest("Organization ID missing"));
+    const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
+    if (!organization) return next(AppError.notFound("Organization not found"));
+    return res.json(serializeMyCompany(organization));
+  } catch (err) { return next(err); }
+});
+
+/**
+ * @openapi
+ * /organizations/my-company:
+ *   patch:
+ *     tags: [Organizations]
+ *     summary: Update the current organization's My Company profile
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               companyName: { type: string }
+ *               legalName: { type: string, nullable: true }
+ *               businessType: { type: string, nullable: true }
+ *               incorporationDate: { type: string, format: date, nullable: true }
+ *               addressLine1: { type: string, nullable: true }
+ *               addressLine2: { type: string, nullable: true }
+ *               city: { type: string, nullable: true }
+ *               state: { type: string, nullable: true }
+ *               pincode: { type: string, nullable: true }
+ *               country: { type: string, nullable: true }
+ *               phone: { type: string, nullable: true }
+ *               email: { type: string, format: email, nullable: true }
+ *               website: { type: string, format: uri, nullable: true }
+ *               gstNumber: { type: string, nullable: true, description: Optional GST number. }
+ *               panNumber: { type: string, nullable: true }
+ *               cinNumber: { type: string, nullable: true }
+ *               bankName: { type: string, nullable: true }
+ *               accountHolderName: { type: string, nullable: true }
+ *               accountNumber: { type: string, nullable: true }
+ *               ifscCode: { type: string, nullable: true }
+ *     responses:
+ *       200: { description: My Company profile updated }
+ */
+organizationsRouter.patch("/my-company", async (req, res, next) => {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) return next(AppError.badRequest("Organization ID missing"));
+    if (!["ADMIN", "CEO"].includes(req.user!.role)) return next(AppError.forbidden("Only organization administrators can update My Company"));
+    const input = myCompanySchema.parse(req.body);
+    const { companyName, ...profile } = input;
+    const organization = await prisma.organization.update({ where: { id: organizationId }, data: { ...profile, ...(companyName !== undefined ? { name: companyName } : {}) } });
+    return res.json(serializeMyCompany(organization));
+  } catch (err) { return next(err); }
 });
 
 /**
