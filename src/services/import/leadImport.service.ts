@@ -257,7 +257,7 @@ async function processImport(
      * ---------------------------------------
      */
     for (const batch of batches) {
-      await prisma.$transaction(
+      const leads = await prisma.$transaction(
         async (tx) => {
           /**
            * Persist CRM entities.
@@ -269,21 +269,23 @@ async function processImport(
               batch
             );
 
-          for (const lead of leads) {
-            await assignLeadByRule({
-              leadId: lead.id,
-              organizationId: context.organizationId,
-              createdById: context.createdById,
-            });
-          }
-
           await logLeadImportBatch(
             tx,
             context,
             leads
           );
+
+          return leads;
         }
       );
+
+      for (const lead of leads) {
+        await assignLeadByRule({
+          leadId: lead.id,
+          organizationId: context.organizationId,
+          createdById: context.createdById,
+        });
+      }
 
       /**
        * -----------------------------------
