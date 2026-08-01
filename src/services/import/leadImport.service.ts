@@ -280,11 +280,22 @@ async function processImport(
       );
 
       for (const lead of leads) {
-        await assignLeadByRule({
-          leadId: lead.id,
-          organizationId: context.organizationId,
-          createdById: context.createdById,
-        });
+        try {
+          await assignLeadByRule({
+            leadId: lead.id,
+            organizationId: context.organizationId,
+            createdById: context.createdById,
+          });
+        } catch (error) {
+          console.error(
+            "[Lead Import] Auto assignment failed",
+            {
+              jobId: context.jobId,
+              leadId: lead.id,
+              error,
+            }
+          );
+        }
       }
 
       /**
