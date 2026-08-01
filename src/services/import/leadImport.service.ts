@@ -52,7 +52,7 @@ import {
  * Configuration
  * -------------------------------------------------------
  */
-const IMPORT_BATCH_SIZE = 500;
+const IMPORT_BATCH_SIZE = 50;
 
 /**
  * -------------------------------------------------------
@@ -276,7 +276,8 @@ async function processImport(
           );
 
           return leads;
-        }
+        },
+        { timeout: 30000 }
       );
 
       for (const lead of leads) {
