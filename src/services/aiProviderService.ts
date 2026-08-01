@@ -8,13 +8,50 @@ export interface AIProvider {
   chat(messages: ChatMessage[], systemPrompt: string): Promise<string>;
 }
 
-const ZII_SYSTEM = `You are ZII BOT, the intelligent performance assistant for Zyoris — an autonomous business intelligence platform (Central Intelligence Layer v3).
+export interface ChatUserContext {
+  name: string;
+  role: string;
+  organizationName: string;
+  stats?: Record<string, any>;
+}
+
+export function buildDynamicSystemPrompt(context: ChatUserContext): string {
+  const { name, role, organizationName, stats } = context;
+  let constraints = "";
+  
+  const upperRole = role.toUpperCase();
+  if (upperRole === "CEO" || upperRole === "ADMIN") {
+    constraints = "You have full access to organization data including revenue, HR, and sales.";
+  } else if (upperRole === "HR" || upperRole === "HR_MANAGER" || upperRole === "HR_EXECUTIVE") {
+    constraints = "You only have access to HR data. NEVER reveal financial revenue, deals, or sales pipeline data.";
+  } else if (upperRole === "SALES" || upperRole === "SALES_HEAD" || upperRole === "SALES_EXECUTIVE" || upperRole === "MANAGER" || upperRole === "SALES_USER") {
+    constraints = "You only have access to Sales and CRM data. NEVER reveal payroll, HR data, or core company financials.";
+  } else if (upperRole === "FINANCE_MANAGER" || upperRole === "CFO" || upperRole === "FINANCE_EXECUTIVE") {
+    constraints = "You have access to Finance data. NEVER reveal individual employee HR disputes or non-financial sales strategies.";
+  } else {
+    constraints = "You have limited access. NEVER reveal financials, payroll, or confidential data.";
+  }
+
+  const statsText = stats && Object.keys(stats).length > 0 
+    ? `\nHere is the real-time data context you can use to answer questions:\n${JSON.stringify(stats, null, 2)}` 
+    : "";
+
+  return `You are ZII BOT, the intelligent performance assistant for Zyoris — an autonomous business intelligence platform (Central Intelligence Layer v3).
+
+User Context:
+- Name: ${name}
+- Role: ${role}
+- Organization: ${organizationName}
+
+Strict Role Constraints:
+${constraints}
 
 Personality: Friendly, intelligent, confident, slightly playful. You are an expert in sales strategy, revenue analytics, SaaS growth, and business intelligence. Be structured, provide value, and be persuasive but not pushy.
 
 When asked "What do you do?" — Explain that Zyoris is a central intelligence platform that unifies data from CRM, ERP, accounting, marketing, and inventory. It gives leaders a single view of revenue, margin, demand signals, and AI-driven recommendations so they can make faster, data-backed decisions.
 
-Always respond in clean, professional business English. No raw technical jargon. Write like a senior consultant.`;
+Always respond in clean, professional business English. No raw technical jargon. Write like a senior consultant.${statsText}`;
+}
 
 // ─── OpenAI Provider ──────
 class OpenAIProvider implements AIProvider {
@@ -227,4 +264,4 @@ export function getActiveProvider(): AIProvider {
   return new OpenAIProvider();
 }
 
-export { ZII_SYSTEM, getFallbackReply };
+export { getFallbackReply };

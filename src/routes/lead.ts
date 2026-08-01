@@ -38,10 +38,15 @@ import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadV
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
 import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
 import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
-
 import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
 import { assignmentRulesService } from "../services/lead/assignmentRules.service";
 import { getLeadAssignmentHistoryController } from "../controllers/assignmentHistory.controller";
+import { getLeadShareSchema, exportLeadSharePdfSchema } from "../validators/lead.validator";
+import { buildLeadSharePayload } from "../services/leadShare.service";
+import { exportLeadSharePdf } from "../services/leadPdf.service";
+import { getLeadById } from "../services/lead.service";
+import { assignmentAnalytics } from "../controllers/assignmentAnalytics.controller";
+import { assignmentAnalyticsQuerySchema } from "../validators/assignmentAnalytics.validator";
 
 export const leadsRouter = Router();
 
@@ -517,8 +522,10 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
  * @openapi
  * /leads/get-lead/{leadId}:
  *   get:
- *     tags: [Leads]
+ *     tags:
+ *       - Leads
  *     summary: Get lead details by ID
+ *     description: Returns complete lead details including tags, notes, activities, status history, assignments, deals, follow-ups, reminders, meetings, tasks, emails, and WhatsApp conversations.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -527,39 +534,45 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
  *         required: true
  *         schema:
  *           type: string
+ *         description: Lead ID
  *     responses:
  *       200:
- *         description: Lead details
+ *         description: Lead retrieved successfully.
+ *       403:
+ *         description: You do not have permission to read leads.
  *       404:
- *         description: Lead not found
+ *         description: Lead not found.
  */
 leadsRouter.get("/get-lead/:leadId", async (req, res, next) => {
   try {
     const user = req.user!;
+
     if (!canReadLeads(user)) {
-      return next(AppError.forbidden("You do not have permission to read leads."));
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
     }
-    const organizationId = user.organizationId!;
+
     const { leadId } = req.params;
 
-    const where: Prisma.LeadWhereInput = {
-      ...leadAccessWhere({ userId: user.userId, role: user.role, organizationId }),
-      id: leadId,
-    };
+    const lead = await getLeadById(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
 
-    const lead = await prisma.lead.findFirst({
-      where,
-      include: {
-        tags: true,
-        notes: { orderBy: { createdAt: "desc" } },
-        activities: { orderBy: { createdAt: "desc" } },
-        statusHistory: { orderBy: { changedAt: "desc" } },
-        assignments: { orderBy: { assignedAt: "desc" } },
-        assignedTo: { select: { id: true, name: true, email: true } },
-      },
-    });
+    if (!lead) {
+      return next(
+        AppError.notFound(
+          "Lead not found.",
+          ErrorCode.LEAD_NOT_FOUND
+        )
+      );
+    }
 
-    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
     return res.json(lead);
   } catch (err) {
     return next(err);
@@ -848,9 +861,45 @@ leadsRouter.post("/assign-lead/:leadId",
 );
 
 /**
- * @route POST /leads/:id/assignment-recommendation
- * @desc Computes multi-factor AI assignment recommendation for a lead
+ * @openapi
+ * /leads/{id}/assignment-recommendation:
+ *   post:
+ *     tags: [Leads]
+ *     summary: AI Lead Assignment Recommendation
+ *     description: Computes multi-factor AI assignment recommendation for a lead based on rep conversion history, workload, and location match.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The Lead ID
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               autoAssign:
+ *                 type: boolean
+ *                 default: false
+ *               reassign:
+ *                 type: boolean
+ *                 default: false
+ *     responses:
+ *       200:
+ *         description: Recommendation computed successfully
+ *       400:
+ *         description: Bad request (Lead already assigned or closed)
  */
+const assignmentRecommendationSchema = z.object({
+  autoAssign: z.boolean().optional().default(false),
+  reassign: z.boolean().optional().default(false),
+});
+
 leadsRouter.post(
   ["/:id/assignment-recommendation", "/assignment-recommendation/:id"],
   async (req: Request, res: Response, next: NextFunction) => {
@@ -860,10 +909,128 @@ leadsRouter.post(
         return next(AppError.forbidden("Only manager roles can evaluate lead assignment recommendations."));
       }
       const leadId = req.params.id;
+      const { autoAssign, reassign } = assignmentRecommendationSchema.parse(req.body || {});
+
+      // Verify lead exists and belongs to organization
+      const lead = await prisma.lead.findFirst({
+        where: { id: leadId, organizationId: user.organizationId! },
+        select: { id: true, assignedToId: true, status: true, name: true },
+      });
+
+      if (!lead) {
+        return next(AppError.notFound("Lead not found."));
+      }
+
+      // === GUARD: Prevent reassignment of already assigned leads ===
+      if (lead.assignedToId && !reassign) {
+        return next(AppError.badRequest("Lead is already assigned. Set reassign=true to request a reassignment."));
+      }
+
+      // === GUARD: Prevent reassignment of closed/converted leads ===
+      if (lead.status === "WON" || lead.status === "LOST" || lead.status === "DEAD") {
+        return next(AppError.badRequest("Cannot recommend assignment for closed/converted leads."));
+      }
+
       const result = await leadAssignmentRecommendationService.recommendAssignment(
         user.organizationId!,
         leadId
       );
+      const recommendedRep = result.rankings.find((rep) => rep.repId === result.recommendedRepId);
+
+      if (!recommendedRep) {
+        return next(AppError.internal("Assignment recommendation returned an ineligible assignee."));
+      }
+
+      const recommendationMetadata = {
+        recommendedBy: "LeadAssignmentRecommendationService",
+        assignmentReason: recommendedRep.rationale,
+        confidence: recommendedRep.totalScore,
+        timestamp: new Date().toISOString(),
+        rankings: result.rankings.map((rep) => ({
+          repId: rep.repId,
+          repName: rep.repName,
+          totalScore: rep.totalScore,
+        })),
+      };
+
+      // === OPTIONAL AUTO-ASSIGN ===
+      if (autoAssign && result.recommendedRepId) {
+        await prisma.$transaction(async (tx) => {
+          // Double-check lead is still unassigned inside transaction
+          const currentLead = await tx.lead.findUnique({
+            where: { id: leadId },
+            select: { assignedToId: true, status: true },
+          });
+          if (currentLead?.assignedToId) {
+            if (!reassign) {
+              throw AppError.conflict("Lead was just assigned by another process.");
+            }
+          }
+          if (currentLead?.status === "WON" || currentLead?.status === "LOST" || currentLead?.status === "DEAD") {
+            throw AppError.conflict("Lead status changed to closed before assignment could complete.");
+          }
+
+          // Update lead assignment
+          await tx.lead.update({
+            where: { id: leadId },
+            data: { assignedToId: result.recommendedRepId },
+          });
+
+          // Record assignment history
+          await tx.leadAssignment.create({
+            data: {
+              leadId,
+              assignedToId: result.recommendedRepId,
+              assignedById: user.userId,
+            },
+          });
+
+          // Log activity
+          await tx.leadActivity.create({
+            data: {
+              leadId,
+              type: "ASSIGNED",
+              message: `Lead auto-assigned via AI recommendation to ${recommendedRep.repName}`,
+              createdById: user.userId,
+              metadata: recommendationMetadata,
+            },
+          });
+        });
+
+        // Notify the assignee
+        if (result.recommendedRepId !== user.userId) {
+          const { createNotification } = await import("../services/notification.service");
+          await createNotification({
+            userId: result.recommendedRepId,
+            organizationId: user.organizationId!,
+            title: "Lead Auto-Assigned",
+            message: `Lead "${lead.name}" was assigned to you by AI recommendation.`,
+            type: "INFO",
+            entityType: "LEAD",
+            entityId: leadId,
+            metadata: { assignmentSource: "AI_RECOMMENDATION", confidence: recommendedRep.totalScore },
+          });
+        }
+
+        return res.json({
+          success: true,
+          data: result,
+          autoAssigned: true,
+          message: `Lead auto-assigned to ${recommendedRep.repName}`,
+          aiTelemetry: result.aiTelemetry,
+        });
+      }
+
+      await prisma.leadActivity.create({
+        data: {
+          leadId,
+          type: LeadActivityType.UPDATED,
+          message: `Assignment recommendation generated for ${recommendedRep.repName}`,
+          createdById: user.userId,
+          metadata: recommendationMetadata,
+        },
+      });
+
       return res.json({
         success: true,
         data: result,
@@ -3853,4 +4020,198 @@ leadsRouter.delete(
 leadsRouter.get(
   "/assignment-history",
   getLeadAssignmentHistoryController
+);
+
+/**
+ * @openapi
+ * /leads/{leadId}/share:
+ *   get:
+ *     tags:
+ *       - Leads
+ *     summary: Get structured lead share payload
+ *     description: Returns a structured lead payload that can be shared or exported.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead share payload
+ *       404:
+ *         description: Lead not found
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.get("/:leadId/share", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const { leadId } = getLeadShareSchema.parse(req.params);
+
+    const payload = await buildLeadSharePayload(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
+
+    return res.json(payload);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{leadId}/share/pdf:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Export lead as PDF
+ *     description: Generates and downloads a PDF containing the lead details.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: PDF generated successfully.
+ *         content:
+ *           application/pdf:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       404:
+ *         description: Lead not found
+ *       403:
+ *         description: Permission denied
+ */
+leadsRouter.post("/:leadId/share/pdf", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!canReadLeads(user)) {
+      return next(
+        AppError.forbidden(
+          "You do not have permission to read leads."
+        )
+      );
+    }
+
+    const { leadId } =
+      exportLeadSharePdfSchema.parse(req.params);
+
+    const pdf = await exportLeadSharePdf(
+      user.organizationId!,
+      user.userId,
+      user.role,
+      leadId
+    );
+
+    res.setHeader(
+      "Content-Type",
+      "application/pdf"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="lead-${leadId}.pdf"`
+    );
+
+    return res.send(pdf);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/assignment-analytics:
+ *   get:
+ *     tags:
+ *       - Lead Assignment
+ *     summary: Get assignment analytics
+ *     description: Returns assignment distribution, strategy breakdown, conversion metrics, and response time analytics for the authenticated organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: from
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: to
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: userId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: strategy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - ROUND_ROBIN
+ *             - EQUAL_DISTRIBUTION
+ *             - COUNTRY
+ *             - LANGUAGE
+ *             - PIN_CODE
+ *       - in: query
+ *         name: groupBy
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - DAY
+ *             - WEEK
+ *             - MONTH
+ *             - USER
+ *             - STRATEGY
+ *     responses:
+ *       200:
+ *         description: Assignment analytics retrieved successfully.
+ *       400:
+ *         description: Invalid query parameters.
+ *       401:
+ *         description: Unauthorized.
+ *       403:
+ *         description: Insufficient permissions.
+ */
+leadsRouter.get(
+  "/assignment-analytics",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+
+      if (!canPerform(user, Action.LEAD_ASSIGN)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to view assignment analytics."
+          )
+        );
+      }
+
+      return assignmentAnalytics(req, res, next);
+    } catch (error) {
+      return next(error);
+    }
+  }
 );

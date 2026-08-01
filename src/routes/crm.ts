@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getLeadScores } from "../services/leadScore.service";
 import { getActiveProvider } from "../services/aiProviderService";
 import { communicationIntelligenceService } from "../services/ai/communicationIntelligence.service";
+import { apiRateLimiter } from "../middleware/rateLimit";
 
 export const crmRouter = Router();
 
@@ -20,70 +21,411 @@ const aiContextQuerySchema = z.object({
  * /crm/search:
  *   get:
  *     tags: [CRM]
- *     summary: Global CRM search across leads, deals, contacts, and companies
+ *     summary: Global search across CRM, Projects, Finance, Meetings, Tasks, Documents, and Calls
+ *     description: |
+ *       Performs a global search across multiple modules within the authenticated user's organization.
+ *
+ *       Supported entities:
+ *       - Leads (name, email, phone, company)
+ *       - Deals (name)
+ *       - Contacts (name, email, phone)
+ *       - Companies (name)
+ *       - Projects (name, description)
+ *       - Invoices (client name)
+ *       - Payments (Razorpay Order ID, Razorpay Payment ID)
+ *       - Meetings (title, location)
+ *       - Tasks (title, description)
+ *       - Documents (file name)
+ *       - Calls (notes, transcript)
+ *
+ *       Supports filtering by entity type and paginated results.
+ *
+ *       Every result contains:
+ *       - type (entity type)
+ *       - data (entity object)
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: q
  *         required: true
+ *         description: Search keyword.
  *         schema:
  *           type: string
+ *           example: john
+ *
+ *       - in: query
+ *         name: type
+ *         required: false
+ *         description: Filter search by entity type.
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - lead
+ *             - deal
+ *             - contact
+ *             - company
+ *             - project
+ *             - invoice
+ *             - payment
+ *             - meeting
+ *             - task
+ *             - document
+ *             - call
+ *
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         description: Page number.
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *           minimum: 1
+ *
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Number of results per page.
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *           minimum: 1
+ *           maximum: 100
+ *
  *     responses:
  *       200:
- *         description: Search results fetched successfully
+ *         description: Search completed successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 results:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       type:
+ *                         type: string
+ *                         enum:
+ *                           - lead
+ *                           - deal
+ *                           - contact
+ *                           - company
+ *                           - project
+ *                           - invoice
+ *                           - payment
+ *                           - meeting
+ *                           - task
+ *                           - document
+ *                           - call
+ *                       data:
+ *                         type: object
+ *
+ *                 facets:
+ *                   type: object
+ *                   properties:
+ *                     lead:
+ *                       type: integer
+ *                     deal:
+ *                       type: integer
+ *                     contact:
+ *                       type: integer
+ *                     company:
+ *                       type: integer
+ *                     project:
+ *                       type: integer
+ *                     invoice:
+ *                       type: integer
+ *                     payment:
+ *                       type: integer
+ *                     meeting:
+ *                       type: integer
+ *                     task:
+ *                       type: integer
+ *                     document:
+ *                       type: integer
+ *                     call:
+ *                       type: integer
+ *
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     page:
+ *                       type: integer
+ *                     limit:
+ *                       type: integer
+ *                     total:
+ *                       type: integer
+ *                     hasNextPage:
+ *                       type: boolean
+ *
+ *             example:
+ *               results:
+ *                 - type: lead
+ *                   data:
+ *                     id: cms123
+ *                     name: John Doe
+ *                 - type: task
+ *                   data:
+ *                     id: cmt123
+ *                     title: Follow up with client
+ *                 - type: document
+ *                   data:
+ *                     id: cmd123
+ *                     fileName: proposal.pdf
+ *                 - type: call
+ *                   data:
+ *                     id: cmc123
+ *                     notes: Discussed pricing
+ *
+ *               facets:
+ *                 lead: 2
+ *                 deal: 1
+ *                 contact: 0
+ *                 company: 1
+ *                 project: 1
+ *                 invoice: 0
+ *                 payment: 1
+ *                 meeting: 1
+ *                 task: 2
+ *                 document: 1
+ *                 call: 3
+ *
+ *               pagination:
+ *                 page: 1
+ *                 limit: 10
+ *                 total: 13
+ *                 hasNextPage: true
+ *
  *       400:
- *         description: Query is required or organization missing
+ *         description: Organization missing or query parameter is invalid.
+ *         content:
+ *           application/json:
+ *             example:
+ *               message: Query is required
+ *
  *       401:
- *         description: Unauthorized
+ *         description: Unauthorized.
+ *
+ *       500:
+ *         description: Internal server error.
  */
-crmRouter.get("/search", async (req, res, next) => {
+crmRouter.get("/search", apiRateLimiter, async (req, res, next) => {
   try {
     const user = req.user!;
-    const { q } = req.query;
+
+    const q = String(req.query.q ?? "").trim();
+    const type = String(req.query.type ?? "").toLowerCase();
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
 
     if (!user.organizationId) {
       return res.status(400).json({ message: "Organization missing" });
     }
 
-    if (!q || typeof q !== "string") {
+    if (!q) {
       return res.status(400).json({ message: "Query is required" });
     }
 
     const organizationId = user.organizationId;
 
-    const [leads, deals, contacts, companies] = await Promise.all([
-      prisma.lead.findMany({
-        where: {
-          organizationId,
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
-            { company: { contains: q, mode: "insensitive" } },
-          ],
-        },
-        take: 5,
-      }),
-      prisma.deal.findMany({
-        where: { organizationId, name: { contains: q, mode: "insensitive" } },
-        take: 5,
-      }),
-      prisma.contact.findMany({
-        where: {
-          organizationId,
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
-          ],
-        },
-        take: 5,
-      }),
-      prisma.company.findMany({
-        where: { organizationId, name: { contains: q, mode: "insensitive" } },
-        take: 5,
-      }),
+    const shouldSearch = (entity: string) => !type || type === entity;
+
+    const [
+      leads,
+      deals,
+      contacts,
+      companies,
+      projects,
+      invoices,
+      payments,
+      meetings,
+      tasks,
+      documents,
+      calls,
+    ] = await Promise.all([
+      shouldSearch("lead")
+        ? prisma.lead.findMany({
+            where: {
+              organizationId,
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { email: { contains: q, mode: "insensitive" } },
+                { phone: { contains: q, mode: "insensitive" } },
+                { company: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("deal")
+        ? prisma.deal.findMany({
+            where: {
+              organizationId,
+              name: { contains: q, mode: "insensitive" },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("contact")
+        ? prisma.contact.findMany({
+            where: {
+              organizationId,
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { email: { contains: q, mode: "insensitive" } },
+                { phone: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("company")
+        ? prisma.company.findMany({
+            where: {
+              organizationId,
+              name: { contains: q, mode: "insensitive" },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("project")
+        ? prisma.project.findMany({
+            where: {
+              organizationId,
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { description: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("invoice")
+        ? prisma.invoice.findMany({
+            where: {
+              organizationId,
+              clientName: { contains: q, mode: "insensitive" },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("payment")
+        ? prisma.payment.findMany({
+            where: {
+              invoice: {
+                organizationId,
+              },
+              OR: [
+                {
+                  razorpayOrderId: {
+                    contains: q,
+                    mode: "insensitive",
+                  },
+                },
+                {
+                  razorpayPaymentId: {
+                    contains: q,
+                    mode: "insensitive",
+                  },
+                },
+              ],
+            },
+            select: {
+              id: true,
+              razorpayOrderId: true,
+              razorpayPaymentId: true,
+              amount: true,
+              currency: true,
+              status: true,
+              paidAt: true,
+              invoice: {
+                select: {
+                  id: true,
+                  clientName: true,
+                },
+              },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("meeting")
+        ? prisma.meeting.findMany({
+            where: {
+              organizationId,
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { location: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("task")
+        ? prisma.task.findMany({
+            where: {
+              organizationId,
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { description: { contains: q, mode: "insensitive" } },
+              ],
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("document")
+        ? prisma.fileUpload.findMany({
+            where: {
+              organizationId,
+              fileName: {
+                contains: q,
+                mode: "insensitive",
+              },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+
+      shouldSearch("call")
+        ? prisma.call.findMany({
+            where: {
+              organizationId,
+              OR: [
+                {
+                  notes: {
+                    contains: q,
+                    mode: "insensitive",
+                  },
+                },
+                {
+                  transcriptText: {
+                    contains: q,
+                    mode: "insensitive",
+                  },
+                },
+              ],
+            },
+            include: {
+              contact: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
     ]);
 
     const results = [
@@ -91,9 +433,45 @@ crmRouter.get("/search", async (req, res, next) => {
       ...deals.map((d) => ({ type: "deal", data: d })),
       ...contacts.map((c) => ({ type: "contact", data: c })),
       ...companies.map((c) => ({ type: "company", data: c })),
+      ...projects.map((p) => ({ type: "project", data: p })),
+      ...invoices.map((i) => ({ type: "invoice", data: i })),
+      ...payments.map((p) => ({ type: "payment", data: p })),
+      ...meetings.map((m) => ({ type: "meeting", data: m })),
+      ...tasks.map((t) => ({ type: "task", data: t })),
+      ...documents.map((d) => ({ type: "document", data: d })),
+      ...calls.map((c) => ({ type: "call", data: c })),
     ];
 
-    return res.json({ results });
+    const facets = {
+      lead: leads.length,
+      deal: deals.length,
+      contact: contacts.length,
+      company: companies.length,
+      project: projects.length,
+      invoice: invoices.length,
+      payment: payments.length,
+      meeting: meetings.length,
+      task: tasks.length,
+      document: documents.length,
+      call: calls.length,
+    };
+
+    const total = results.length;
+    const paginatedResults = results.slice(
+      (page - 1) * limit,
+      page * limit
+    );
+
+    return res.json({
+      results: paginatedResults,
+      facets,
+      pagination: {
+        page,
+        limit,
+        total,
+        hasNextPage: page * limit < total,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -468,6 +846,11 @@ Give one specific, actionable recommendation with a reason why.`,
  *   get:
  *     tags: [CRM]
  *     summary: Get cross-channel communication intelligence for a lead
+ *     description: |
+ *       Aggregates communication history (WhatsApp, Email, Calls, Meetings, internal notes,
+ *       and tasks) from the last 60 days for the given lead and generates AI-derived
+ *       intelligence: buying probability, risk indicators, recommended next action,
+ *       suggested follow-up date, pending commitments, and a communication summary.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -479,6 +862,125 @@ Give one specific, actionable recommendation with a reason why.`,
  *     responses:
  *       200:
  *         description: Communication intelligence payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 intent:
+ *                   type: string
+ *                   enum: [HIGH_INTENT, EXPLORATORY, PRICE_SHOPPING, STALLED]
+ *                 intentExplanation:
+ *                   type: string
+ *                 mood:
+ *                   type: string
+ *                   enum: [ENTHUSIASTIC, SATISFIED, NEUTRAL, FRUSTRATED, ANXIOUS]
+ *                 moodDrivers:
+ *                   type: string
+ *                 buyingProbability:
+ *                   type: number
+ *                   description: 0-100 lead score / buying probability
+ *                 probabilityFactors:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 urgency:
+ *                   type: string
+ *                   enum: [CRITICAL, HIGH, MEDIUM, LOW]
+ *                 urgencyTriggers:
+ *                   type: string
+ *                 risk:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       riskLevel:
+ *                         type: string
+ *                         enum: [HIGH, MEDIUM, LOW]
+ *                       description:
+ *                         type: string
+ *                       sourceChannel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                 keyDates:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       date:
+ *                         type: string
+ *                       event:
+ *                         type: string
+ *                       significance:
+ *                         type: string
+ *                 objections:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       objection:
+ *                         type: string
+ *                       channel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL]
+ *                       status:
+ *                         type: string
+ *                         enum: [UNRESOLVED, ADDRESSED]
+ *                 missedOpportunities:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       description:
+ *                         type: string
+ *                       detectedAt:
+ *                         type: string
+ *                 nextBestAction:
+ *                   type: object
+ *                   properties:
+ *                     actionTitle:
+ *                       type: string
+ *                     detailedRationale:
+ *                       type: string
+ *                     recommendedChannel:
+ *                       type: string
+ *                       enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                     priority:
+ *                       type: string
+ *                       enum: [URGENT, NORMAL]
+ *                 suggestedFollowUp:
+ *                   type: object
+ *                   description: Recommended date/timeframe for the next follow-up
+ *                   properties:
+ *                     date:
+ *                       type: string
+ *                     reason:
+ *                       type: string
+ *                 pendingCommitments:
+ *                   type: array
+ *                   description: Unanswered questions or outstanding commitments from either side
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       description:
+ *                         type: string
+ *                       raisedBy:
+ *                         type: string
+ *                         enum: [CLIENT, REP]
+ *                       channel:
+ *                         type: string
+ *                         enum: [CALL, WHATSAPP, EMAIL, MEETING]
+ *                       detectedAt:
+ *                         type: string
+ *                 summary:
+ *                   type: string
+ *                   description: Concise summary of the overall communication history and current relationship state
+ *       400:
+ *         description: Organization missing or invalid leadId
+ *       404:
+ *         description: Lead not found
+ *       502:
+ *         description: Communication intelligence generation failed (AI service error)
  */
 crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
   try {
@@ -488,6 +990,10 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
 
     const organizationId = req.user.organizationId;
     const { leadId } = req.params;
+
+    if (!leadId || typeof leadId !== "string") {
+      return res.status(400).json({ message: "A valid leadId is required" });
+    }
 
     const sixtyDaysAgo = new Date();
     sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
@@ -512,6 +1018,14 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
               take: 30
             }
           }
+        },
+        notes: {
+          orderBy: { createdAt: "desc" },
+          take: 20
+        },
+        tasks: {
+          orderBy: { createdAt: "desc" },
+          take: 20
         }
       }
     });
@@ -536,24 +1050,36 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
     }
 
     const leadProfile = `Name: ${lead.name}, Phone: ${lead.phone || "N/A"}, Email: ${lead.email || "N/A"}, Status: ${lead.status}, Budget: ${lead.budget || "N/A"}`;
-    
+
     const emailThreads = lead.emails.map(e => `[${e.createdAt.toISOString()}] Subject: ${e.subject} | Status: ${e.status}`).join("\n");
-    
+
     const meetingNotes = lead.meetings.map(m => `[${m.startTime.toISOString()}] Title: ${m.title}`).join("\n");
-    
-    const whatsappSignals = lead.whatsappConversations.flatMap(c => 
+
+    const whatsappSignals = lead.whatsappConversations.flatMap(c =>
       c.messages.map(m => `[${m.createdAt.toISOString()}] ${m.direction}: ${m.message}`)
     ).join("\n");
 
     const callTranscripts = calls.map(c => `[${c.createdAt.toISOString()}] Duration: ${c.duration}s, Outcome: ${c.outcome}, Notes: ${c.notes || c.transcriptText || "None"}`).join("\n");
+
+    const internalNotes = lead.notes.map(n => `[${n.createdAt.toISOString()}] ${n.note}`).join("\n");
+
+    const tasksText = lead.tasks.map(t => `[${t.createdAt.toISOString()}] ${t.title} - Status: ${t.status}${t.dueDate ? `, Due: ${t.dueDate.toISOString()}` : ""}`).join("\n");
 
     const intelligence = await communicationIntelligenceService.aggregateCrossChannelSignals(
       leadProfile,
       callTranscripts || "No recent calls",
       whatsappSignals || "No recent WhatsApp messages",
       emailThreads || "No recent emails",
-      meetingNotes || "No recent meetings"
+      meetingNotes || "No recent meetings",
+      internalNotes || "No internal notes",
+      tasksText || "No open tasks"
     );
+
+    if (!intelligence) {
+      return res.status(502).json({
+        message: "Communication intelligence generation failed. Please try again shortly.",
+      });
+    }
 
     return res.json(intelligence);
   } catch (err) {

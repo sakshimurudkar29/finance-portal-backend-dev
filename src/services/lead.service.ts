@@ -1,5 +1,6 @@
 import { Prisma, LeadStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { leadAccessWhere } from "./permissionService";
 import {
   SearchLeadInput,
   AdvancedFilterInput,
@@ -432,4 +433,118 @@ export async function applySavedView(
       cursor: undefined,
     }
   );
+}
+
+export async function getLeadById(
+  organizationId: string,
+  userId: string,
+  role: string,
+  leadId: string
+) {
+  return prisma.lead.findFirst({
+    where: {
+      ...leadAccessWhere({
+        organizationId,
+        userId,
+        role,
+      }),
+      id: leadId,
+    },
+
+    include: {
+      tags: true,
+
+      notes: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      activities: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      statusHistory: {
+        orderBy: {
+          changedAt: "desc",
+        },
+      },
+
+      assignments: {
+        orderBy: {
+          assignedAt: "desc",
+        },
+      },
+
+      assignedTo: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+        },
+      },
+
+      deals: {
+        select: {
+          id: true,
+          name: true,
+          stage: true,
+          amount: true,
+          currency: true,
+          closeDate: true,
+          createdAt: true,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      followUps: {
+        orderBy: {
+          createdAt: "desc",
+        },
+        include: {
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+      },
+
+      reminders: {
+        orderBy: {
+          dueAt: "asc",
+        },
+      },
+
+      meetings: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      tasks: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      emails: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      whatsappConversations: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+    },
+  });
 }

@@ -60,6 +60,8 @@ import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
+import { noteRouter } from "./routes/note";
+import { settingRouter } from "./routes/setting";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
 import { roleRouter } from "./routes/role";
@@ -71,6 +73,8 @@ import userRoleAssignmentRouter from "./routes/userRoleAssignment";
 import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
 // import assignmentRuleRouter from "./routes/assignmentRule";
+import { webhookRouter } from "./routes/webhook";
+import "./services/webhook/webhookModuleRegistry";
 
 const app = express();
 const selfOrigins = new Set([
@@ -250,12 +254,12 @@ app.use("/permission-matrix", requireAuth, requireOrganization, permissionMatrix
 app.use("/user-role-assignment", requireAuth, requireOrganization, userRoleAssignmentRouter);
 app.use("/role-overview", requireAuth, requireOrganization, roleHierarchyRouter);
 app.use("/rbac-metrics", requireAuth, requireOrganization, rbacMetricsRouter);
+app.use("/webhooks", webhookRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
-
 
 
 
@@ -319,13 +323,9 @@ app.use(
 
 app.use("/finance/reports", reportingRouter);
 
-app.use(
-    "/uploads",
-
-    express.static(path.join(process.cwd(), "uploads"))
-)
-
 app.use('/tasks', requireAuth, taskRouter)
+app.use('/notes', requireAuth, requireOrganization, noteRouter)
+app.use('/settings', requireAuth, requireOrganization, settingRouter)
 app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
 // requireAuth is applied per-route inside emailRouter (not globally here) so
 // that GET /email/oauth/callback — hit directly by Google's browser redirect,
@@ -385,4 +385,13 @@ if (process.env.NODE_ENV !== "test") {
   });
 }
 
+// Scheduled email sender - runs every minute to send due ScheduledEmail records
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/scheduledEmailProcessor.service")
+      .then(({ processDueScheduledEmails }) => processDueScheduledEmails())
+      .catch((err) => logger.error({ err }, "Scheduled email processor job failed"));
+  });
+}
 export default app;
+

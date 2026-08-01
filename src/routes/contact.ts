@@ -60,6 +60,19 @@ const updateContactSchema = z.object({
  *     description: Upload a CSV file to bulk import contacts. Supports company mapping and validation.
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *       - in: query
+ *         name: companyId
+ *         schema: { type: string }
  *     requestBody:
  *       required: true
  *       content:
@@ -327,7 +340,27 @@ contactRouter.post("/create", async (req, res, next) => {
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: List of contacts
+ *         description: Paginated contact list. Each item contains both `company` and the frontend-friendly `companyName` alias.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id: { type: string }
+ *                       name: { type: string }
+ *                       email: { type: string, nullable: true }
+ *                       phone: { type: string, nullable: true }
+ *                       companyId: { type: string, nullable: true }
+ *                       companyName: { type: string, nullable: true }
+ *                       createdAt: { type: string, format: date-time }
+ *                       updatedAt: { type: string, format: date-time }
+ *                 pagination:
+ *                   $ref: '#/components/schemas/PaginationMeta'
  */
 contactRouter.get("/get-contacts", async (req, res, next) => {
   try {
@@ -338,8 +371,8 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
     }
 
     const schema = z.object({
-      page: z.coerce.number().default(1),
-      limit: z.coerce.number().max(50).default(10),
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(50).default(10),
       search: z.string().optional(),
       companyId: z.string().optional(),
     });
@@ -376,6 +409,7 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
           phone: true,
           companyId: true,
           createdAt: true,
+          updatedAt: true,
           company: {
             select: {
               id: true,
@@ -387,8 +421,13 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
       prisma.contact.count({ where }),
     ]);
 
+    // Keep scalar values convenient for table/calendar-style frontend views,
+    // while retaining the nested company object for existing consumers.
     return res.json({
-      data: contacts,
+      data: contacts.map((contact) => ({
+        ...contact,
+        companyName: contact.company?.name ?? null,
+      })),
       pagination: {
         page,
         limit,

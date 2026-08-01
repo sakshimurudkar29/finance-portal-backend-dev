@@ -381,3 +381,124 @@ export async function fetchMetricComparisons(organizationId: string, role?: stri
   ];
 }
 
+
+export interface WeeklyBriefingKpis {
+  period: {
+    from: string;
+    to: string;
+    days: number;
+  };
+  newLeads: number;
+  leadsAssigned: number;
+  dealsCreated: number;
+  dealsWon: number;
+  dealsLost: number;
+  revenueGenerated: number;
+  followUpsCompleted: number;
+  pendingFollowUps: number;
+  teamPerformance: {
+    userId: string;
+    name: string;
+    dealsWon: number;
+    leadsAssigned: number;
+  }[];
+}
+
+// Computes structured, numeric KPIs for the weekly dashboard briefing. Kept
+// as a separate function (rather than folded into the AI narrative context)
+// so these figures are deterministic and don't depend on the LLM, and so new
+// KPIs can be added here later without touching the daily briefing path.
+export async function fetchWeeklyBriefingKpis(
+  organizationId: string,
+  days: number = 7
+): Promise<WeeklyBriefingKpis> {
+  const to = new Date();
+  const from = new Date(to);
+  from.setDate(from.getDate() - days);
+
+  const [
+    newLeads,
+    leadsAssigned,
+    dealsCreated,
+    wonDeals,
+    lostDeals,
+    followUpsCompleted,
+    pendingFollowUps,
+    dealsWonByUser,
+    leadsAssignedByUser,
+  ] = await Promise.all([
+    prisma.lead.count({
+      where: { organizationId, createdAt: { gte: from } },
+    }),
+    prisma.leadAssignment.count({
+      where: { lead: { organizationId }, assignedAt: { gte: from } },
+    }),
+    prisma.deal.count({
+      where: { organizationId, createdAt: { gte: from } },
+    }),
+    prisma.deal.findMany({
+      where: { organizationId, stage: "WON", updatedAt: { gte: from } },
+      select: { amount: true },
+    }),
+    prisma.deal.count({
+      where: { organizationId, stage: "LOST", updatedAt: { gte: from } },
+    }),
+    prisma.leadFollowUp.count({
+      where: { organizationId, status: "COMPLETED", updatedAt: { gte: from } },
+    }),
+    prisma.leadFollowUp.count({
+      where: { organizationId, status: { in: ["PENDING", "SCHEDULED"] } },
+    }),
+    prisma.deal.groupBy({
+      by: ["assignedToId"],
+      where: { organizationId, stage: "WON", updatedAt: { gte: from }, assignedToId: { not: null } },
+      _count: { _all: true },
+    }),
+    prisma.leadAssignment.groupBy({
+      by: ["assignedToId"],
+      where: { lead: { organizationId }, assignedAt: { gte: from } },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const revenueGenerated = wonDeals.reduce((sum, d) => sum + (d.amount ?? 0), 0);
+
+  const userIds = Array.from(
+    new Set([
+      ...dealsWonByUser.map((d) => d.assignedToId).filter((id): id is string => !!id),
+      ...leadsAssignedByUser.map((d) => d.assignedToId).filter((id): id is string => !!id),
+    ])
+  );
+
+  const users = userIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+
+  const teamPerformance = userIds.map((userId) => {
+    const user = users.find((u) => u.id === userId);
+    const dealsWonEntry = dealsWonByUser.find((d) => d.assignedToId === userId);
+    const leadsAssignedEntry = leadsAssignedByUser.find((d) => d.assignedToId === userId);
+    return {
+      userId,
+      name: user?.name ?? "Unknown",
+      dealsWon: dealsWonEntry?._count._all ?? 0,
+      leadsAssigned: leadsAssignedEntry?._count._all ?? 0,
+    };
+  });
+
+  return {
+    period: { from: from.toISOString(), to: to.toISOString(), days },
+    newLeads,
+    leadsAssigned,
+    dealsCreated,
+    dealsWon: wonDeals.length,
+    dealsLost: lostDeals,
+    revenueGenerated,
+    followUpsCompleted,
+    pendingFollowUps,
+    teamPerformance,
+  };
+}

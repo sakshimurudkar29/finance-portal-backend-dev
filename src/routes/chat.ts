@@ -1,9 +1,35 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
-import { getActiveProvider, ZII_SYSTEM, getFallbackReply } from "../services/aiProviderService";
+import { getActiveProvider, buildDynamicSystemPrompt, getFallbackReply } from "../services/aiProviderService";
 import type { ChatMessage } from "../services/aiProviderService";
 import { AppError, ErrorCode } from "../shared/error";
+
+
+async function getRoleBasedStats(userId: string, organizationId: string, roleName: string) {
+  const upperRole = roleName.toUpperCase();
+  const stats: Record<string, any> = {};
+
+  try {
+    if (upperRole === "CEO" || upperRole === "ADMIN") {
+      stats.totalEmployees = await prisma.employee.count({ where: { organization: { id: organizationId } } }).catch(() => 0);
+      stats.totalLeads = await prisma.lead.count({ where: { organizationId } }).catch(() => 0);
+      stats.activeDeals = await prisma.deal.count({ where: { organizationId, stage: { notIn: ["WON", "LOST", "DEAD"] } } }).catch(() => 0);
+    } else if (upperRole.includes("HR")) {
+      stats.totalEmployees = await prisma.employee.count({ where: { organization: { id: organizationId } } }).catch(() => 0);
+    } else if (upperRole.includes("SALES") || upperRole === "MANAGER") {
+      stats.assignedLeads = await prisma.lead.count({ where: { organizationId, assignedToId: userId } }).catch(() => 0);
+      stats.assignedDeals = await prisma.deal.count({ where: { organizationId, assignedToId: userId } }).catch(() => 0);
+    } else if (upperRole.includes("FINANCE") || upperRole === "CFO") {
+      stats.pendingExpenses = await prisma.financeExpense.count({ where: { organizationId, status: "PENDING" } }).catch(() => 0);
+      stats.totalInvoices = await prisma.invoice.count({ where: { organizationId } }).catch(() => 0);
+    }
+  } catch (e) {
+    console.error("Error fetching role stats for AI context:", e);
+  }
+
+  return stats;
+}
 
 export const chatRouter = Router();
 
@@ -166,12 +192,19 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
       return next(AppError.badRequest("sessionId and message are required."));
     }
 
-    const session = await prisma.chatSession.findFirst({
+    let session = await prisma.chatSession.findFirst({
       where: { id: sessionId, userId, organizationId },
     });
 
     if (!session) {
-      return next(AppError.notFound("Chat session not found.", ErrorCode.NOT_FOUND));
+      session = await prisma.chatSession.create({
+        data: {
+          id: sessionId,
+          userId,
+          organizationId,
+          title: "New Chat",
+        },
+      });
     }
 
     await prisma.chatMessage.create({
@@ -196,11 +229,30 @@ chatRouter.post("/message", requireAuth, async (req, res, next) => {
     let providerName = "fallback";
     let modelName: string | null = null;
 
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { role: true, organization: true }
+    });
+
+    if (!user || !user.organization) {
+      return next(AppError.notFound("User or organization not found."));
+    }
+
+    const stats = await getRoleBasedStats(userId, organizationId, user.role.name);
+    
+    const systemPrompt = buildDynamicSystemPrompt({
+      name: user.name,
+      role: user.role.name,
+      organizationName: user.organization.name,
+      stats
+    });
+
     try {
       const provider = getActiveProvider();
       providerName = provider.name;
-      reply = await provider.chat(messages, ZII_SYSTEM);
-    } catch {
+      reply = await provider.chat(messages, systemPrompt);
+    } catch (e) {
+      console.error("AI Provider error:", e);
       providerName = "fallback";
       reply = getFallbackReply(messages);
     }
