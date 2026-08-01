@@ -746,3 +746,88 @@ dashboardRouter.get(
     }
   }
 );
+/**
+ * @openapi
+ * /dashboard/stats:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Get high-level dashboard summary stats (leads, deal value, revenue, overdue tasks, emails sent, calls today)
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Dashboard stats cards data
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 leadsCount:
+ *                   type: number
+ *                 totalDealValue:
+ *                   type: number
+ *                 revenue:
+ *                   type: number
+ *                 overdueTasks:
+ *                   type: number
+ *                 emailsSent:
+ *                   type: number
+ *                 callsToday:
+ *                   type: number
+ *       400:
+ *         description: Organization missing
+ */
+dashboardRouter.get(
+  "/stats",
+  requireAuth,
+  requireOrganization,
+  async (req, res, next) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const [
+        leadsCount,
+        dealValueAgg,
+        revenueAgg,
+        overdueTasks,
+        emailsSent,
+        callsToday,
+      ] = await Promise.all([
+        prisma.lead.count({ where: { organizationId } }),
+        prisma.deal.aggregate({
+          where: { organizationId },
+          _sum: { amount: true },
+        }),
+        prisma.revenue.aggregate({
+          where: { organizationId },
+          _sum: { amount: true },
+        }),
+        prisma.task.count({
+          where: {
+            organizationId,
+            status: { not: "DONE" },
+            dueDate: { lt: todayStart },
+          },
+        }),
+        prisma.email.count({ where: { organizationId } }),
+        prisma.call.count({
+          where: { organizationId, createdAt: { gte: todayStart } },
+        }),
+      ]);
+
+      return res.json({
+        leadsCount,
+        totalDealValue: dealValueAgg._sum.amount ?? 0,
+        revenue: revenueAgg._sum.amount ?? 0,
+        overdueTasks,
+        emailsSent,
+        callsToday,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
