@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import multer from "multer";
+import FormData from "form-data";
 import express from "express";
 import axios from "axios";
 import { AppError } from "../shared/error";
@@ -12,6 +14,20 @@ import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 
 export const whatsappRouter = express.Router();
+
+const mediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 16 * 1024 * 1024 }, // WhatsApp's media size ceiling
+});
+
+const businessProfileUpdateSchema = z.object({
+  about: z.string().max(139).optional(),
+  address: z.string().max(256).optional(),
+  description: z.string().max(256).optional(),
+  email: z.string().email().optional(),
+  vertical: z.string().optional(),
+  websites: z.array(z.string().url()).max(2).optional(),
+});
 
 const sendMessageSchema = z.object({
   to: z.string().min(10),
@@ -1710,3 +1726,301 @@ Phone: ${conversation.phoneNumber}`
     }
   }
 );
+
+/**
+ * @openapi
+ * /whatsapp/status:
+ *   get:
+ *     tags: [WhatsApp]
+ *     summary: Check WhatsApp Cloud API connection status
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Connection status (connected true/false)
+ */
+whatsappRouter.get("/status", requireAuth, async (req, res, next) => {
+  try {
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+    if (!phoneNumberId || !accessToken) {
+      return res.status(200).json({
+        connected: false,
+        reason: "WhatsApp is not configured on this environment.",
+      });
+    }
+
+    const response = await axios.get(
+      `https://graph.facebook.com/v23.0/${phoneNumberId}`,
+      {
+        params: {
+          fields:
+            "verified_name,code_verification_status,quality_rating,platform_type,throughput,display_phone_number",
+        },
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+
+    return res.status(200).json({
+      connected: true,
+      phoneNumberId,
+      displayPhoneNumber: response.data.display_phone_number,
+      verifiedName: response.data.verified_name,
+      codeVerificationStatus: response.data.code_verification_status,
+      qualityRating: response.data.quality_rating,
+      platformType: response.data.platform_type,
+      throughput: response.data.throughput,
+    });
+  } catch (err: any) {
+    console.error(
+      "WhatsApp status check failed:",
+      err?.response?.data || err.message
+    );
+    return res.status(200).json({
+      connected: false,
+      reason: "Unable to reach WhatsApp Cloud API. Check credentials or network.",
+    });
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/profile:
+ *   get:
+ *     tags: [WhatsApp]
+ *     summary: Get WhatsApp Business profile
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Business profile fields
+ *       503:
+ *         description: WhatsApp not configured
+ */
+whatsappRouter.get("/profile", requireAuth, async (req, res, next) => {
+  try {
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+    if (!phoneNumberId || !accessToken) {
+      return res.status(503).json({
+        error: "WhatsApp is not configured on this environment.",
+      });
+    }
+
+    const response = await axios.get(
+      `https://graph.facebook.com/v23.0/${phoneNumberId}/whatsapp_business_profile`,
+      {
+        params: {
+          fields:
+            "about,address,description,email,profile_picture_url,websites,vertical",
+        },
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+
+    const profile = response.data?.data?.[0] ?? {};
+    return res.status(200).json(profile);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/profile:
+ *   patch:
+ *     tags: [WhatsApp]
+ *     summary: Update WhatsApp Business profile
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               about:
+ *                 type: string
+ *               address:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *               vertical:
+ *                 type: string
+ *               websites:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Profile updated successfully
+ *       503:
+ *         description: WhatsApp not configured
+ */
+whatsappRouter.patch("/profile", requireAuth, async (req, res, next) => {
+  try {
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+    if (!phoneNumberId || !accessToken) {
+      return res.status(503).json({
+        error: "WhatsApp is not configured on this environment.",
+      });
+    }
+
+    const input = businessProfileUpdateSchema.parse(req.body);
+
+    await axios.post(
+      `https://graph.facebook.com/v23.0/${phoneNumberId}/whatsapp_business_profile`,
+      {
+        messaging_product: "whatsapp",
+        ...input,
+      },
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /whatsapp/media:
+ *   post:
+ *     tags: [WhatsApp]
+ *     summary: Upload media to WhatsApp Cloud API
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       201:
+ *         description: Returns the Meta mediaId to reference in later sends
+ *       400:
+ *         description: Missing file
+ *       503:
+ *         description: WhatsApp not configured
+ */
+whatsappRouter.post(
+  "/media",
+  requireAuth,
+  mediaUpload.single("file"),
+  async (req, res, next) => {
+    try {
+      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+      if (!phoneNumberId || !accessToken) {
+        return res.status(503).json({
+          error: "WhatsApp is not configured on this environment.",
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          error: "A 'file' field is required (multipart/form-data).",
+        });
+      }
+
+      const form = new FormData();
+      form.append("messaging_product", "whatsapp");
+      form.append("file", req.file.buffer, {
+        filename: req.file.originalname,
+        contentType: req.file.mimetype,
+      });
+
+      const response = await axios.post(
+        `https://graph.facebook.com/v23.0/${phoneNumberId}/media`,
+        form,
+        {
+          headers: {
+            ...form.getHeaders(),
+            Authorization: `Bearer ${accessToken}`,
+          },
+          maxBodyLength: Infinity,
+          maxContentLength: Infinity,
+        }
+      );
+
+      return res.status(201).json({
+        mediaId: response.data.id,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /whatsapp/media/{mediaId}:
+ *   get:
+ *     tags: [WhatsApp]
+ *     summary: Download media by Meta media ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: mediaId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Raw media bytes with correct Content-Type
+ *       404:
+ *         description: Media not found or expired
+ *       503:
+ *         description: WhatsApp not configured
+ */
+whatsappRouter.get("/media/:mediaId", requireAuth, async (req, res, next) => {
+  try {
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+    if (!accessToken) {
+      return res.status(503).json({
+        error: "WhatsApp is not configured on this environment.",
+      });
+    }
+
+    const { mediaId } = req.params;
+
+    const metaLookup = await axios.get(
+      `https://graph.facebook.com/v23.0/${mediaId}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+
+    const mediaUrl = metaLookup.data?.url;
+    const mimeType = metaLookup.data?.mime_type;
+
+    if (!mediaUrl) {
+      return res.status(404).json({ error: "Media not found or expired." });
+    }
+
+    const mediaResponse = await axios.get(mediaUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      responseType: "arraybuffer",
+    });
+
+    res.setHeader("Content-Type", mimeType || "application/octet-stream");
+    return res.status(200).send(Buffer.from(mediaResponse.data));
+  } catch (err) {
+    next(err);
+  }
+});
+
