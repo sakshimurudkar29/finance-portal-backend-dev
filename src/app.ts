@@ -141,24 +141,42 @@ app.use("/docs", (_req, res, next) => {
 });
 
 
-const allowedOrigins = [
-  "http://localhost:3000",        // frontend local
-  "http://localhost:4000",        // swagger local
-  ...config.frontendUrls,         // from FRONTEND_URLS env var
-];
+const allowedOrigins = Array.from(
+  new Set([
+    "http://localhost:3000",
+    "http://localhost:4000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:4000",
+    "https://localhost:3000",
+    "https://localhost:4000",
+    "https://127.0.0.1:3000",
+    "https://127.0.0.1:4000",
+    process.env.PUBLIC_API_URL,
+    process.env.PUBLIC_FRONTEND_URL,
+    process.env.FRONTEND_URL,
+    "https://zyoris.onrender.com",
+    ...config.frontendUrls,
+  ].filter((value): value is string => Boolean(value)))
+);
+
+const normalizedAllowedOrigins = new Set(
+  allowedOrigins.map((origin) => origin.replace(/\/$/, ""))
+);
 
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true); // allow Postman
 
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true); // allowed origins
+      const normalizedOrigin = origin.replace(/\/$/, "");
+      if (normalizedAllowedOrigins.has(normalizedOrigin)) {
+        return callback(null, true);
       }
 
       logger.warn({ origin }, "CORS blocked");
-      return callback(new Error(`CORS blocked: ${origin}`)); // block others
+      return callback(new Error(`CORS blocked: ${origin}`));
     },
+    credentials: true,
   })
 );
 
