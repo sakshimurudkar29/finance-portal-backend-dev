@@ -13,6 +13,20 @@ enum FileUploadStatus {
   FAILED
 }
 
+enum DatasetStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AnalysisType {
+  KPI
+  ANOMALY
+  RECOMMENDATION
+  FORECAST
+}
+
 enum FileDetectedType {
   analytics
   leads
@@ -1919,4 +1933,80 @@ model RolePermission {
   @@unique([roleId, permissionId])
   @@index([roleId])
   @@index([permissionId])
+}
+
+model UploadedDataset {
+  id             String            @id @default(cuid())
+  organizationId String
+  userId         String
+  filename       String
+  fileType       String
+  fileSize       Int
+  fileUrl        String            @db.Text
+  rowCount       Int?
+  columnCount    Int?
+  status         DatasetStatus     @default(PROCESSING)
+  errorMessage   String?           @db.Text
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  
+  columns        DatasetColumn[]
+  analyses       DatasetAnalysis[]
+  charts         GeneratedChart[]
+  conversations  DatasetConversation[]
+
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model DatasetColumn {
+  id        String          @id @default(cuid())
+  datasetId String
+  name      String
+  type      String          // string, number, date, boolean
+  dataset   UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([datasetId])
+}
+
+model DatasetAnalysis {
+  id          String          @id @default(cuid())
+  datasetId   String
+  type        AnalysisType
+  title       String
+  description String          @db.Text
+  value       String?         // Used for KPIs
+  impact      String?         // Used for Anomalies and Recommendations (e.g. HIGH, MEDIUM, LOW)
+  confidence  Int?            // Used for Recommendations
+  createdAt   DateTime        @default(now())
+  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([datasetId])
+  @@index([type])
+}
+
+model GeneratedChart {
+  id          String          @id @default(cuid())
+  datasetId   String
+  title       String
+  chartType   String          // bar, line, pie
+  config      Json            // { dataKey, seriesKey, etc }
+  data        Json            // Array of data points
+  createdAt   DateTime        @default(now())
+  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([datasetId])
+}
+
+model DatasetConversation {
+  id          String          @id @default(cuid())
+  datasetId   String
+  userId      String
+  messages    Json            // Array of chat messages
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([datasetId])
+  @@index([userId])
 }

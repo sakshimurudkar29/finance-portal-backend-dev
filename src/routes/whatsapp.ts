@@ -84,7 +84,7 @@ const broadcastSchema = z.object({
   parameters: z.array(z.string()).default([]),
 });
 const conversationIdSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().min(1),
 });
 
 // NOTE: No requireAuth on this route — Meta calls it directly for webhook verification.

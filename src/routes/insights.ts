@@ -1,6 +1,14 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { getActiveProvider } from "../services/aiProviderService";
+import multer from "multer";
+import csvParser from "csv-parser";
+import * as xlsx from "xlsx";
+import { Readable } from "stream";
+import { generateAnalyticsAndInsights } from "../services/ai/AnalyticsGenerationService";
+import { chatWithDataset } from "../services/ai/DatasetChatService";
+
+const upload = multer({ storage: multer.memoryStorage() });
 
 export const insightsRouter = Router();
 
@@ -173,6 +181,127 @@ insightsRouter.get("/dashboard", async (req, res, next) => {
       dealInsights: parsed.dealInsights ?? [],
       generatedAt: new Date().toISOString(),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.post("/dashboard/upload", upload.single("file"), async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId;
+    const file = req.file;
+
+    if (!organizationId || !file) {
+      return res.status(400).json({ error: "Missing organization or file" });
+    }
+
+    const dataset = await prisma.uploadedDataset.create({
+      data: {
+        organizationId,
+        userId: user.userId,
+        filename: file.originalname,
+        fileType: file.mimetype,
+        fileSize: file.size,
+        fileUrl: "memory", // Storing entirely in DB/Memory for demo
+      }
+    });
+
+    let parsedRows: any[] = [];
+    let schemaSummary: string[] = [];
+
+    if (file.originalname.endsWith(".csv")) {
+      const stream = Readable.from(file.buffer.toString('utf-8'));
+      await new Promise<void>((resolve, reject) => {
+        stream
+          .pipe(csvParser())
+          .on("data", (data) => parsedRows.push(data))
+          .on("end", resolve)
+          .on("error", reject);
+      });
+    } else if (file.originalname.endsWith(".xlsx") || file.originalname.endsWith(".xls")) {
+      const workbook = xlsx.read(file.buffer, { type: "buffer" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      parsedRows = xlsx.utils.sheet_to_json(sheet);
+    } else {
+       return res.status(400).json({ error: "Unsupported file type" });
+    }
+
+    await prisma.uploadedDataset.update({
+      where: { id: dataset.id },
+      data: { rowCount: parsedRows.length }
+    });
+
+    if (parsedRows.length > 0) {
+      const keys = Object.keys(parsedRows[0]);
+      schemaSummary = keys.map(k => `${k} (string)`);
+      for (const k of keys) {
+        await prisma.datasetColumn.create({
+          data: { datasetId: dataset.id, name: k, type: "string" }
+        });
+      }
+    }
+
+    // Call Groq AI processing asynchronously
+    generateAnalyticsAndInsights(dataset.id, schemaSummary, parsedRows, { ...dataset, user }).then(async () => {
+      await prisma.uploadedDataset.update({ where: { id: dataset.id }, data: { status: "COMPLETED" } });
+    }).catch(async (e) => {
+      console.error(e);
+      await prisma.uploadedDataset.update({ where: { id: dataset.id }, data: { status: "FAILED" } });
+    });
+
+    return res.json({ datasetId: dataset.id, message: "Upload started processing" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.get("/dashboard/dataset/:id", async (req, res, next) => {
+  try {
+    const dataset = await prisma.uploadedDataset.findUnique({
+      where: { id: req.params.id },
+      include: { columns: true }
+    });
+    
+    if (!dataset || dataset.organizationId !== req.user!.organizationId) {
+      return res.status(404).json({ error: "Dataset not found" });
+    }
+    return res.json(dataset);
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.get("/dashboard/insights/:id", async (req, res, next) => {
+  try {
+    const analyses = await prisma.datasetAnalysis.findMany({
+      where: { datasetId: req.params.id }
+    });
+    return res.json(analyses);
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.get("/dashboard/charts/:id", async (req, res, next) => {
+  try {
+    const charts = await prisma.generatedChart.findMany({
+      where: { datasetId: req.params.id }
+    });
+    return res.json(charts);
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.post("/dashboard/chat", async (req, res, next) => {
+  try {
+    const { datasetId, message, conversationId } = req.body;
+    if (!datasetId || !message) {
+      return res.status(400).json({ error: "Missing datasetId or message" });
+    }
+    const response = await chatWithDataset(datasetId, req.user!.userId, message, conversationId);
+    return res.json(response);
   } catch (err) {
     next(err);
   }
