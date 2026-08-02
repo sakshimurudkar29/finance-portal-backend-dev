@@ -180,7 +180,7 @@ dealRouter.get("/get-deals", async (req, res, next) => {
 
     const schema = z.object({
       page: z.coerce.number().default(1),
-      limit: z.coerce.number().max(50).default(10),
+      limit: z.coerce.number().max(1000).default(10),
       stage: z.nativeEnum(DealStage).optional(),
       owner: z.string().optional(),
     });
