@@ -32,6 +32,13 @@ import {
 export const contactRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
+const contactSourceSchema = z.enum([
+  "Website", "Referral", "LinkedIn", "Cold Outreach", "Event", "Other",
+]);
+const contactStatusSchema = z.enum([
+  "Active", "Inactive", "Lead", "Customer", "Partner",
+]);
+
 // =====================
 // Validation Schemas
 // =====================
@@ -41,6 +48,11 @@ const createContactSchema = z.object({
   email: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
+  position: z.string().max(200).optional().nullable(),
+  city: z.string().max(200).optional().nullable(),
+  source: contactSourceSchema.optional().nullable(),
+  status: contactStatusSchema.optional().default("Lead"),
+  notes: z.string().max(10_000).optional().nullable(),
 });
 
 const updateContactSchema = z.object({
@@ -48,6 +60,11 @@ const updateContactSchema = z.object({
   email: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
+  position: z.string().max(200).optional().nullable(),
+  city: z.string().max(200).optional().nullable(),
+  source: contactSourceSchema.optional().nullable(),
+  status: contactStatusSchema.optional(),
+  notes: z.string().max(10_000).optional().nullable(),
 });
 
 // IMPORT CONTACTS CSV
@@ -237,6 +254,12 @@ contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
  *                 type: string
  *               companyId:
  *                 type: string
+ *                 nullable: true
+ *               position: { type: string, nullable: true, example: HVJH }
+ *               city: { type: string, nullable: true, example: Lauriya }
+ *               source: { type: string, nullable: true, enum: [Website, Referral, LinkedIn, Cold Outreach, Event, Other], example: Referral }
+ *               status: { type: string, enum: [Active, Inactive, Lead, Customer, Partner], default: Lead, example: Lead }
+ *               notes: { type: string, nullable: true, example: Potential client, interested in ERP solution. }
  *     responses:
  *       201:
  *         description: Contact created
@@ -263,6 +286,11 @@ contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
         name: input.name,
         email: input.email ?? null,
         phone: input.phone ?? null,
+        position: input.position ?? null,
+        city: input.city ?? null,
+        source: input.source ?? null,
+        status: input.status,
+        notes: input.notes ?? null,
         companyId: input.companyId ?? null,
         organizationId: user.organizationId, // now safe
       },
@@ -310,6 +338,11 @@ contactRouter.post("/create", async (req, res, next) => {
         name: input.name,
         email: input.email ?? null,
         phone: input.phone ?? null,
+        position: input.position ?? null,
+        city: input.city ?? null,
+        source: input.source ?? null,
+        status: input.status ?? null,
+        notes: input.notes ?? null,
 
         // existing line (no change, just now validated)
         companyId: input.companyId ?? null,
@@ -338,6 +371,26 @@ contactRouter.post("/create", async (req, res, next) => {
  *     summary: Get all contacts
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+ *       - in: query
+ *         name: search
+ *         description: Search name, email, phone, company name, city, source, or status.
+ *         schema: { type: string }
+ *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [Active, Inactive, Lead, Customer, Partner] }
+ *       - in: query
+ *         name: source
+ *         schema: { type: string, enum: [Website, Referral, LinkedIn, Cold Outreach, Event, Other] }
+ *       - in: query
+ *         name: companyId
+ *         schema: { type: string }
  *     responses:
  *       200:
  *         description: Paginated contact list. Each item contains both `company` and the frontend-friendly `companyName` alias.
@@ -355,8 +408,19 @@ contactRouter.post("/create", async (req, res, next) => {
  *                       name: { type: string }
  *                       email: { type: string, nullable: true }
  *                       phone: { type: string, nullable: true }
+ *                       position: { type: string, nullable: true }
+ *                       city: { type: string, nullable: true }
+ *                       source: { type: string, nullable: true }
+ *                       status: { type: string, enum: [Active, Inactive, Lead, Customer, Partner] }
+ *                       notes: { type: string, nullable: true }
  *                       companyId: { type: string, nullable: true }
  *                       companyName: { type: string, nullable: true }
+ *                       company:
+ *                         type: object
+ *                         nullable: true
+ *                         properties:
+ *                           id: { type: string }
+ *                           name: { type: string }
  *                       createdAt: { type: string, format: date-time }
  *                       updatedAt: { type: string, format: date-time }
  *                 pagination:
@@ -375,9 +439,11 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
       limit: z.coerce.number().int().min(1).max(50).default(10),
       search: z.string().optional(),
       companyId: z.string().optional(),
+      source: contactSourceSchema.optional(),
+      status: contactStatusSchema.optional(),
     });
 
-    const { page, limit, search, companyId } = schema.parse(req.query);
+    const { page, limit, search, companyId, source, status } = schema.parse(req.query);
     const skip = (page - 1) * limit;
 
     const where: any = {
@@ -389,12 +455,18 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
         { name: { contains: search, mode: "insensitive" } },
         { email: { contains: search, mode: "insensitive" } },
         { phone: { contains: search, mode: "insensitive" } },
+        { city: { contains: search, mode: "insensitive" } },
+        { source: { contains: search, mode: "insensitive" } },
+        { status: { contains: search, mode: "insensitive" } },
+        { company: { name: { contains: search, mode: "insensitive" } } },
       ];
     }
 
     if (companyId) {
       where.companyId = companyId;
     }
+    if (source) where.source = source;
+    if (status) where.status = status;
 
     const [contacts, total] = await Promise.all([
       prisma.contact.findMany({
@@ -407,6 +479,11 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
           name: true,
           email: true,
           phone: true,
+          position: true,
+          city: true,
+          source: true,
+          status: true,
+          notes: true,
           companyId: true,
           createdAt: true,
           updatedAt: true,
@@ -433,6 +510,8 @@ contactRouter.get("/get-contacts", async (req, res, next) => {
         limit,
         total,
         totalPages: Math.ceil(total / limit),
+        hasNext: page < Math.ceil(total / limit),
+        hasPrev: page > 1,
       },
     });
 
@@ -483,6 +562,11 @@ contactRouter.get("/get-contact/:id", async (req, res, next) => {
         name: true,
         email: true,
         phone: true,
+        position: true,
+        city: true,
+        source: true,
+        status: true,
+        notes: true,
         companyId: true,
         createdAt: true,
         updatedAt: true,
@@ -503,7 +587,7 @@ contactRouter.get("/get-contact/:id", async (req, res, next) => {
     });
 
     if (!contact) {
-      return next(AppError.notFound("Contact not found"));
+      return res.status(404).json({ success: false, message: "Contact not found" });
     }
 
     return res.json(contact);
@@ -577,10 +661,15 @@ contactRouter.patch("/update-contact/:id", async (req, res, next) => {
     const updated = await prisma.contact.update({
       where: { id },
       data: {
-        name: input.name ?? existing.name,
-        email: input.email ?? existing.email,
-        phone: input.phone ?? existing.phone,
-        companyId: input.companyId ?? existing.companyId,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.companyId !== undefined ? { companyId: input.companyId } : {}),
+        ...(input.position !== undefined ? { position: input.position } : {}),
+        ...(input.city !== undefined ? { city: input.city } : {}),
+        ...(input.source !== undefined ? { source: input.source } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
       },
     });
 

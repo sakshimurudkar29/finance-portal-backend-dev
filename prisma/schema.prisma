@@ -84,12 +84,34 @@ enum CampaignStatus {
 }
 
 model Organization {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String   @id @default(cuid())
+  // `name` is the canonical My Company display name.
+  name              String
+  legalName         String?
+  businessType      String?
+  incorporationDate DateTime?
+  isGstRegistered   Boolean      @default(false)
+  myCompanyProfileCreatedAt DateTime?
+  addressLine1      String?
+  addressLine2      String?
+  city              String?
+  state             String?
+  pincode           String?
+  country           String?
+  phone             String?
+  email             String?
+  website           String?
+  gstNumber         String?
+  panNumber         String?
+  cinNumber         String?
+  bankName          String?
+  accountHolderName String?
+  accountNumber     String?
+  ifscCode          String?
+  slug              String   @unique
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   automationWorkflows   AutomationWorkflow[]
   activities            Activity[]
@@ -140,10 +162,37 @@ model Organization {
 }
 
 model Company {
-  id             String       @id @default(cuid())
-  name           String
-  industry       String?
-  website        String?
+  id                String       @id @default(cuid())
+  // `name` is retained as the canonical/display company name for existing APIs.
+  name              String
+  legalName         String?
+  businessType      String?
+  incorporationDate DateTime?
+  industry          String?
+  status            String       @default("Active")
+  companySize       String?
+  description       String?
+
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  state        String?
+  pincode      String?
+  country      String?
+
+  phone   String?
+  email   String?
+  website String?
+
+  gstNumber String?
+  panNumber String?
+  cinNumber String?
+
+  bankName          String?
+  accountHolderName String?
+  accountNumber     String?
+  ifscCode          String?
+
   organizationId String
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -1196,6 +1245,11 @@ model Contact {
   name  String
   email String?
   phone String?
+  position String?
+  city     String?
+  source   String?
+  status   String @default("Lead")
+  notes    String?
 
   companyId String? // future use
 
@@ -1346,6 +1400,9 @@ model Email {
   gmailThreadId     String?
   direction         String       @default("OUTBOUND") // INBOUND | OUTBOUND
   folder            String       @default("SENT") // INBOX | SENT | DRAFTS | TRASH
+  isRead            Boolean      @default(false)
+  isStarred         Boolean      @default(false)
+  isArchived        Boolean      @default(false)
   templateId        String?
   status            EmailStatus  @default(SENT)
   leadId            String?
@@ -1362,6 +1419,7 @@ model Email {
   @@index([leadId])
   @@index([dealId])
   @@index([organizationId, folder])
+  @@index([organizationId, gmailThreadId])
 }
 
 model EmailAccount {

@@ -1,5 +1,4 @@
 import {
-  Contact,
   Prisma,
 } from "@prisma/client";
 
@@ -85,7 +84,7 @@ function buildWhereClause(
 }
 
 function toDuplicateContact(
-  contact: Contact
+  contact: Prisma.ContactGetPayload<{ select: typeof contactSelect }>
 ): DuplicateContact {
   return {
     id: contact.id,
