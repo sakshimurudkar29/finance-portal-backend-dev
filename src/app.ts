@@ -40,6 +40,7 @@ import { emailRouter } from "./routes/email";
 import { payslipRouter } from "./routes/hr/payslip";
 import { reportingRouter } from "./routes/finance/reporting";
 import { companyRouter } from "./routes/company";
+import { myCompanyRouter } from "./routes/my-company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
 import { reportsRouter } from "./routes/reports";
@@ -141,24 +142,42 @@ app.use("/docs", (_req, res, next) => {
 });
 
 
-const allowedOrigins = [
-  "http://localhost:3000",        // frontend local
-  "http://localhost:4000",        // swagger local
-  ...config.frontendUrls,         // from FRONTEND_URLS env var
-];
+const allowedOrigins = Array.from(
+  new Set([
+    "http://localhost:3000",
+    "http://localhost:4000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:4000",
+    "https://localhost:3000",
+    "https://localhost:4000",
+    "https://127.0.0.1:3000",
+    "https://127.0.0.1:4000",
+    process.env.PUBLIC_API_URL,
+    process.env.PUBLIC_FRONTEND_URL,
+    process.env.FRONTEND_URL,
+    "https://zyoris.onrender.com",
+    ...config.frontendUrls,
+  ].filter((value): value is string => Boolean(value)))
+);
+
+const normalizedAllowedOrigins = new Set(
+  allowedOrigins.map((origin) => origin.replace(/\/$/, ""))
+);
 
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true); // allow Postman
 
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true); // allowed origins
+      const normalizedOrigin = origin.replace(/\/$/, "");
+      if (normalizedAllowedOrigins.has(normalizedOrigin)) {
+        return callback(null, true);
       }
 
       logger.warn({ origin }, "CORS blocked");
-      return callback(new Error(`CORS blocked: ${origin}`)); // block others
+      return callback(new Error(`CORS blocked: ${origin}`));
     },
+    credentials: true,
   })
 );
 
@@ -241,6 +260,7 @@ app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
+app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);

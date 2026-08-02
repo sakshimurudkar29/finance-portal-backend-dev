@@ -158,19 +158,17 @@ export async function logLeadImportBatch(
   const importedAt =
     new Date().toISOString();
 
-  await Promise.all([
-    createLeadActivitiesBatch(
-      tx,
-      context,
-      leads,
-      importedAt
-    ),
+  await createLeadActivitiesBatch(
+    tx,
+    context,
+    leads,
+    importedAt
+  );
 
-    createOrganizationActivitiesBatch(
-      tx,
-      context,
-      leads,
-      importedAt
-    ),
-  ]);
+  await createOrganizationActivitiesBatch(
+    tx,
+    context,
+    leads,
+    importedAt
+  );
 }

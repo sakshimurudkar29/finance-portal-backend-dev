@@ -200,26 +200,24 @@ export async function persistLeadImport(
     row
   );
 
-  await Promise.all([
-    createLeadTags(
-      tx,
-      persisted.lead.id,
-      persisted.tags
-    ),
+  await createLeadTags(
+    tx,
+    persisted.lead.id,
+    persisted.tags
+  );
 
-    createLeadNote(
-      tx,
-      persisted.lead.id,
-      context,
-      persisted.note
-    ),
+  await createLeadNote(
+    tx,
+    persisted.lead.id,
+    context,
+    persisted.note
+  );
 
-    createStatusHistory(
-      tx,
-      persisted.lead.id,
-      persisted.lead.status
-    ),
-  ]);
+  await createStatusHistory(
+    tx,
+    persisted.lead.id,
+    persisted.lead.status
+  );
 
   return persisted.lead;
 }

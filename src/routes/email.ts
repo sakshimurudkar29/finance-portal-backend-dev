@@ -1,4 +1,5 @@
 import express from "express";
+import { randomUUID } from "crypto";
 import { prisma } from "../lib/prisma";
 import { sendEmail } from "../services/emailService";
 import { z } from "zod";
@@ -18,9 +19,13 @@ import { logger } from "../shared/logger";
 
 export const emailRouter = express.Router();
 
-const ALLOWED_FOLDERS = ["INBOX", "SENT", "DRAFTS", "TRASH"] as const;
+// ARCHIVE is a local mailbox state. Gmail sync only accepts Gmail's concrete
+// system folders, while list/move operations also support ARCHIVE.
+const MAILBOX_FOLDERS = ["INBOX", "SENT", "DRAFTS", "TRASH", "ARCHIVE"] as const;
+const SYNCABLE_FOLDERS = ["INBOX", "SENT", "DRAFTS", "TRASH"] as const;
 
 const attachmentSchema = z.object({
+  id: z.string().optional(),
   filename: z.string(),
   url: z.string().optional(),
   content: z.string().optional(),
@@ -162,13 +167,18 @@ emailRouter.post("/send", requireAuth, async (req, res, next) => {
       });
     }
 
+    const attachments = input.attachments?.map((attachment) => ({
+      ...attachment,
+      id: attachment.id ?? randomUUID(),
+    }));
+
     const result = await sendEmail({
       to: input.to,
       cc: input.cc,
       bcc: input.bcc,
       subject,
       body,
-      attachments: input.attachments,
+      attachments,
     });
 
     const email = await prisma.email.create({
@@ -180,7 +190,7 @@ emailRouter.post("/send", requireAuth, async (req, res, next) => {
         bcc: input.bcc ?? [],
         subject,
         body,
-        attachments: input.attachments ?? undefined,
+        attachments: attachments ?? undefined,
 
         templateId: input.templateId ?? null,
 
@@ -350,7 +360,7 @@ emailRouter.post("/send-bulk", requireAuth, async (req, res, next) => {
  *         required: false
  *         schema:
  *           type: string
- *           enum: [inbox, sent, drafts, trash]
+ *           enum: [inbox, sent, drafts, trash, archive]
  *         description: Filter emails by folder (case-insensitive)
  *     responses:
  *       200:
@@ -370,9 +380,9 @@ emailRouter.get("/get-emails", requireAuth, async (req, res, next) => {
     let folder: string | undefined;
     if (typeof folderParam === "string" && folderParam.length > 0) {
       const normalized = folderParam.toUpperCase();
-      if (!ALLOWED_FOLDERS.includes(normalized as any)) {
+      if (!MAILBOX_FOLDERS.includes(normalized as any)) {
         return res.status(400).json({
-          error: `Invalid folder. Must be one of: ${ALLOWED_FOLDERS.join(
+          error: `Invalid folder. Must be one of: ${MAILBOX_FOLDERS.join(
             ", "
           ).toLowerCase()}`,
         });
@@ -442,9 +452,9 @@ emailRouter.post("/sync", requireAuth, async (req, res, next) => {
     const folder = (req.body?.folder ?? "INBOX").toUpperCase();
     const maxResults = req.body?.maxResults ?? 20;
 
-    if (!ALLOWED_FOLDERS.includes(folder)) {
+    if (!SYNCABLE_FOLDERS.includes(folder)) {
       return res.status(400).json({
-        error: `Invalid folder. Must be one of: ${ALLOWED_FOLDERS.join(", ").toLowerCase()}`,
+        error: `Invalid folder. Must be one of: ${SYNCABLE_FOLDERS.join(", ").toLowerCase()}`,
       });
     }
 
@@ -460,6 +470,149 @@ emailRouter.post("/sync", requireAuth, async (req, res, next) => {
     }
     return next(err);
   }
+});
+
+const mailboxFolderSchema = z.enum(MAILBOX_FOLDERS);
+const emailIdSchema = z.object({ emailId: z.string().min(1) });
+
+async function findOrganizationEmail(emailId: string, organizationId: string) {
+  return prisma.email.findFirst({ where: { id: emailId, organizationId } });
+}
+
+function requireOrganizationId(organizationId?: string | null) {
+  if (!organizationId) throw AppError.badRequest("Organization ID missing");
+  return organizationId;
+}
+
+/** @openapi
+ * /email/search:
+ *   get:
+ *     tags: [Email]
+ *     summary: Search organization emails
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: query, name: q, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: Matching emails } }
+ */
+emailRouter.get("/search", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = requireOrganizationId(req.user!.organizationId);
+    const q = z.string().trim().min(1).parse(req.query.q);
+    const emails = await prisma.email.findMany({ where: { organizationId, OR: [{ to: { contains: q, mode: "insensitive" } }, { subject: { contains: q, mode: "insensitive" } }, { body: { contains: q, mode: "insensitive" } }] }, orderBy: { createdAt: "desc" } });
+    return res.json({ data: emails });
+  } catch (err) { return next(err); }
+});
+
+/** @openapi
+ * /email/thread/{threadId}:
+ *   get:
+ *     tags: [Email]
+ *     summary: Get emails in a Gmail thread
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: path, name: threadId, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: Thread emails } }
+ */
+emailRouter.get("/thread/:threadId", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = requireOrganizationId(req.user!.organizationId);
+    const data = await prisma.email.findMany({ where: { organizationId, gmailThreadId: req.params.threadId }, orderBy: { createdAt: "asc" } });
+    return res.json({ data });
+  } catch (err) { return next(err); }
+});
+
+/** @openapi
+ * /email/sync/folder:
+ *   post:
+ *     tags: [Email]
+ *     summary: Sync a Gmail folder
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [folder]
+ *             properties:
+ *               folder: { type: string, enum: [INBOX, SENT, DRAFTS, TRASH] }
+ *               maxResults: { type: integer, default: 20 }
+ *     responses:
+ *       200: { description: Folder sync completed }
+ */
+emailRouter.post("/sync/folder", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = requireOrganizationId(req.user!.organizationId);
+    const input = z.object({ folder: z.enum(SYNCABLE_FOLDERS), maxResults: z.number().int().min(1).max(100).default(20) }).parse(req.body);
+    return res.json({ success: true, ...(await syncGmailFolder(organizationId, req.user!.userId, input.folder, input.maxResults)) });
+  } catch (err) { return next(err); }
+});
+
+/** @openapi
+ * /email/attachments/{attachmentId}:
+ *   get:
+ *     tags: [Email]
+ *     summary: Get an email attachment by attachment ID
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: path, name: attachmentId, required: true, schema: { type: string } }]
+ *     responses: { 200: { description: Attachment found }, 404: { description: Attachment not found } }
+ */
+emailRouter.get("/attachments/:attachmentId", requireAuth, async (req, res, next) => {
+  try {
+    const organizationId = requireOrganizationId(req.user!.organizationId);
+    const emails = await prisma.email.findMany({ where: { organizationId }, select: { id: true, attachments: true } });
+    for (const email of emails) {
+      const attachments = Array.isArray(email.attachments) ? email.attachments as Array<Record<string, unknown>> : [];
+      const attachment = attachments.find((item) => item.id === req.params.attachmentId);
+      if (attachment) return res.json({ emailId: email.id, ...attachment });
+    }
+    return next(AppError.notFound("Attachment not found"));
+  } catch (err) { return next(err); }
+});
+
+/** @openapi
+ * /email/{emailId}:
+ *   get: { tags: [Email], summary: Get an email, security: [{ bearerAuth: [] }], parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }], responses: { 200: { description: Email found }, 404: { description: Email not found } } }
+ *   delete: { tags: [Email], summary: Delete an email, security: [{ bearerAuth: [] }], parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }], responses: { 200: { description: Email deleted }, 404: { description: Email not found } } }
+ */
+emailRouter.get("/:emailId", requireAuth, async (req, res, next) => {
+  try { const email = await findOrganizationEmail(emailIdSchema.parse(req.params).emailId, requireOrganizationId(req.user!.organizationId)); if (!email) return next(AppError.notFound("Email not found")); return res.json(email); } catch (err) { return next(err); }
+});
+emailRouter.delete("/:emailId", requireAuth, async (req, res, next) => {
+  try { const email = await findOrganizationEmail(emailIdSchema.parse(req.params).emailId, requireOrganizationId(req.user!.organizationId)); if (!email) return next(AppError.notFound("Email not found")); await prisma.email.delete({ where: { id: email.id } }); return res.json({ success: true }); } catch (err) { return next(err); }
+});
+
+function emailFlagRoute(path: string, field: "isRead" | "isStarred", value: boolean) {
+  emailRouter.patch(path, requireAuth, async (req, res, next) => {
+    try { const email = await findOrganizationEmail(emailIdSchema.parse(req.params).emailId, requireOrganizationId(req.user!.organizationId)); if (!email) return next(AppError.notFound("Email not found")); return res.json(await prisma.email.update({ where: { id: email.id }, data: { [field]: value } })); } catch (err) { return next(err); }
+  });
+}
+
+/** @openapi
+ * /email/{emailId}/read: { patch: { tags: [Email], summary: Mark email as read, security: [{ bearerAuth: [] }], parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }], responses: { 200: { description: Email updated } } } }
+ * /email/{emailId}/star: { patch: { tags: [Email], summary: Star an email, security: [{ bearerAuth: [] }], parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }], responses: { 200: { description: Email updated } } } }
+ * /email/{emailId}/archive: { patch: { tags: [Email], summary: Archive an email, security: [{ bearerAuth: [] }], parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }], responses: { 200: { description: Email updated } } } }
+ */
+emailFlagRoute("/:emailId/read", "isRead", true);
+emailFlagRoute("/:emailId/star", "isStarred", true);
+emailRouter.patch("/:emailId/archive", requireAuth, async (req, res, next) => {
+  try {
+    const email = await findOrganizationEmail(emailIdSchema.parse(req.params).emailId, requireOrganizationId(req.user!.organizationId));
+    if (!email) return next(AppError.notFound("Email not found"));
+    return res.json(await prisma.email.update({ where: { id: email.id }, data: { isArchived: true, folder: "ARCHIVE" } }));
+  } catch (err) { return next(err); }
+});
+
+/** @openapi
+ * /email/{emailId}/move:
+ *   patch:
+ *     tags: [Email]
+ *     summary: Move an email to a folder
+ *     security: [{ bearerAuth: [] }]
+ *     parameters: [{ in: path, name: emailId, required: true, schema: { type: string } }]
+ *     requestBody: { required: true, content: { application/json: { schema: { type: object, required: [folder], properties: { folder: { type: string, enum: [INBOX, SENT, DRAFTS, TRASH, ARCHIVE] } } } } } }
+ *     responses: { 200: { description: Email moved } }
+ */
+emailRouter.patch("/:emailId/move", requireAuth, async (req, res, next) => {
+  try { const email = await findOrganizationEmail(emailIdSchema.parse(req.params).emailId, requireOrganizationId(req.user!.organizationId)); if (!email) return next(AppError.notFound("Email not found")); const folder = mailboxFolderSchema.parse(req.body?.folder); return res.json(await prisma.email.update({ where: { id: email.id }, data: { folder, isArchived: folder === "ARCHIVE" } })); } catch (err) { return next(err); }
 });
 
 

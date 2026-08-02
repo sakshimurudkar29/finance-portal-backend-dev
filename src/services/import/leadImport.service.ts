@@ -52,7 +52,7 @@ import {
  * Configuration
  * -------------------------------------------------------
  */
-const IMPORT_BATCH_SIZE = 500;
+const IMPORT_BATCH_SIZE = 50;
 
 /**
  * -------------------------------------------------------
@@ -257,7 +257,7 @@ async function processImport(
      * ---------------------------------------
      */
     for (const batch of batches) {
-      await prisma.$transaction(
+      const leads = await prisma.$transaction(
         async (tx) => {
           /**
            * Persist CRM entities.
@@ -269,21 +269,35 @@ async function processImport(
               batch
             );
 
-          for (const lead of leads) {
-            await assignLeadByRule({
-              leadId: lead.id,
-              organizationId: context.organizationId,
-              createdById: context.createdById,
-            });
-          }
-
           await logLeadImportBatch(
             tx,
             context,
             leads
           );
-        }
+
+          return leads;
+        },
+        { timeout: 30000 }
       );
+
+      for (const lead of leads) {
+        try {
+          await assignLeadByRule({
+            leadId: lead.id,
+            organizationId: context.organizationId,
+            createdById: context.createdById,
+          });
+        } catch (error) {
+          console.error(
+            "[Lead Import] Auto assignment failed",
+            {
+              jobId: context.jobId,
+              leadId: lead.id,
+              error,
+            }
+          );
+        }
+      }
 
       /**
        * -----------------------------------
