@@ -130,4 +130,42 @@ describe("CRM Smoke Tests", () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
+
+  it("should return CRM lead timeline through the crm route", async () => {
+    const res = await request(app).get(`/crm/timeline/${leadId}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(Array.isArray(res.body.data)).toBe(true);
+  });
+
+  it("should return CRM lead activity through the crm route", async () => {
+    const res = await request(app).get(`/crm/activity/${leadId}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(Array.isArray(res.body.data)).toBe(true);
+  });
+
+  it("should delete a meeting through the shorthand route", async () => {
+    const meeting = await prisma.meeting.create({
+      data: {
+        title: "Test Meeting",
+        startTime: new Date(),
+        endTime: new Date(Date.now() + 3600000),
+        organizationId: "test-org-id",
+      },
+    });
+
+    const res = await request(app).delete(`/api/meetings/${meeting.id}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+
+    const deletedMeeting = await prisma.meeting.findUnique({
+      where: { id: meeting.id },
+    });
+
+    expect(deletedMeeting).toBeNull();
+  });
 });

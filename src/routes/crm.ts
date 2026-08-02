@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
-import { DealStage, TaskStatus } from "@prisma/client";
+import { ActivityEntityType, DealStage, TaskStatus } from "@prisma/client";
 import { z } from "zod";
 import { getLeadScores } from "../services/leadScore.service";
 import { getActiveProvider } from "../services/aiProviderService";
 import { communicationIntelligenceService } from "../services/ai/communicationIntelligence.service";
 import { apiRateLimiter } from "../middleware/rateLimit";
+import { getActivityTimeline } from "../services/activityTimeline.service";
 
 export const crmRouter = Router();
 
@@ -557,6 +558,119 @@ Give 3 specific next-action recommendations for the sales team based on this dat
       topScoredLeads: top5Leads,
       aiRecommendations: aiRecommendation,
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /crm/timeline/{leadId}:
+ *   get:
+ *     tags: [CRM]
+ *     summary: Get lead timeline
+ *     description: Returns a unified timeline for a lead including activities, emails, calls, meetings, WhatsApp messages, and lead notes.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Timeline fetched successfully
+ *       404:
+ *         description: Lead not found
+ */
+crmRouter.get("/timeline/:leadId", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { leadId } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, organizationId },
+      select: { id: true },
+    });
+
+    if (!lead) {
+      return res.status(404).json({ message: "Lead not found" });
+    }
+
+    const timeline = await getActivityTimeline(organizationId, {
+      entityType: ActivityEntityType.LEAD,
+      entityId: leadId,
+      limit: 20,
+    });
+
+    return res.status(200).json({ success: true, ...timeline });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /crm/activity/{leadId}:
+ *   get:
+ *     tags: [CRM]
+ *     summary: Get lead activity feed
+ *     description: Returns recent activity records for a specific lead.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Activity feed fetched successfully
+ *       404:
+ *         description: Lead not found
+ */
+crmRouter.get("/activity/:leadId", async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({ message: "Organization missing" });
+    }
+
+    const organizationId = req.user.organizationId;
+    const { leadId } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, organizationId },
+      select: { id: true },
+    });
+
+    if (!lead) {
+      return res.status(404).json({ message: "Lead not found" });
+    }
+
+    const activities = await prisma.activity.findMany({
+      where: {
+        organizationId,
+        entityType: ActivityEntityType.LEAD,
+        entityId: leadId,
+      },
+      include: {
+        createdBy: {
+          select: { id: true, name: true },
+        },
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      take: 20,
+    });
+
+    return res.status(200).json({ success: true, data: activities });
   } catch (err) {
     return next(err);
   }
