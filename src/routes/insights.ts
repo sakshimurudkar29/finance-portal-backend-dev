@@ -196,86 +196,92 @@ insightsRouter.post("/dashboard/upload", upload.single("file"), async (req, res,
       return res.status(400).json({ error: "Missing organization or file" });
     }
 
-    let parsedRows: any[] = [];
-    let schemaSummary: string[] = [];
+    const { handleDatasetUpload } = await import("../services/ai/uploadSessionService");
+    
+    // Hand off to the upload session service
+    const session = await handleDatasetUpload(file.buffer, file.originalname, organizationId, user.userId);
 
-    if (file.originalname.endsWith(".csv")) {
-      const stream = Readable.from(file.buffer.toString('utf-8'));
-      await new Promise<void>((resolve, reject) => {
-        stream
-          .pipe(csvParser())
-          .on("data", (data) => parsedRows.push(data))
-          .on("end", resolve)
-          .on("error", reject);
-      });
-    } else if (file.originalname.endsWith(".xlsx") || file.originalname.endsWith(".xls")) {
-      const workbook = xlsx.read(file.buffer, { type: "buffer" });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      parsedRows = xlsx.utils.sheet_to_json(sheet);
-    } else {
-       return res.status(400).json({ error: "Unsupported file type" });
-    }
-
-    if (parsedRows.length > 0) {
-      const keys = Object.keys(parsedRows[0]);
-      schemaSummary = keys.map(k => `${k} (string)`);
-    }
-
-    // Call Groq AI processing synchronously
-    const insights = await generateAnalyticsAndInsights("memory-dataset", schemaSummary, parsedRows, { user, rowCount: parsedRows.length });
-
-    return res.json(insights);
+    return res.json({
+      message: "File uploaded successfully. Analysis started in background.",
+      sessionId: session.id,
+      status: session.status
+    });
   } catch (err) {
     next(err);
   }
 });
 
-insightsRouter.get("/dashboard/dataset/:id", async (req, res, next) => {
+insightsRouter.get("/dashboard/session/:id", async (req, res, next) => {
   try {
-    const dataset = await prisma.uploadedDataset.findUnique({
+    const session = await prisma.analysisSession.findUnique({
       where: { id: req.params.id },
-      include: { columns: true }
+      include: {
+        dataset: { include: { columns: true } },
+        insights: true,
+        charts: true,
+        forecasts: true
+      }
     });
     
-    if (!dataset || dataset.organizationId !== req.user!.organizationId) {
-      return res.status(404).json({ error: "Dataset not found" });
+    if (!session || session.organizationId !== req.user!.organizationId) {
+      return res.status(404).json({ error: "Session not found" });
     }
-    return res.json(dataset);
+    return res.json(session);
   } catch (err) {
     next(err);
   }
 });
 
-insightsRouter.get("/dashboard/insights/:id", async (req, res, next) => {
+insightsRouter.get("/dashboard/sessions", async (req, res, next) => {
   try {
-    const analyses = await prisma.datasetAnalysis.findMany({
-      where: { datasetId: req.params.id }
+    const sessions = await prisma.analysisSession.findMany({
+      where: { organizationId: req.user!.organizationId as string },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        filename: true,
+        status: true,
+        createdAt: true,
+        dataset: { select: { rowCount: true, columnCount: true, qualityScore: true } }
+      }
     });
-    return res.json(analyses);
+    return res.json(sessions);
   } catch (err) {
     next(err);
   }
 });
 
-insightsRouter.get("/dashboard/charts/:id", async (req, res, next) => {
+insightsRouter.post("/dashboard/session/:id/chat", async (req, res, next) => {
   try {
-    const charts = await prisma.generatedChart.findMany({
-      where: { datasetId: req.params.id }
-    });
-    return res.json(charts);
-  } catch (err) {
-    next(err);
-  }
-});
+    const { message, chatSessionId } = req.body;
+    const sessionId = req.params.id;
 
-insightsRouter.post("/dashboard/chat", async (req, res, next) => {
-  try {
-    const { datasetId, message, conversationId } = req.body;
-    if (!datasetId || !message) {
-      return res.status(400).json({ error: "Missing datasetId or message" });
+    if (!sessionId || !message) {
+      return res.status(400).json({ error: "Missing sessionId or message" });
     }
-    const response = await chatWithDataset(datasetId, req.user!.userId, message, conversationId);
+    
+    // Check access
+    const session = await prisma.analysisSession.findUnique({ where: { id: sessionId } });
+    if (!session || session.organizationId !== req.user!.organizationId) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+
+    const response = await chatWithDataset(sessionId, req.user!.userId, message, chatSessionId);
     return res.json(response);
+  } catch (err) {
+    next(err);
+  }
+});
+
+insightsRouter.delete("/dashboard/session/:id", async (req, res, next) => {
+  try {
+    const session = await prisma.analysisSession.findUnique({ where: { id: req.params.id } });
+    if (!session || session.organizationId !== req.user!.organizationId) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+
+    await prisma.analysisSession.delete({ where: { id: session.id } });
+    return res.json({ success: true });
   } catch (err) {
     next(err);
   }
