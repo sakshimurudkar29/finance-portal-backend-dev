@@ -196,17 +196,6 @@ insightsRouter.post("/dashboard/upload", upload.single("file"), async (req, res,
       return res.status(400).json({ error: "Missing organization or file" });
     }
 
-    const dataset = await prisma.uploadedDataset.create({
-      data: {
-        organizationId,
-        userId: user.userId,
-        filename: file.originalname,
-        fileType: file.mimetype,
-        fileSize: file.size,
-        fileUrl: "memory", // Storing entirely in DB/Memory for demo
-      }
-    });
-
     let parsedRows: any[] = [];
     let schemaSummary: string[] = [];
 
@@ -227,30 +216,15 @@ insightsRouter.post("/dashboard/upload", upload.single("file"), async (req, res,
        return res.status(400).json({ error: "Unsupported file type" });
     }
 
-    await prisma.uploadedDataset.update({
-      where: { id: dataset.id },
-      data: { rowCount: parsedRows.length }
-    });
-
     if (parsedRows.length > 0) {
       const keys = Object.keys(parsedRows[0]);
       schemaSummary = keys.map(k => `${k} (string)`);
-      for (const k of keys) {
-        await prisma.datasetColumn.create({
-          data: { datasetId: dataset.id, name: k, type: "string" }
-        });
-      }
     }
 
-    // Call Groq AI processing asynchronously
-    generateAnalyticsAndInsights(dataset.id, schemaSummary, parsedRows, { ...dataset, user }).then(async () => {
-      await prisma.uploadedDataset.update({ where: { id: dataset.id }, data: { status: "COMPLETED" } });
-    }).catch(async (e) => {
-      console.error(e);
-      await prisma.uploadedDataset.update({ where: { id: dataset.id }, data: { status: "FAILED" } });
-    });
+    // Call Groq AI processing synchronously
+    const insights = await generateAnalyticsAndInsights("memory-dataset", schemaSummary, parsedRows, { user, rowCount: parsedRows.length });
 
-    return res.json({ datasetId: dataset.id, message: "Upload started processing" });
+    return res.json(insights);
   } catch (err) {
     next(err);
   }
