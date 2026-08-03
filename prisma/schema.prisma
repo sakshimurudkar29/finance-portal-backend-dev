@@ -1049,6 +1049,8 @@ enum LeadAssignmentStrategy {
   COUNTRY
   LANGUAGE
   PIN_CODE
+  AI_RECOMMENDATION
+  MANUAL
 }
 
 enum LeadAssignmentRuleStatus {

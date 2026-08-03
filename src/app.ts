@@ -73,7 +73,7 @@ import { permissionMatrixRouter } from "./routes/permissionMatrix";
 import userRoleAssignmentRouter from "./routes/userRoleAssignment";
 import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
-// import assignmentRuleRouter from "./routes/assignmentRule";
+import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
 import "./services/webhook/webhookModuleRegistry";
 
@@ -253,7 +253,7 @@ app.use("/recommendations", requireAuth, requireOrganization, recommendationRout
 app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
-// app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
+app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
