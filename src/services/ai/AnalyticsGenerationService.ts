@@ -90,76 +90,9 @@ Return JSON in EXACTLY this format:
       };
     }
 
-    // Save KPIs
-    const kpis = Array.isArray(parsed.kpis) ? parsed.kpis : [];
-    for (const kpi of kpis) {
-      if (!kpi.title || !kpi.value) continue;
-      await prisma.datasetAnalysis.create({
-        data: {
-          datasetId,
-          type: "KPI",
-          title: String(kpi.title).substring(0, 100),
-          description: String(kpi.description || "").substring(0, 255),
-          value: String(kpi.value).substring(0, 50),
-        }
-      });
-    }
-
-    // Save Anomalies
-    const anomalies = Array.isArray(parsed.anomalies) ? parsed.anomalies : [];
-    for (const an of anomalies) {
-      if (!an.title) continue;
-      await prisma.datasetAnalysis.create({
-        data: {
-          datasetId,
-          type: "ANOMALY",
-          title: String(an.title).substring(0, 100),
-          description: String(an.description || "").substring(0, 255),
-          impact: String(an.impact || "MEDIUM").substring(0, 50),
-        }
-      });
-    }
-
-    // Save Recommendations
-    const recommendations = Array.isArray(parsed.recommendations) ? parsed.recommendations : [];
-    for (const rec of recommendations) {
-      if (!rec.title) continue;
-      await prisma.datasetAnalysis.create({
-        data: {
-          datasetId,
-          type: "RECOMMENDATION",
-          title: String(rec.title).substring(0, 100),
-          description: String(rec.description || "").substring(0, 255),
-          impact: String(rec.impact || "MEDIUM").substring(0, 50),
-          confidence: Number(rec.confidence) || 80,
-        }
-      });
-    }
-
-    // Save Charts
-    const charts = Array.isArray(parsed.charts) ? parsed.charts : [];
-    for (const chart of charts) {
-      if (!chart.title || !chart.chartType || !Array.isArray(chart.data)) continue;
-      await prisma.generatedChart.create({
-        data: {
-          datasetId,
-          title: String(chart.title).substring(0, 100),
-          chartType: String(chart.chartType).substring(0, 20),
-          config: { dataKey: chart.dataKey || "name", seriesKey: chart.seriesKey },
-          data: chart.data.slice(0, 20),
-        }
-      });
-    }
+    return parsed;
   } catch (error) {
     console.error("Fatal error in Analytics Generation:", error);
-    await prisma.datasetAnalysis.create({
-      data: {
-        datasetId,
-        type: "KPI",
-        title: "Analysis Failed",
-        description: "The AI service is currently unavailable.",
-        value: "Error",
-      }
-    });
+    throw new Error("Failed to generate analytics");
   }
 }

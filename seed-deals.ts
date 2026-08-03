@@ -51,35 +51,42 @@ const mockDeals = [
 ];
 
 async function main() {
-  // Grab the first available organization to attach the deals to
-  const org = await prisma.organization.findFirst();
-  const organizationId = org ? org.id : undefined;
-
-  console.log(`Starting mock deal seeding...`);
-  if (organizationId) {
-    console.log(`Attaching deals to Organization ID: ${organizationId}`);
+  const orgs = await prisma.organization.findMany();
+  
+  if (orgs.length === 0) {
+    console.log("No organizations found in the database. Cannot seed deals.");
+    return;
   }
+
+  console.log(`Starting mock deal seeding for ${orgs.length} organizations...`);
 
   // Shuffle the stages to make it look realistic
   const shuffledDeals = mockDeals.sort(() => 0.5 - Math.random());
 
-  for (let i = 0; i < shuffledDeals.length; i++) {
-    const stage = stages[i % stages.length] as any; // Perfect distribution
-    const deal = shuffledDeals[i];
+  let totalSeeded = 0;
 
-    await prisma.deal.create({
-      data: {
-        name: deal.name,
-        amount: deal.amount,
-        currency: deal.c,
-        stage: stage,
-        sourceSystem: "SEED",
-        organizationId,
-      },
-    });
+  for (const org of orgs) {
+    console.log(`Attaching deals to Organization: ${org.name || org.id}`);
+    
+    for (let i = 0; i < shuffledDeals.length; i++) {
+      const stage = stages[i % stages.length] as any; // Perfect distribution
+      const deal = shuffledDeals[i];
+
+      await prisma.deal.create({
+        data: {
+          name: deal.name,
+          amount: deal.amount,
+          currency: deal.c,
+          stage: stage,
+          sourceSystem: "SEED",
+          organizationId: org.id,
+        },
+      });
+      totalSeeded++;
+    }
   }
 
-  console.log(`✅ Successfully seeded ${shuffledDeals.length} brand new, unique mock deals with diverse currencies across all stages!`);
+  console.log(`✅ Successfully seeded ${totalSeeded} brand new, unique mock deals across ${orgs.length} organizations!`);
 }
 
 main()

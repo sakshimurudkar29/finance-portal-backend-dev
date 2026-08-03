@@ -922,7 +922,6 @@ model Lead {
   @@index([phone])
   @@index([organizationId, createdAt, id]) //Cursor Pagination Index
   @@index([organizationId, status, createdAt, id]) //Faster filtering by status
-  @@unique([organizationId, phone])
 }
 
 model LeadTag {
