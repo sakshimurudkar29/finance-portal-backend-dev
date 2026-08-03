@@ -432,6 +432,7 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
 
     const limit = input.limit;
     const cursor = input.cursor;
+    const page = input.page;
 
     const where = buildListWhere(
       {
@@ -441,6 +442,10 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       },
       input
     );
+
+    // Total matching records for the current filters, used to power
+    // page-based pagination (total/totalPages) in the frontend.
+    const total = await prisma.lead.count({ where });
 
     // ADDED
     const sort =
@@ -468,14 +473,20 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
     const leads = await prisma.lead.findMany({
       where,
 
-      take: limit + 1,
+      take: cursor ? limit + 1 : limit,
 
-      ...(cursor && {
-        cursor: {
-          id: cursor,
-        },
-        skip: 1,
-      }),
+      ...(cursor
+        ? {
+            cursor: {
+              id: cursor,
+            },
+            skip: 1,
+          }
+        : page
+        ? {
+            skip: (page - 1) * limit,
+          }
+        : {}),
 
       orderBy: [
         {
@@ -509,6 +520,9 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       data: leads,
       pagination: {
         limit,
+        page: page ?? 1,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
         nextCursor,
         hasNext: nextCursor !== null,
       },

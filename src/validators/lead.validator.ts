@@ -117,6 +117,14 @@ export const createLeadSchema = z.object({
 export const listLeadSchema = z.object({
   cursor: z.string().optional(),
 
+  // Page-based pagination support (used by the frontend Leads list).
+  // Optional so existing cursor-based callers are unaffected.
+  page: z.coerce
+    .number()
+    .int()
+    .positive()
+    .optional(),
+
   limit: z.coerce
     .number()
     .int()
