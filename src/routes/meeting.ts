@@ -321,6 +321,51 @@ meetingRouter.patch("/update-meeting/:id", async (req, res, next) => {
 
 /**
  * @openapi
+ * /api/meetings/{id}:
+ *   delete:
+ *     tags: [Meetings]
+ *     summary: Delete a meeting
+ *     description: Deletes a meeting by ID using the shorthand route.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Meeting deleted
+ *       404:
+ *         description: Meeting not found
+ */
+meetingRouter.delete("/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const meeting = await prisma.meeting.findFirst({
+      where: { id: req.params.id, organizationId: user.organizationId },
+      select: { id: true },
+    });
+
+    if (!meeting) {
+      return next(AppError.notFound("Meeting not found"));
+    }
+
+    await prisma.meeting.delete({ where: { id: meeting.id } });
+    return res.json({ success: true, message: "Meeting deleted successfully" });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
  * /api/meetings/delete-meeting/{id}:
  *   delete:
  *     tags: [Meetings]
