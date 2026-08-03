@@ -1,18 +1,43 @@
+import { LeadAssignmentStrategy } from "@prisma/client";
 import { z } from "zod";
 
 export const assignmentAnalyticsQuerySchema = z.object({
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-  userId: z.string().cuid().optional(),
-  strategy: z
-    .enum([
-      "ROUND_ROBIN",
-      "EQUAL_DISTRIBUTION",
-      "COUNTRY",
-      "LANGUAGE",
-      "PIN_CODE",
-    ])
+  from: z
+    .coerce
+    .date()
     .optional(),
+
+  to: z
+    .coerce
+    .date()
+    .optional(),
+
+  startDate: z
+    .coerce
+    .date()
+    .optional(),
+
+  endDate: z
+    .coerce
+    .date()
+    .optional(),
+
+  userId: z
+    .string()
+    .trim()
+    .optional(),
+
+  assigneeId: z
+    .string()
+    .trim()
+    .optional(),
+
+  strategy: z
+    .nativeEnum(
+      LeadAssignmentStrategy
+    )
+    .optional(),
+
   groupBy: z
     .enum([
       "DAY",
@@ -22,8 +47,28 @@ export const assignmentAnalyticsQuerySchema = z.object({
       "STRATEGY",
     ])
     .default("DAY"),
-});
+})
+.transform((value) => ({
+  from:
+    value.from ??
+    value.startDate,
 
-export type AssignmentAnalyticsQueryInput = z.infer<
-  typeof assignmentAnalyticsQuerySchema
->;
+  to:
+    value.to ??
+    value.endDate,
+
+  userId:
+    value.userId ??
+    value.assigneeId,
+
+  strategy:
+    value.strategy,
+
+  groupBy:
+    value.groupBy,
+}));
+
+export type AssignmentAnalyticsQueryInput =
+  z.infer<
+    typeof assignmentAnalyticsQuerySchema
+  >;

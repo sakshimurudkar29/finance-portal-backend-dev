@@ -129,27 +129,25 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  * @openapi
  * /leads/create-leads:
  *   post:
- *     tags: [Leads]
+ *     tags:
+ *       - Leads
  *     summary: Create a new lead with automatic assignment
  *     description: |
  *       Creates a new lead for the authenticated organization.
  *
- *       If no assignee is provided, the system automatically evaluates all
- *       active Lead Assignment Rules and assigns the lead using the configured
- *       assignment strategy.
+ *       If no assignee is provided, the system automatically assigns
+ *       the lead using the configured Assignment Engine.
  *
- *       Supported assignment strategies:
+ *       Depending on the configured organization strategy,
+ *       assignment may use:
  *
- *       - ROUND_ROBIN
- *       - EQUAL_DISTRIBUTION
+ *       - AI Recommendation
+ *       - Round Robin
+ *       - Equal Distribution
+ *       - Manual Assignment
  *
- *       Rules can be matched using:
- *
- *       - Territory
- *       - Product
- *       - City
- *       - State
- *       - Budget Range
+ *       Assignment activity and assignment history are
+ *       automatically recorded.
  *
  *     security:
  *       - bearerAuth: []
@@ -165,44 +163,88 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *             properties:
  *               name:
  *                 type: string
+ *                 example: John Doe
+ *
  *               phone:
  *                 type: string
  *                 nullable: true
+ *                 example: "9876543210"
+ *
  *               email:
  *                 type: string
  *                 format: email
  *                 nullable: true
+ *                 example: john@example.com
+ *
  *               company:
  *                 type: string
  *                 nullable: true
+ *                 example: ABC Pvt Ltd
+ *
+ *               designation:
+ *                 type: string
+ *                 nullable: true
+ *                 example: Manager
+ *
  *               city:
  *                 type: string
  *                 nullable: true
+ *                 example: Hyderabad
+ *
  *               state:
  *                 type: string
  *                 nullable: true
+ *                 example: Telangana
+ *
+ *               country:
+ *                 type: string
+ *                 nullable: true
+ *                 example: India
+ *
  *               territory:
  *                 type: string
  *                 nullable: true
+ *                 example: South
+ *
+ *               language:
+ *                 type: string
+ *                 nullable: true
+ *                 example: English
+ *
+ *               pinCode:
+ *                 type: string
+ *                 nullable: true
+ *                 example: "500081"
+ *
  *               product:
  *                 type: string
  *                 nullable: true
+ *                 example: CRM
+ *
  *               budget:
  *                 type: number
  *                 nullable: true
+ *                 example: 50000
+ *
  *               source:
  *                 type: string
  *                 nullable: true
+ *                 example: Website
+ *
  *               status:
  *                 type: string
+ *                 example: NEW
+ *
  *               assignedToId:
  *                 type: string
  *                 nullable: true
- *                 description: If omitted, the lead is automatically assigned using the configured assignment rules.
+ *                 description: If provided, the lead is assigned directly. Otherwise, the configured Assignment Engine automatically assigns the lead.
+ *
  *               tags:
  *                 type: array
  *                 items:
  *                   type: string
+ *
  *               note:
  *                 type: string
  *                 nullable: true
@@ -210,10 +252,15 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *     responses:
  *       201:
  *         description: Lead created successfully.
+ *
  *       400:
  *         description: Validation error.
+ *
+ *       401:
+ *         description: Unauthorized.
+ *
  *       403:
- *         description: Insufficient role.
+ *         description: Forbidden.
  */
 leadsRouter.post("/create-leads",
   withActivityLog({
@@ -353,6 +400,7 @@ leadsRouter.post("/create-leads",
   })
 );
 
+
 /**
  * @openapi
  * /leads/get-leads:
@@ -432,6 +480,7 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
 
     const limit = input.limit;
     const cursor = input.cursor;
+    const page = input.page;
 
     const where = buildListWhere(
       {
@@ -441,6 +490,10 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       },
       input
     );
+
+    // Total matching records for the current filters, used to power
+    // page-based pagination (total/totalPages) in the frontend.
+    const total = await prisma.lead.count({ where });
 
     // ADDED
     const sort =
@@ -468,14 +521,20 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
     const leads = await prisma.lead.findMany({
       where,
 
-      take: limit + 1,
+      take: cursor ? limit + 1 : limit,
 
-      ...(cursor && {
-        cursor: {
-          id: cursor,
-        },
-        skip: 1,
-      }),
+      ...(cursor
+        ? {
+            cursor: {
+              id: cursor,
+            },
+            skip: 1,
+          }
+        : page
+        ? {
+            skip: (page - 1) * limit,
+          }
+        : {}),
 
       orderBy: [
         {
@@ -509,6 +568,9 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       data: leads,
       pagination: {
         limit,
+        page: page ?? 1,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
         nextCursor,
         hasNext: nextCursor !== null,
       },
