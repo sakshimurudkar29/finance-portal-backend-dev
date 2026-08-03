@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import {
   CreateAssignmentRuleInput,
   ListAssignmentRuleInput,
+  UpdateAssignmentRuleInput,
 } from "../validators/assignmentRule.validator";
 
 export async function createAssignmentRule(
@@ -139,4 +140,97 @@ export async function updateRoundRobinState(
       },
     },
   });
+}
+
+export async function updateAssignmentRule(
+  organizationId: string,
+  ruleId: string,
+  input: UpdateAssignmentRuleInput
+) {
+  const existing = await prisma.leadAssignmentRule.findFirst({
+    where: {
+      id: ruleId,
+      organizationId,
+    },
+  });
+
+  if (!existing) {
+    throw new Error("Assignment rule not found.");
+  }
+
+  return prisma.leadAssignmentRule.update({
+    where: {
+      id: ruleId,
+    },
+    data: {
+      ...(input.name !== undefined && {
+        name: input.name,
+      }),
+      ...(input.strategy !== undefined && {
+        strategy: input.strategy,
+      }),
+      ...(input.status !== undefined && {
+        status: input.status,
+      }),
+      ...(input.priority !== undefined && {
+        priority: input.priority,
+      }),
+      ...(input.territories !== undefined && {
+        territories: input.territories,
+      }),
+      ...(input.products !== undefined && {
+        products: input.products,
+      }),
+      ...(input.cities !== undefined && {
+        cities: input.cities,
+      }),
+      ...(input.states !== undefined && {
+        states: input.states,
+      }),
+      ...(input.countries !== undefined && {
+        countries: input.countries,
+      }),
+      ...(input.languages !== undefined && {
+        languages: input.languages,
+      }),
+      ...(input.pinCodes !== undefined && {
+        pinCodes: input.pinCodes,
+      }),
+      ...(input.minBudget !== undefined && {
+        minBudget: input.minBudget,
+      }),
+      ...(input.maxBudget !== undefined && {
+        maxBudget: input.maxBudget,
+      }),
+      ...(input.assigneeIds !== undefined && {
+        assigneeIds: input.assigneeIds,
+      }),
+    },
+  });
+}
+
+export async function deleteAssignmentRule(
+  organizationId: string,
+  ruleId: string
+) {
+  const existing = await prisma.leadAssignmentRule.findFirst({
+    where: {
+      id: ruleId,
+      organizationId,
+    },
+  });
+
+  if (!existing) {
+    throw new Error("Assignment rule not found.");
+  }
+
+  await prisma.leadAssignmentRule.delete({
+    where: {
+      id: ruleId,
+    },
+  });
+
+  return {
+    success: true,
+  };
 }
