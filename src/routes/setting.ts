@@ -43,9 +43,152 @@ settingRouter.get("/", async (req, res, next) => {
   }
 });
 
+const settingsEntrySchema = z.object({
+  key: keySchema,
+  value: z.unknown().refine((value) => value !== undefined, { message: "value is required" }),
+});
+
+const settingsBatchSchema = z.object({
+  settings: z.array(settingsEntrySchema).min(1),
+});
+
 /**
  * @openapi
- * /settings/{key}:
+ * /settings:
+ *   put:
+ *     tags: [Settings]
+ *     summary: Create or replace a setting
+ *     description: Persist a single frontend preference value at /settings.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [key, value]
+ *             properties:
+ *               key: { type: string }
+ *               value: { description: Any valid JSON value, nullable: true }
+ *     responses:
+ *       200: { description: Setting saved }
+ *       400: { description: Invalid key or request body }
+ */
+settingRouter.put("/", async (req, res, next) => {
+  try {
+    const input = settingsEntrySchema.parse(req.body);
+    const scope = ownerScope(req.user!);
+    const value: Prisma.InputJsonValue | typeof Prisma.JsonNull = input.value === null ? Prisma.JsonNull : input.value as Prisma.InputJsonValue;
+    const setting = await prisma.userSetting.upsert({
+      where: { organizationId_userId_key: { ...scope, key: input.key } },
+      create: { ...scope, key: input.key, value },
+      update: { value },
+    });
+    return res.json(setting);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /settings:
+ *   patch:
+ *     tags: [Settings]
+ *     summary: Update multiple settings in one request
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [settings]
+ *             properties:
+ *               settings:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [key, value]
+ *                   properties:
+ *                     key: { type: string }
+ *                     value: { description: Any valid JSON value, nullable: true }
+ *     responses:
+ *       200: { description: Settings updated }
+ */
+settingRouter.patch("/", async (req, res, next) => {
+  try {
+    const input = settingsBatchSchema.parse(req.body);
+    const scope = ownerScope(req.user!);
+    const updates = await prisma.$transaction(
+      input.settings.map((item) => {
+        const value: Prisma.InputJsonValue | typeof Prisma.JsonNull = item.value === null ? Prisma.JsonNull : item.value as Prisma.InputJsonValue;
+        return prisma.userSetting.upsert({
+          where: { organizationId_userId_key: { ...scope, key: item.key } },
+          create: { ...scope, key: item.key, value },
+          update: { value },
+        });
+      }),
+    );
+    return res.json({ data: updates });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /settings/notification-preferences:
+ *   patch:
+ *     tags: [Settings]
+ *     summary: Persist notification preference toggles
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties:
+ *               type: boolean
+ *     responses:
+ *       200: { description: Notification preferences updated }
+ */
+settingRouter.patch("/notification-preferences", async (req, res, next) => {
+  try {
+    const preferences = z.record(z.boolean()).parse(req.body);
+    const keys = Object.keys(preferences);
+    if (keys.length === 0) {
+      return next(AppError.badRequest("At least one notification preference is required."));
+    }
+
+    const allowedPrefix = "notif.";
+    const invalidKeys = keys.filter((key) => !key.startsWith(allowedPrefix));
+    if (invalidKeys.length > 0) {
+      return next(AppError.badRequest(`Invalid notification preference keys: ${invalidKeys.join(", ")}. Expected keys prefixed with '${allowedPrefix}'.`));
+    }
+
+    const scope = ownerScope(req.user!);
+    const result = await prisma.$transaction(
+      keys.map((key) => {
+        const value: Prisma.InputJsonValue = preferences[key];
+        return prisma.userSetting.upsert({
+          where: { organizationId_userId_key: { ...scope, key } },
+          create: { ...scope, key, value },
+          update: { value },
+        });
+      }),
+    );
+
+    return res.json({ data: result });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ *  /settings/{key}:
  *   get:
  *     tags: [Settings]
  *     summary: Get a setting by key

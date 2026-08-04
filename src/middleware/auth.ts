@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { createHash, randomUUID } from "crypto";
-import jwt from "jsonwebtoken";
+import * as jwt from "jsonwebtoken";
+import { prisma } from "../lib/prisma";
 import { AppError, ErrorCode } from "../shared/error";
 
 export interface AuthPayload {
@@ -8,6 +9,7 @@ export interface AuthPayload {
   role: string;
   organizationId: string | null;
   tokenType: "access" | "refresh";
+  iat?: number;
 }
 
 declare global {
@@ -66,7 +68,7 @@ export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction) {
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
 
   if (!authHeader?.startsWith("Bearer ")) {
@@ -86,7 +88,22 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction) {
       );
     }
 
-    req.user = payload;
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { isActive: true, isSuspended: true, organizationId: true },
+    });
+
+    if (!user || !user.isActive || user.isSuspended) {
+      return next(
+        new AppError(
+          ErrorCode.UNAUTHORIZED,
+          "Account is inactive or suspended. Please contact support.",
+          401,
+        ),
+      );
+    }
+
+    req.user = { ...payload, organizationId: user.organizationId };
     return next();
   } catch (err: unknown) {
     if (err instanceof jwt.TokenExpiredError) {

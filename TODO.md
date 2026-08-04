@@ -1,16 +1,15 @@
-# TODO: High-Priority Tasks
+# Add WhatsApp & Campaign Template CRUD APIs
 
-## Task 1: Modify `POST /whatsapp/webhook` (Automatic Lead Creation)
-- [x] 1. Add atomic transaction for lead+conversation
-- [x] 2. Populate all available lead fields from webhook payload
-- [x] 3. Add better idempotency guard (unique constraint pattern)
-- [x] 4. Add structured logging (use logger instead of console.error)
-- [x] 5. Improve AI extraction error handling
-
-## Task 2: Modify `POST /leads/:id/assignment-recommendation`
-- [x] 1. Guard against already assigned/closed leads
-- [x] 2. Store recommendation metadata on lead
-- [x] 3. Support auto-assignment query param (`?autoAssign=true`)
-- [x] 4. Return richer response (recommendedAt, confidence, reason)
-- [x] 5. Add extensibility hook (strategy field)
-
+## Steps
+- [x] Analyze codebase (prisma schema, template routes, app.ts mounts, frontend expectations)
+- [x] Add WhatsAppTemplate model to prisma/schema.prisma
+- [x] Add CampaignTemplate model to prisma/schema.prisma
+- [x] Add Organization relations for both models
+- [x] Create src/routes/whatsappTemplate.ts (CRUD + Swagger)
+- [x] Create src/routes/campaignTemplate.ts (CRUD + Swagger)
+- [x] Register routers in src/app.ts
+- [x] Manually create migration folder + migration.sql (no DB reset)
+- [x] Apply migration via `prisma migrate deploy` (tables created)
+- [x] Verify with type-check (tsc --noEmit - exit 0)
+- [x] Verify Prisma client exposes both models
+</content>

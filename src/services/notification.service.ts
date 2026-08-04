@@ -24,6 +24,34 @@ export interface CreateNotificationInput {
   actorAvatar?: string;
   dedupKey?: string; // explicit override; auto-computed below if omitted
   groupKey?: string; // e.g. chat_conv_9821, used by the aggregation engine
+  bypassPreferences?: boolean;
+}
+
+async function isNotificationPreferenceEnabled(
+  userId: string,
+  organizationId: string,
+  key: "notif.browser" | "notif.email" | "notif.whatsapp",
+) {
+  const setting = await prisma.userSetting.findUnique({
+    where: { organizationId_userId_key: { organizationId, userId, key } },
+    select: { value: true },
+  });
+  return setting?.value !== false;
+}
+
+function resolveNotificationPreferenceKey(input: CreateNotificationInput):
+  | "notif.browser"
+  | "notif.email"
+  | "notif.whatsapp" {
+  if (input.metadata?.requiresWhatsApp) {
+    return "notif.whatsapp";
+  }
+
+  if (input.metadata?.channel === "EMAIL") {
+    return "notif.email";
+  }
+
+  return "notif.browser";
 }
 
 // Standard deep-link paths per entity type. Used as a fallback when the
