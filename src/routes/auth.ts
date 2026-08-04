@@ -1,7 +1,9 @@
 import { Router } from "express";
-import bcrypt from "bcryptjs";
+import * as bcrypt from "bcryptjs";
+import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { uploadFileToS3 } from "../lib/s3";
 import {
   hashToken,
   requireAuth,
@@ -41,6 +43,7 @@ function buildAuthResponse(user: {
   name: string;
   role: { name: string };
   organizationId: string | null;
+  avatarUrl?: string | null;
   organization?: { id: string; name: string; slug: string } | null;
 }) {
   const payload = {
@@ -62,6 +65,7 @@ function buildAuthResponse(user: {
       name: user.name,
       role: user.role.name,
       organizationId: user.organizationId,
+      avatarUrl: user.avatarUrl ?? null,
       organizationName: user.organization?.name ?? null,
       organizationSlug: user.organization?.slug ?? null,
     },
@@ -379,14 +383,41 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user!.userId },
-      include: {
-        role: true,
-        organization: true,
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        organizationId: true,
+        avatarUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        role: {
+          select: {
+            name: true,
+          },
+        },
+        organization: {
+          select: {
+            name: true,
+            slug: true,
+          },
+        },
         memberships: {
           where: { isActive: true },
-          include: {
-            organization: true,
-            role: true,
+          select: {
+            id: true,
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+            role: {
+              select: {
+                name: true,
+              },
+            },
           },
         },
       },
@@ -400,6 +431,332 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
       name: user.name,
       role: user.role.name,
       organizationId: user.organizationId,
+      avatarUrl: user.avatarUrl ?? null,
+      organizationName: user.organization?.name ?? null,
+      memberships: user.memberships.map((membership) => ({
+        id: membership.id,
+        role: membership.role.name,
+        organization: {
+          id: membership.organization.id,
+          name: membership.organization.name,
+          slug: membership.organization.slug,
+        },
+      })),
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(6),
+  newPassword: z.string().min(8),
+  confirmNewPassword: z.string().min(8),
+});
+
+const accountDeleteSchema = z.object({
+  currentPassword: z.string().min(6),
+  confirmation: z.literal("DELETE"),
+});
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (
+    _req: Express.Request,
+    file: Express.Multer.File,
+    cb: (error: Error | null, acceptFile?: boolean) => void
+  ) => {
+    if (file.mimetype.startsWith("image/")) {
+      cb(null, true);
+      return;
+    }
+    cb(AppError.badRequest("Only image files are allowed for avatar upload."));
+  },
+});
+
+/**
+ * @openapi
+ * /auth/me/password:
+ *   patch:
+ *     tags: [Auth]
+ *     summary: Change the authenticated user's password
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [currentPassword, newPassword, confirmNewPassword]
+ *             properties:
+ *               currentPassword:
+ *                 type: string
+ *               newPassword:
+ *                 type: string
+ *               confirmNewPassword:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Password updated successfully
+ *       400:
+ *         description: Invalid request body or passwords do not match
+ *       401:
+ *         description: Unauthorized
+ */
+authRouter.patch("/me/password", requireAuth, async (req, res, next) => {
+  try {
+    const input = changePasswordSchema.parse(req.body);
+
+    if (input.newPassword !== input.confirmNewPassword) {
+      return next(new AppError(ErrorCode.BAD_REQUEST, "New password and confirmation do not match.", 400));
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
+    if (!user) {
+      return next(new AppError(ErrorCode.USER_NOT_FOUND, "User not found.", 404));
+    }
+
+    const isCurrentValid = await bcrypt.compare(input.currentPassword, user.password);
+    if (!isCurrentValid) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect.", 401));
+    }
+
+    if (input.newPassword === input.currentPassword) {
+      return next(new AppError(ErrorCode.BAD_REQUEST, "New password must be different from the current password.", 400));
+    }
+
+    const hashed = await bcrypt.hash(input.newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { password: hashed } }),
+      prisma.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    return res.json({ success: true, message: "Password updated successfully." });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /auth/me:
+ *   delete:
+ *     tags: [Auth]
+ *     summary: Deactivate and anonymize the authenticated user's account
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [currentPassword, confirmation]
+ *             properties:
+ *               currentPassword:
+ *                 type: string
+ *               confirmation:
+ *                 type: string
+ *                 enum: [DELETE]
+ *     responses:
+ *       200:
+ *         description: Account deactivated and anonymized successfully
+ *       400:
+ *         description: Invalid request body or confirmation missing
+ *       401:
+ *         description: Unauthorized
+ */
+authRouter.delete("/me", requireAuth, async (req, res, next) => {
+  try {
+    const input = accountDeleteSchema.parse(req.body);
+    const userId = req.user!.userId;
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      return next(new AppError(ErrorCode.USER_NOT_FOUND, "User not found.", 404));
+    }
+
+    const isCurrentValid = await bcrypt.compare(input.currentPassword, user.password);
+    if (!isCurrentValid) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect.", 401));
+    }
+
+    const deletedEmail = `deleted+${userId}@deleted.zyoris.local`;
+    const deletedPassword = await bcrypt.hash(`${Date.now()}:${userId}`, 10);
+
+    await prisma.$transaction([
+      prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false,
+          isSuspended: true,
+          email: deletedEmail,
+          name: "Deleted User",
+          password: deletedPassword,
+        },
+      }),
+    ]);
+
+    return res.json({ success: true, message: "Account deleted successfully." });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const updateProfileSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  email: z.string().email().optional(),
+  avatarUrl: z.string().url().optional(),
+  designation: z.string().trim().min(1).max(100).nullable().optional(),
+});
+
+/**
+ * @openapi
+ * /auth/me:
+ *   patch:
+ *     tags: [Auth]
+ *     summary: Update current authenticated user's profile
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               avatarUrl:
+ *                 type: string
+ *                 format: uri
+ *               designation:
+ *                 type: string
+ *                 nullable: true
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               avatar:
+ *                 type: string
+ *                 format: binary
+ *               avatarUrl:
+ *                 type: string
+ *                 format: uri
+ *               designation:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       200:
+ *         description: Profile updated successfully
+ *       400:
+ *         description: Invalid request body
+ *       401:
+ *         description: Unauthorized
+ */
+authRouter.patch("/me", requireAuth, avatarUpload.single("avatar"), async (req, res, next) => {
+  try {
+    const input = updateProfileSchema.parse(req.body);
+    const avatarFile = req.file;
+
+    if (!avatarFile && Object.keys(input).length === 0) {
+      return next(new AppError(ErrorCode.BAD_REQUEST, "At least one profile field is required.", 400));
+    }
+
+    if (input.email) {
+      const existingEmail = await prisma.user.findUnique({ where: { email: input.email } });
+      if (existingEmail && existingEmail.id !== req.user!.userId) {
+        return next(new AppError(ErrorCode.EMAIL_ALREADY_EXISTS, "A user with this email already exists.", 409));
+      }
+    }
+
+    const organizationId = req.user!.organizationId ?? req.user!.userId;
+    const updateData: Record<string, unknown> = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+      ...(input.designation !== undefined ? { designation: input.designation } : {}),
+    };
+
+    if (avatarFile) {
+      const { s3Url } = await uploadFileToS3(
+        avatarFile.buffer,
+        avatarFile.originalname,
+        avatarFile.mimetype,
+        organizationId,
+      );
+      updateData.avatarUrl = s3Url;
+    }
+
+    const user = await prisma.user.update({
+      where: { id: req.user!.userId },
+      data: updateData,
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        organizationId: true,
+        avatarUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        role: {
+          select: {
+            name: true,
+          },
+        },
+        organization: {
+          select: {
+            name: true,
+            slug: true,
+          },
+        },
+        memberships: {
+          where: { isActive: true },
+          select: {
+            id: true,
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+            role: {
+              select: {
+                name: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return res.json({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role.name,
+      organizationId: user.organizationId,
+      avatarUrl: user.avatarUrl ?? null,
       organizationName: user.organization?.name ?? null,
       memberships: user.memberships.map((membership) => ({
         id: membership.id,

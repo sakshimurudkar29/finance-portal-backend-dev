@@ -67,6 +67,19 @@ const swaggerDefinition = {
           updatedAt: { type: "string", format: "date-time" },
         },
       },
+      EmailTemplate: {
+        type: "object",
+        required: ["id", "organizationId", "name", "subject", "body", "createdAt", "updatedAt"],
+        properties: {
+          id: { type: "string", example: "tmpl123" },
+          organizationId: { type: "string", example: "org123" },
+          name: { type: "string", example: "Welcome email" },
+          subject: { type: "string", example: "Welcome to Zyoris" },
+          body: { type: "string", example: "Hello {{name}}, welcome to Zyoris." },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
       MyCompanyCreateRequest: {
         type: "object",
         required: ["isGstRegistered", "companyName", "businessType", "address", "contact", "tax", "bank"],
@@ -127,6 +140,7 @@ const swaggerDefinition = {
     { name: "Tasks", description: "Task and calendar task management" },
     { name: "Notes", description: "Personal notes management" },
     { name: "Settings", description: "Per-user application preferences" },
+    { name: "Templates", description: "Email template management" },
   ],
 };
 

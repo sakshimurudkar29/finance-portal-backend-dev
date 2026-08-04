@@ -112,8 +112,13 @@ notificationRouter.post("/", async (req, res, next) => {
 
     const notification = await createNotification({
       organizationId: user.organizationId,
+      bypassPreferences: true,
       ...input,
     });
+
+    if (!notification) {
+      return res.status(204).json({ success: true, message: "Notification suppressed by user preferences." });
+    }
 
     return res.status(201).json(notification);
   } catch (err) {

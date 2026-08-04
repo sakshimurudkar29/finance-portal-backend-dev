@@ -147,6 +147,8 @@ model Organization {
   dealActivities        DealActivity[]
   emails                Email[]
   emailTemplates        EmailTemplate[]
+  whatsAppTemplates     WhatsAppTemplate[]
+  campaignTemplates     CampaignTemplate[]
   expenses              Expense[]
   fileUploads           FileUpload[]
   financeExpenses       FinanceExpense[]
@@ -258,6 +260,7 @@ model User {
   password     String
   name         String
   designation  String?
+  avatarUrl    String?
   companyName  String?
   companyAbout String?
   businessType String?
@@ -1471,6 +1474,36 @@ model EmailTemplate {
   body           String
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+model WhatsAppTemplate {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  body           String
+  category       String       @default("MARKETING")
+  language       String       @default("en_US")
+  status         String       @default("ACTIVE")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+model CampaignTemplate {
+  id             String                   @id @default(cuid())
+  organizationId String
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  channel        String
+  budget         Float                    @default(0)
+  status         CampaignStatus           @default(DRAFT)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
 
   @@index([organizationId])
 }

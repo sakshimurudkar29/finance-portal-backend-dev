@@ -1,5 +1,5 @@
 import * as nodeCrypto from "node:crypto";
-import path from "path";
+import * as path from "path";
 
 const nodeCryptoCjs = require("node:crypto") as typeof import("node:crypto") & { getRandomValues?: unknown };
 

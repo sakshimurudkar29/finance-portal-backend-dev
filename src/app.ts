@@ -48,6 +48,8 @@ import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
 import { whatsappRouter } from "./routes/whatsapp"
+import { whatsappTemplateRouter } from "./routes/whatsappTemplate";
+import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
@@ -63,6 +65,7 @@ import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
 import { noteRouter } from "./routes/note";
 import { settingRouter } from "./routes/setting";
+import { templateRouter } from "./routes/template";
 import { rbacHealthRouter } from "./routes/rbacHealth";
 import { rbacRouter } from "./routes/rbac";
 import { roleRouter } from "./routes/role";
@@ -346,6 +349,7 @@ app.use("/finance/reports", reportingRouter);
 app.use('/tasks', requireAuth, taskRouter)
 app.use('/notes', requireAuth, requireOrganization, noteRouter)
 app.use('/settings', requireAuth, requireOrganization, settingRouter)
+app.use('/templates', requireAuth, requireOrganization, templateRouter)
 app.use('/reminders', requireAuth, requireOrganization, reminderRouter)
 // requireAuth is applied per-route inside emailRouter (not globally here) so
 // that GET /email/oauth/callback — hit directly by Google's browser redirect,
@@ -354,6 +358,8 @@ app.use('/email', emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
 app.use("/whatsapp", whatsappRouter);
+app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplateRouter);
+app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
