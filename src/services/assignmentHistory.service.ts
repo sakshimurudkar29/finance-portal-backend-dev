@@ -43,6 +43,13 @@ export async function getLeadAssignmentHistory(
       organizationId,
     },
     include: {
+      lead: {
+        select: {
+          id: true,
+          name: true,
+          company: true,
+        },
+      },
       assignedTo: {
         select: {
           id: true,

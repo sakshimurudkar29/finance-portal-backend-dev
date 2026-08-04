@@ -3998,6 +3998,17 @@ leadsRouter.delete(
  *                         type: string
  *                       leadId:
  *                         type: string
+ *                       lead:
+ *                         type: object
+ *                         nullable: true
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           company:
+ *                             type: string
+ *                             nullable: true
  *                       assignmentRuleId:
  *                         type: string
  *                         nullable: true
