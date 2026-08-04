@@ -25,6 +25,8 @@ enum AnalysisType {
   ANOMALY
   RECOMMENDATION
   FORECAST
+  CORRELATION
+  EXECUTIVE_SUMMARY
 }
 
 enum FileDetectedType {
@@ -98,34 +100,34 @@ enum CampaignStatus {
 }
 
 model Organization {
-  id                String   @id @default(cuid())
+  id                        String    @id @default(cuid())
   // `name` is the canonical My Company display name.
-  name              String
-  legalName         String?
-  businessType      String?
-  incorporationDate DateTime?
-  isGstRegistered   Boolean      @default(false)
+  name                      String
+  legalName                 String?
+  businessType              String?
+  incorporationDate         DateTime?
+  isGstRegistered           Boolean   @default(false)
   myCompanyProfileCreatedAt DateTime?
-  addressLine1      String?
-  addressLine2      String?
-  city              String?
-  state             String?
-  pincode           String?
-  country           String?
-  phone             String?
-  email             String?
-  website           String?
-  gstNumber         String?
-  panNumber         String?
-  cinNumber         String?
-  bankName          String?
-  accountHolderName String?
-  accountNumber     String?
-  ifscCode          String?
-  slug              String   @unique
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  addressLine1              String?
+  addressLine2              String?
+  city                      String?
+  state                     String?
+  pincode                   String?
+  country                   String?
+  phone                     String?
+  email                     String?
+  website                   String?
+  gstNumber                 String?
+  panNumber                 String?
+  cinNumber                 String?
+  bankName                  String?
+  accountHolderName         String?
+  accountNumber             String?
+  ifscCode                  String?
+  slug                      String    @unique
+  isActive                  Boolean   @default(true)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   automationWorkflows   AutomationWorkflow[]
   activities            Activity[]
@@ -173,17 +175,18 @@ model Organization {
   assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
   leadAssignmentHistory LeadAssignmentHistory[]
+  AnalysisSession       AnalysisSession[]
 }
 
 model Company {
-  id                String       @id @default(cuid())
+  id                String    @id @default(cuid())
   // `name` is retained as the canonical/display company name for existing APIs.
   name              String
   legalName         String?
   businessType      String?
   incorporationDate DateTime?
   industry          String?
-  status            String       @default("Active")
+  status            String    @default("Active")
   companySize       String?
   description       String?
 
@@ -250,21 +253,21 @@ model RefreshToken {
 }
 
 model User {
-  id                            String                   @id @default(cuid())
-  email                         String                   @unique
-  password                      String
-  name                          String
-  designation                   String?
-  companyName                   String?
-  companyAbout                  String?
-  businessType                  String?
-  language String?
-  country String?
-  pinCode String?
+  id           String  @id @default(cuid())
+  email        String  @unique
+  password     String
+  name         String
+  designation  String?
+  companyName  String?
+  companyAbout String?
+  businessType String?
+  language     String?
+  country      String?
+  pinCode      String?
 
-  isActive Boolean @default(true)
-  isSuspended Boolean @default(false)
-  isOffline Boolean @default(false)
+  isActive                      Boolean                  @default(true)
+  isSuspended                   Boolean                  @default(false)
+  isOffline                     Boolean                  @default(false)
   createdAt                     DateTime                 @default(now())
   updatedAt                     DateTime                 @updatedAt
   roleId                        String
@@ -309,25 +312,26 @@ model User {
   leadFollowUpsAssigned         LeadFollowUp[]           @relation("LeadFollowUpAssignedTo")
   notes                         Note[]
   settings                      UserSetting[]
+  AnalysisSession               AnalysisSession[]
 
   @@index([organizationId])
 }
 
 model DashboardLayout {
-  id             String   @id @default(cuid())
-  name           String
-  layout         Json
+  id     String @id @default(cuid())
+  name   String
+  layout Json
 
-  isDefault      Boolean  @default(false)
+  isDefault Boolean @default(false)
 
   userId         String?
   organizationId String
 
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([organizationId])
@@ -870,37 +874,37 @@ model PaymentEvent {
 }
 
 model PaymentWebhookEvent {
-  id String @id @default(cuid())
-  razorpayEventId String @unique
-  eventType String
-  receivedAt DateTime @default(now())
-  processedAt DateTime?
+  id              String    @id @default(cuid())
+  razorpayEventId String    @unique
+  eventType       String
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
 
   @@index([eventType, receivedAt])
 }
 
 model Lead {
-  id                    String                 @id @default(cuid())
+  id                    String                  @id @default(cuid())
   organizationId        String
-  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization          Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                  String
   phone                 String?
   email                 String?
   company               String?
   city                  String?
   state                 String?
-  country String?
-  language String?
-  pinCode String?     
-  territory             String?     
-  product               String?     
-  budget                Float?      
+  country               String?
+  language              String?
+  pinCode               String?
+  territory             String?
+  product               String?
+  budget                Float?
   source                String?
-  status                LeadStatus             @default(NEW)
+  status                LeadStatus              @default(NEW)
   assignedToId          String?
-  assignedTo            User?                  @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  assignedTo            User?                   @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
   tags                  LeadTag[]
   notes                 LeadNote[]
   activities            LeadActivity[]
@@ -1059,35 +1063,34 @@ enum LeadAssignmentRuleStatus {
 }
 
 model LeadAssignmentRule {
-  id                String                     @id @default(cuid())
-  organizationId    String
-  organization      Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  name              String
-  strategy          LeadAssignmentStrategy
-  status            LeadAssignmentRuleStatus   @default(ACTIVE)
-  priority          Int                        @default(1)
+  name     String
+  strategy LeadAssignmentStrategy
+  status   LeadAssignmentRuleStatus @default(ACTIVE)
+  priority Int                      @default(1)
 
-  territories       String[]
-  products          String[]
-  cities            String[]
-  states            String[]
-  countries         String[]
-  languages         String[]
-  pinCodes          String[]
+  territories String[]
+  products    String[]
+  cities      String[]
+  states      String[]
+  countries   String[]
+  languages   String[]
+  pinCodes    String[]
 
-  minBudget         Float?
-  maxBudget         Float?
+  minBudget Float?
+  maxBudget Float?
 
-  assigneeIds       String[]
+  assigneeIds String[]
 
-  lastAssignedIndex Int                        @default(0)
-  assignmentCount   Int                        @default(0)
+  lastAssignedIndex Int @default(0)
+  assignmentCount   Int @default(0)
 
-  createdAt         DateTime                   @default(now())
-  updatedAt         DateTime                   @updatedAt
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
   assignmentHistory LeadAssignmentHistory[]
-  
 
   @@index([organizationId])
   @@index([organizationId, status])
@@ -1098,25 +1101,25 @@ model LeadAssignmentHistory {
   id String @id @default(cuid())
 
   organizationId String
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   leadId String
-  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   assignmentRuleId String?
-  assignmentRule LeadAssignmentRule? @relation(fields: [assignmentRuleId], references: [id], onDelete: SetNull)
+  assignmentRule   LeadAssignmentRule? @relation(fields: [assignmentRuleId], references: [id], onDelete: SetNull)
 
   strategy LeadAssignmentStrategy
 
   assignedToId String
-  assignedTo User @relation("AssignmentHistoryAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict)
+  assignedTo   User   @relation("AssignmentHistoryAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict)
 
   assignedById String?
-  assignedBy User? @relation("AssignmentHistoryAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedBy   User?   @relation("AssignmentHistoryAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
 
-  country String?
+  country  String?
   language String?
-  pinCode String?
+  pinCode  String?
 
   reason String?
 
@@ -1257,13 +1260,13 @@ model Shift {
 model Contact {
   id String @id @default(cuid())
 
-  name  String
-  email String?
-  phone String?
+  name     String
+  email    String?
+  phone    String?
   position String?
   city     String?
   source   String?
-  status   String @default("Lead")
+  status   String  @default("Lead")
   notes    String?
 
   companyId String? // future use
@@ -1365,15 +1368,15 @@ model TaskDependency {
 // Personal notes shown in the Notes workspace. Notes are isolated by both
 // organization and owner so users cannot read or change another user's notes.
 model Note {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   organizationId String
   userId         String
   title          String
-  content        String       @default("")
+  content        String   @default("")
   color          String?
-  isPinned       Boolean      @default(false)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  isPinned       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1385,13 +1388,13 @@ model Note {
 // Key/value preferences persisted for the current user within an organization.
 // JSON keeps the API flexible while retaining one canonical record per setting.
 model UserSetting {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   organizationId String
   userId         String
   key            String
   value          Json
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1409,7 +1412,7 @@ model Email {
   bcc               String[]     @default([])
   subject           String
   body              String
-  attachments        Json?
+  attachments       Json?
   providerMessageId String?
   gmailMessageId    String?      @unique
   gmailThreadId     String?
@@ -1445,12 +1448,12 @@ model EmailAccount {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  provider     String    @default("GMAIL")
-  emailAddress String
-  accessToken  String
-  refreshToken String
+  provider       String   @default("GMAIL")
+  emailAddress   String
+  accessToken    String
+  refreshToken   String
   tokenExpiresAt DateTime
-  scope        String?
+  scope          String?
 
   connectedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1458,9 +1461,6 @@ model EmailAccount {
   @@unique([userId, provider])
   @@index([organizationId])
 }
-
-
-
 
 model EmailTemplate {
   id             String       @id @default(cuid())
@@ -1480,20 +1480,20 @@ model ScheduledEmail {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  to           String
-  cc           String[] @default([])
-  bcc          String[] @default([])
-  subject      String
-  body         String
-  templateId   String?
-  attachments  Json?
+  to          String
+  cc          String[] @default([])
+  bcc         String[] @default([])
+  subject     String
+  body        String
+  templateId  String?
+  attachments Json?
 
   leadId    String?
   dealId    String?
   contactId String?
 
   scheduledAt  DateTime
-  status       String    @default("PENDING") // PENDING | SENT | FAILED | CANCELLED
+  status       String   @default("PENDING") // PENDING | SENT | FAILED | CANCELLED
   sentEmailId  String?
   errorMessage String?
   createdById  String?
@@ -1643,10 +1643,10 @@ model Meeting {
   startTime DateTime
   endTime   DateTime
 
-  location    String?
-  meetingLink String?
-  provider    String? // GOOGLE_MEET | ZOOM | TEAMS
-  joinUrl     String?
+  location     String?
+  meetingLink  String?
+  provider     String? // GOOGLE_MEET | ZOOM | TEAMS
+  joinUrl      String?
   recordingUrl String?
 
   attendees Json?
@@ -1894,7 +1894,7 @@ model Notification {
   title      String
   message    String
   type       String // INFO | SUCCESS | WARNING | ERROR
-  priority   String    @default("normal") // normal | reminder | critical
+  priority   String  @default("normal") // normal | reminder | critical
   entityType String? // LEAD | DEAL | TASK | MEETING | CALL | EMAIL | INVOICE | PAYMENT
   entityId   String?
   deepLink   String? // Frontend redirect path, e.g. /crm/leads/{leadId}
@@ -1994,78 +1994,169 @@ model RolePermission {
   @@index([permissionId])
 }
 
-model UploadedDataset {
-  id             String            @id @default(cuid())
+model AnalysisSession {
+  id             String        @id @default(cuid())
   organizationId String
   userId         String
+  name           String? // E.g. "Q2 Revenue Report Analysis"
   filename       String
   fileType       String
   fileSize       Int
-  fileUrl        String            @db.Text
-  rowCount       Int?
-  columnCount    Int?
-  status         DatasetStatus     @default(PROCESSING)
-  errorMessage   String?           @db.Text
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-  
-  columns        DatasetColumn[]
-  analyses       DatasetAnalysis[]
-  charts         GeneratedChart[]
-  conversations  DatasetConversation[]
+  fileUrl        String        @db.Text
+  status         DatasetStatus @default(PROCESSING)
+  progressState  String?       @db.Text
+  errorMessage   String?       @db.Text
+
+  dataset      Dataset?
+  insights     GeneratedInsight[]
+  charts       ChartDefinition[]
+  forecasts    ForecastResult[]
+  chatSessions DatasetChatSession[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([userId])
 }
 
-model DatasetColumn {
+model Dataset {
   id        String          @id @default(cuid())
+  sessionId String          @unique
+  session   AnalysisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  rowCount        Int
+  columnCount     Int
+  numericCols     Int @default(0)
+  categoricalCols Int @default(0)
+  dateCols        Int @default(0)
+  textCols        Int @default(0)
+
+  missingValues  Int   @default(0)
+  duplicates     Int   @default(0)
+  outliers       Int   @default(0)
+  invalidRecords Int   @default(0)
+  qualityScore   Float @default(100.0)
+
+  classification String? // E.g., "Sales", "HR", "Marketing"
+
+  columns DatasetColumn[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sessionId])
+}
+
+model DatasetColumn {
+  id        String  @id @default(cuid())
   datasetId String
-  name      String
-  type      String          // string, number, date, boolean
-  dataset   UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  dataset   Dataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  name String
+  type String // string, number, date, boolean
+
+  min          Float?
+  max          Float?
+  average      Float?
+  median       Float?
+  stdDeviation Float?
+
+  nullCount     Int @default(0)
+  distinctCount Int @default(0)
 
   @@index([datasetId])
 }
 
-model DatasetAnalysis {
-  id          String          @id @default(cuid())
-  datasetId   String
+model GeneratedInsight {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AnalysisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
   type        AnalysisType
   title       String
-  description String          @db.Text
-  value       String?         // Used for KPIs
-  impact      String?         // Used for Anomalies and Recommendations (e.g. HIGH, MEDIUM, LOW)
-  confidence  Int?            // Used for Recommendations
-  createdAt   DateTime        @default(now())
-  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  description String       @db.Text
 
-  @@index([datasetId])
+  value      String? // For KPIs
+  impact     String? // HIGH, MEDIUM, LOW
+  confidence Float? // 0-100%
+
+  priority        Int? // For ranking recommendations or anomalies
+  expectedOutcome String? @db.Text
+  action          String? @db.Text
+
+  metadata  Json? // Additional data
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
   @@index([type])
 }
 
-model GeneratedChart {
-  id          String          @id @default(cuid())
-  datasetId   String
-  title       String
-  chartType   String          // bar, line, pie
-  config      Json            // { dataKey, seriesKey, etc }
-  data        Json            // Array of data points
-  createdAt   DateTime        @default(now())
-  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+model ChartDefinition {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AnalysisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@index([datasetId])
+  title     String
+  chartType String // bar, line, pie, donut, horizontal_bar
+
+  xAxis       String?
+  yAxis       String?
+  aggregation String? // sum, avg, count
+
+  data Json // Pre-aggregated chart data points
+  rank Int  @default(999) // Chart recommendation ranking
+
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
 }
 
-model DatasetConversation {
-  id          String          @id @default(cuid())
-  datasetId   String
-  userId      String
-  messages    Json            // Array of chat messages
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  dataset     UploadedDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+model ForecastResult {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AnalysisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@index([datasetId])
+  metricName  String
+  horizonDays Int
+
+  forecastData   Json // time-series points { date, value, lowerBound, upperBound }
+  trendDirection String? // UP, DOWN, STABLE
+  explanation    String? @db.Text
+  confidence     Float? // 0-100%
+
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+}
+
+model DatasetChatSession {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AnalysisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages DatasetChatMessage[]
+
+  @@index([sessionId])
   @@index([userId])
+}
+
+model DatasetChatMessage {
+  id            String             @id @default(cuid())
+  chatSessionId String
+  chatSession   DatasetChatSession @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)
+
+  role    String // user, assistant
+  content String @db.Text
+
+  createdAt DateTime @default(now())
+
+  @@index([chatSessionId])
 }

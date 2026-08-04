@@ -28,8 +28,8 @@ services:
 
   frontend:
     build:
-      context: .
-      dockerfile: Dockerfile.frontend
+      context: ../zyoris-frontend
+      dockerfile: Dockerfile
     environment:
       NEXT_PUBLIC_BACKEND_URL: http://backend:4000
     depends_on:

@@ -1,41 +1,40 @@
 import { prisma } from "../../lib/prisma";
-import { getActiveProvider } from "../aiProviderService";
+import { modelRouter } from "./core/modelRouter";
 
-export async function chatWithDataset(datasetId: string, userId: string, message: string, conversationId?: string) {
-  const provider = getActiveProvider();
-  
-  const dataset = await prisma.uploadedDataset.findUnique({
-    where: { id: datasetId },
+export async function chatWithDataset(sessionId: string, userId: string, message: string, chatSessionId?: string) {
+  const session = await prisma.analysisSession.findUnique({
+    where: { id: sessionId },
     include: {
-      columns: true,
-      analyses: true,
+      dataset: { include: { columns: true } },
+      insights: true,
       charts: true,
     }
   });
 
-  if (!dataset) {
-    throw new Error("Dataset not found");
+  if (!session || !session.dataset) {
+    throw new Error("Analysis session or dataset not found");
   }
 
-  let conversation;
+  let chatSession;
   let chatHistory: any[] = [];
 
-  if (conversationId) {
-    conversation = await prisma.datasetConversation.findUnique({
-      where: { id: conversationId }
+  if (chatSessionId) {
+    chatSession = await prisma.datasetChatSession.findUnique({
+      where: { id: chatSessionId },
+      include: { messages: { orderBy: { createdAt: 'asc' } } }
     });
-    if (conversation && conversation.userId === userId) {
-      chatHistory = conversation.messages as any[];
+    if (chatSession && chatSession.userId === userId) {
+      chatHistory = chatSession.messages.map(m => ({ role: m.role, content: m.content }));
     }
   }
 
-  const schemaStr = dataset.columns.map(c => `${c.name} (${c.type})`).join(", ");
-  const insightsStr = dataset.analyses.slice(0, 5).map(a => `${a.type}: ${a.title} - ${a.description}`).join("\n");
+  const schemaStr = session.dataset.columns.map(c => `${c.name} (${c.type})`).join(", ");
+  const insightsStr = session.insights.slice(0, 10).map(a => `${a.type}: ${a.title} - ${a.description}`).join("\n");
 
   const prompt = `
 You are a world-class AI Business Intelligence Engine and Data Analyst.
-You are helping a user analyze a dataset they uploaded named "${dataset.filename}".
-The dataset has ${dataset.rowCount || 'unknown'} rows.
+You are helping a user analyze a dataset they uploaded named "${session.filename}".
+The dataset has ${session.dataset.rowCount} rows.
 
 Here is the schema of the dataset:
 ${schemaStr}
@@ -43,35 +42,52 @@ ${schemaStr}
 Here are some AI-generated insights about this dataset:
 ${insightsStr}
 
-Answer the user's question about the dataset concisely and professionally. Focus strictly on analyzing and interpreting the business data. Do not use Markdown formatting for lists unless necessary. Keep it conversational but analytical.`;
+Answer the user's question about the dataset concisely and professionally. Focus strictly on analyzing and interpreting the business data. Provide factual responses based on the provided schema and insights. Keep it conversational but highly analytical.`;
 
   const messages = [
     ...chatHistory,
     { role: "user", content: message }
   ];
 
-  const aiResponse = await provider.chat(messages, prompt);
-  
-  const assistantMsg = { role: "assistant", content: aiResponse.trim() };
-  messages.push(assistantMsg);
+  const result = await modelRouter.routeCompletion<any>({
+    tier: "REASONING",
+    systemPrompt: prompt,
+    userPrompt: message,
+    jsonFormat: false
+  });
 
-  if (conversation) {
-    await prisma.datasetConversation.update({
-      where: { id: conversation.id },
-      data: { messages: messages }
-    });
-  } else {
-    conversation = await prisma.datasetConversation.create({
+  const aiResponse = result.rawText.trim();
+
+  // Create chat session if doesn't exist
+  if (!chatSession) {
+    chatSession = await prisma.datasetChatSession.create({
       data: {
-        datasetId,
+        sessionId,
         userId,
-        messages: messages
       }
     });
   }
 
+  // Save user message
+  await prisma.datasetChatMessage.create({
+    data: {
+      chatSessionId: chatSession.id,
+      role: "user",
+      content: message
+    }
+  });
+
+  // Save assistant message
+  const assistantMessageRecord = await prisma.datasetChatMessage.create({
+    data: {
+      chatSessionId: chatSession.id,
+      role: "assistant",
+      content: aiResponse
+    }
+  });
+
   return {
-    conversationId: conversation.id,
-    message: assistantMsg
+    conversationId: chatSession.id,
+    message: { role: "assistant", content: aiResponse, id: assistantMessageRecord.id }
   };
 }
