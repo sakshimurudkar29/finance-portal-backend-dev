@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { createReminderSchema, snoozeReminderSchema, updateReminderSchema } from "../validators/reminder.validator";
-import { createNotification } from "../services/notification.service";
+import { notifyTaskAssigned } from "../services/notificationEvent.service";
 import { buildActivity } from "../lib/activityLogger";
 
 const router = Router();
@@ -158,15 +158,13 @@ router.post("/", async (req, res, next) => {
       },
     });
 
-    if (input.assignedToId && input.assignedToId !== user.userId) {
-      await createNotification({
+   if (input.assignedToId && input.assignedToId !== user.userId) {
+      await notifyTaskAssigned({
         organizationId,
         userId: String(input.assignedToId),
-        title: "New reminder assigned",
+        taskId: reminder.id,
+        taskTitle: String(input.title),
         message: `You have a new reminder: ${input.title}`,
-        type: "INFO",
-        entityType: "TASK",
-        entityId: reminder.id,
         metadata: { reminderId: reminder.id },
       });
     }

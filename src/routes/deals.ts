@@ -6,7 +6,7 @@ import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
-import { createNotification } from "../services/notification.service";
+import { notifyDealAssigned } from "../services/notificationEvent.service";
 import { validateDealRelations, } from "../services/relationshipValidation.service";
 import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
 
@@ -117,16 +117,14 @@ dealRouter.post("/create",
           },
         });
 
-        // Notify assignee about the new deal
+       // Notify assignee about the new deal
         if (input.assignedToId && input.assignedToId !== user.userId) {
-          await createNotification({
+          await notifyDealAssigned({
             userId: input.assignedToId,
             organizationId: user.organizationId,
-            title: "New Deal Assigned",
-            message: `You've been assigned a new deal: "${deal.name}"`,
-            type: "INFO",
-            entityType: "DEAL",
-            entityId: deal.id,
+            dealId: deal.id,
+            dealName: deal.name,
+            actor: { id: user.userId },
           });
         }
 
@@ -599,16 +597,14 @@ dealRouter.post(
           }),
         ]);
 
-        // Notify new assignee about the deal assignment
+       // Notify new assignee about the deal assignment
         if (assignedToId && assignedToId !== user.userId) {
-          await createNotification({
+          await notifyDealAssigned({
             userId: assignedToId,
             organizationId: user.organizationId!,
-            title: "Deal Assigned",
-            message: `You've been assigned a deal: "${deal.name}"`,
-            type: "INFO",
-            entityType: "DEAL",
-            entityId: id,
+            dealId: id,
+            dealName: deal.name,
+            actor: { id: user.userId },
           });
         }
 

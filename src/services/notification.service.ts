@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { prisma } from "../lib/prisma";
 import { getIO } from "../lib/socket";
 
@@ -14,6 +15,15 @@ export interface CreateNotificationInput {
   entityId?: string;
   deepLink?: string;
   metadata?: Record<string, any>;
+
+  // Event wrapper layer additions
+  category?: string; // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
+  action?: string; // CREATED | UPDATED | ASSIGNED | RECEIVED | WON | LOST | REMINDER | FAILED
+  actorId?: string;
+  actorName?: string;
+  actorAvatar?: string;
+  dedupKey?: string; // explicit override; auto-computed below if omitted
+  groupKey?: string; // e.g. chat_conv_9821, used by the aggregation engine
 }
 
 // Standard deep-link paths per entity type. Used as a fallback when the
@@ -41,8 +51,40 @@ function resolveDeepLink(entityType?: string, entityId?: string, explicitDeepLin
   return builder ? builder(entityId) : null;
 }
 
+// 10-second dedup window: fast retries/webhook redeliveries within this
+// block collapse to the same key and are skipped.
+const DEDUP_WINDOW_MS = 10_000;
+
+function computeDedupKey(userId: string, entityId: string, action: string): string {
+  const timeWindowBlock = Math.floor(Date.now() / DEDUP_WINDOW_MS);
+  return crypto
+    .createHash("sha256")
+    .update(`${userId}:${entityId}:${action}:${timeWindowBlock}`)
+    .digest("hex");
+}
+
 export async function createNotification(input: CreateNotificationInput) {
   const deepLink = resolveDeepLink(input.entityType, input.entityId, input.deepLink);
+
+  // Only auto-compute a dedup key when we have enough identity to make one
+  // meaningful (category/action-based events). Ad-hoc/manual notifications
+  // without an entityId+action just skip dedup entirely.
+  const dedupKey =
+    input.dedupKey ??
+    (input.action && input.entityId ? computeDedupKey(input.userId, input.entityId, input.action) : null);
+
+  if (dedupKey) {
+    const recentDuplicate = await prisma.notification.findFirst({
+      where: {
+        dedupKey,
+        createdAt: { gte: new Date(Date.now() - DEDUP_WINDOW_MS) },
+      },
+    });
+    if (recentDuplicate) {
+      return recentDuplicate;
+    }
+  }
+
   const notification = await prisma.notification.create({
     data: {
       organizationId: input.organizationId,
@@ -55,6 +97,13 @@ export async function createNotification(input: CreateNotificationInput) {
       entityId: input.entityId ?? null,
       deepLink,
       metadata: input.metadata ?? undefined,
+      category: input.category ?? null,
+      action: input.action ?? null,
+      actorId: input.actorId ?? null,
+      actorName: input.actorName ?? null,
+      actorAvatar: input.actorAvatar ?? null,
+      dedupKey: dedupKey ?? null,
+      groupKey: input.groupKey ?? null,
     },
   });
 

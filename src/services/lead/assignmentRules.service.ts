@@ -4,7 +4,7 @@ import {
   LeadAssignmentStrategy,
 } from "@prisma/client";
 import { leadAssignmentRecommendationService, LeadAssignmentRecommendationResult } from "../ai/leadAssignmentRecommendation.service";
-import { createNotification } from "../notification.service";
+import { notifyLeadAssigned } from "../notificationEvent.service";
 
 export type AssignmentStrategy = "round_robin" | "load_balanced" | "ai_recommendation" | "manual";
 
@@ -230,17 +230,15 @@ export class AssignmentRulesService {
 
     if (targetRepId !== performedByUserId) {
       try {
-        await createNotification({
+        await notifyLeadAssigned({
           userId: targetRepId,
           organizationId,
-          title: "Lead Assigned (AI Recommended)",
-          message: `You've been assigned lead "${lead.name}" via ${rule.strategy === "ai_recommendation"
-            ? "AI Best Match"
-            : "Assignment Rules"
-            }.`,
-          type: "INFO",
-          entityType: "LEAD",
-          entityId: lead.id,
+          leadId: lead.id,
+          leadName: lead.name,
+          message: `You've been assigned lead "${lead.name}" via ${
+            rule.strategy === "ai_recommendation" ? "AI Best Match" : "Assignment Rules"
+          }.`,
+          metadata: { assignmentStrategy: rule.strategy },
         });
       } catch (e) {
         console.warn(

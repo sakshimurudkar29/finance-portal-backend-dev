@@ -1900,8 +1900,21 @@ model Notification {
   deepLink   String? // Frontend redirect path, e.g. /crm/leads/{leadId}
   metadata   Json?
 
-  read   Boolean   @default(false)
-  readAt DateTime?
+  // Event wrapper layer additions (NotificationEventService)
+  category String? // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
+  action   String? // CREATED | UPDATED | ASSIGNED | RECEIVED | WON | LOST | REMINDER | FAILED
+
+  actorId     String?
+  actorName   String?
+  actorAvatar String?
+
+  dedupKey String? // sha256(userId + entityId + action + timeWindowBlock), used to suppress duplicate inserts
+  groupKey String? // e.g. chat_conv_9821, used to aggregate high-frequency events into one row
+
+  read       Boolean   @default(false)
+  readAt     DateTime?
+  archivedAt DateTime? // soft-delete; never hard-delete on archive requests
+  expiresAt  DateTime? // TTL for scheduled cleanup cron
 
   createdAt DateTime @default(now())
 
@@ -1909,6 +1922,10 @@ model Notification {
   @@index([userId, read])
   @@index([createdAt])
   @@index([userId, priority])
+  @@index([dedupKey])
+  @@index([groupKey])
+  @@index([category])
+  @@index([archivedAt])
 }
 
 enum PermissionModule {
