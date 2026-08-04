@@ -16,12 +16,9 @@ export const getLeadAssignmentHistoryController =
             throw new Error("Organization not found.");
         }
 
-        const leadId = String(req.query.leadId);
-
         const history =
             await getLeadAssignmentHistory(
-                organizationId,
-                leadId
+                organizationId
             );
 
         res.status(200).json({

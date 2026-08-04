@@ -3960,7 +3960,8 @@ leadsRouter.delete(
  *       - Leads
  *     summary: Get Lead Assignment History
  *     description: |
- *       Returns the complete assignment history of a lead.
+ *       Returns the complete assignment history for all leads in the
+ *       organization.
  *
  *       Includes:
  *
@@ -3976,14 +3977,6 @@ leadsRouter.delete(
  *
  *     security:
  *       - bearerAuth: []
- *
- *     parameters:
- *       - in: query
- *         name: leadId
- *         required: true
- *         schema:
- *           type: string
- *         example: cmf9b3nqs0001ab12xyz34567
  *
  *     responses:
  *       200:
@@ -4064,14 +4057,8 @@ leadsRouter.delete(
  *                           name:
  *                             type: string
  *
- *       400:
- *         description: Invalid lead ID.
- *
  *       401:
  *         description: Unauthorized.
- *
- *       404:
- *         description: Lead assignment history not found.
  */
 leadsRouter.get(
   "/assignment-history",

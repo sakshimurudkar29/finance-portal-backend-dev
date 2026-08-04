@@ -36,13 +36,11 @@ export async function createAssignmentHistory(
 }
 
 export async function getLeadAssignmentHistory(
-  organizationId: string,
-  leadId: string
+  organizationId: string
 ) {
   return prisma.leadAssignmentHistory.findMany({
     where: {
       organizationId,
-      leadId,
     },
     include: {
       assignedTo: {
