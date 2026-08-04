@@ -1,8 +1,20 @@
 -- CreateEnum
-CREATE TYPE "DatasetStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'DatasetStatus') THEN
+    CREATE TYPE "DatasetStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED');
+  END IF;
+END
+$$;
 
 -- CreateEnum
-CREATE TYPE "AnalysisType" AS ENUM ('KPI', 'ANOMALY', 'RECOMMENDATION', 'FORECAST', 'CORRELATION', 'EXECUTIVE_SUMMARY');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'AnalysisType') THEN
+    CREATE TYPE "AnalysisType" AS ENUM ('KPI', 'ANOMALY', 'RECOMMENDATION', 'FORECAST', 'CORRELATION', 'EXECUTIVE_SUMMARY');
+  END IF;
+END
+$$;
 
 -- DropIndex
 DROP INDEX "Company_organizationId_city_idx";
