@@ -14,7 +14,7 @@ import { withActivityLog } from "../middleware/activityMiddleware";
 import { upload } from "../middleware/upload";
 import { validateImportUpload } from "../middleware/validateImportUpload";
 import { runAutomation } from "../services/automation.service";
-import { createNotification } from "../services/notification.service";
+import { notifyLeadAssigned } from "../services/notificationEvent.service";
 import { createLeadSchema } from "../validators/lead.validator";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
@@ -902,16 +902,14 @@ leadsRouter.post("/assign-lead/:leadId",
         }),
       ]);
 
-      // Notify new assignee about the lead assignment
+     // Notify new assignee about the lead assignment
       if (assignedToId && assignedToId !== user.userId) {
-        await createNotification({
-          userId: assignedToId,
+        await notifyLeadAssigned({
           organizationId,
-          title: "Lead Assigned",
-          message: `You've been assigned a new lead: "${lead.name}"`,
-          type: "INFO",
-          entityType: "LEAD",
-          entityId: lead.id,
+          userId: assignedToId,
+          leadId: lead.id,
+          leadName: lead.name,
+          actor: { id: user.userId },
         });
       }
 
@@ -1061,15 +1059,13 @@ leadsRouter.post(
 
         // Notify the assignee
         if (result.recommendedRepId !== user.userId) {
-          const { createNotification } = await import("../services/notification.service");
-          await createNotification({
+          const { notifyLeadAssigned } = await import("../services/notificationEvent.service");
+          await notifyLeadAssigned({
             userId: result.recommendedRepId,
             organizationId: user.organizationId!,
-            title: "Lead Auto-Assigned",
+            leadId,
+            leadName: lead.name,
             message: `Lead "${lead.name}" was assigned to you by AI recommendation.`,
-            type: "INFO",
-            entityType: "LEAD",
-            entityId: leadId,
             metadata: { assignmentSource: "AI_RECOMMENDATION", confidence: recommendedRep.totalScore },
           });
         }
@@ -1398,14 +1394,12 @@ leadsRouter.post("/:id/follow-up", async (req: Request, res: Response, next: Nex
       }
 
       if (input.assignedToId && input.assignedToId !== user.userId) {
-        await createNotification({
+        await notifyLeadAssigned({
           organizationId,
           userId: input.assignedToId,
-          title: "New lead follow-up",
+          leadId: lead.id,
+          leadName: `#${id}`,
           message: `A new follow-up was created for lead ${id}`,
-          type: "INFO",
-          entityType: "LEAD",
-          entityId: lead.id,
           metadata: { leadFollowUpId: followUp.id },
         });
       }
