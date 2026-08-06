@@ -419,5 +419,21 @@ if (process.env.NODE_ENV !== "test") {
       .catch((err) => logger.error({ err }, "Scheduled email processor job failed"));
   });
 }
+
+// Notification cleanup - runs weekly (Sunday 3am), permanently removes
+// notifications archived more than 90 days ago
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("0 3 * * 0", () => {
+    import("./lib/prisma")
+      .then(({ prisma }) => {
+        const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+        return prisma.notification.deleteMany({
+          where: { archivedAt: { not: null, lte: cutoff } },
+        });
+      })
+      .then((result) => logger.info({ count: result.count }, "Notification cleanup job completed"))
+      .catch((err) => logger.error({ err }, "Notification cleanup job failed"));
+  });
+}
 export default app;
 

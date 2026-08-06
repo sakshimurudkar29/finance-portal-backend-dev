@@ -187,7 +187,8 @@ export async function createNotification(input: CreateNotificationInput) {
       // Emit real-time update
       try {
         const io = getIO();
-        io.to(`org:${input.organizationId}`).emit("notification:new", updated);
+        io.to(`org:${input.organizationId}`).emit("notification.created", updated);
+        io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
       } catch (err) {
         // Socket not initialized — skip
       }
@@ -221,10 +222,11 @@ export async function createNotification(input: CreateNotificationInput) {
     },
   });
 
-  // Emit real-time notification via socket
+ // Emit real-time notification via socket
   try {
     const io = getIO();
-    io.to(`org:${input.organizationId}`).emit("notification:new", notification);
+    io.to(`org:${input.organizationId}`).emit("notification.created", notification);
+    io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
   } catch (err) {
     // Socket not initialized — skip silently
   }
