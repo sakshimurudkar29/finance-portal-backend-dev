@@ -207,4 +207,105 @@ documentRouter.delete("/delete/:id", async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /documents/{id}/link:
+ *   patch:
+ *     tags:
+ *       - Documents
+ *     summary: Link a document to an entity (LEAD, DEAL, or PROJECT)
+ *     description: |
+ *       Attaches a document to a CRM entity so it can be shown in that entity's
+ *       context. The document and the target entity must both belong to the
+ *       authenticated user's organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [entityType, entityId]
+ *             properties:
+ *               entityType:
+ *                 type: string
+ *                 enum: [LEAD, DEAL, PROJECT]
+ *               entityId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Document linked to entity
+ *       400:
+ *         description: Invalid entity type or entity not found in organization
+ *       404:
+ *         description: Document not found
+ */
+documentRouter.patch("/:id/link", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId;
+    if (!organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const { entityType, entityId } = req.body;
+
+    const allowedTypes = ["LEAD", "DEAL", "PROJECT"];
+    if (!allowedTypes.includes(entityType)) {
+      return next(AppError.badRequest("Invalid entityType. Must be LEAD, DEAL, or PROJECT."));
+    }
+    if (!entityId || typeof entityId !== "string") {
+      return next(AppError.badRequest("entityId is required"));
+    }
+
+    // The document must belong to the current organization.
+    const document = await prisma.fileUpload.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!document) {
+      return next(AppError.notFound("Document not found"));
+    }
+
+    // The target entity must exist and belong to the same organization.
+    let entityExists = false;
+    if (entityType === "LEAD") {
+      entityExists = !!(await prisma.lead.findFirst({
+        where: { id: entityId, organizationId },
+        select: { id: true },
+      }));
+    } else if (entityType === "DEAL") {
+      entityExists = !!(await prisma.deal.findFirst({
+        where: { id: entityId, organizationId },
+        select: { id: true },
+      }));
+    } else if (entityType === "PROJECT") {
+      entityExists = !!(await prisma.project.findFirst({
+        where: { id: entityId, organizationId },
+        select: { id: true },
+      }));
+    }
+
+    if (!entityExists) {
+      return next(AppError.badRequest(`${entityType} with id ${entityId} not found in this organization`));
+    }
+
+    const updated = await prisma.fileUpload.update({
+      where: { id },
+      data: { entityType, entityId },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 
