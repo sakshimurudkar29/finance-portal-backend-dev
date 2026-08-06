@@ -165,7 +165,7 @@ router.post("/", async (req, res, next) => {
         taskId: reminder.id,
         taskTitle: String(input.title),
         message: `You have a new reminder: ${input.title}`,
-        metadata: { reminderId: reminder.id },
+        metadata: { reminderId: reminder.id, deepLink: `/reminders/${reminder.id}` },
       });
     }
 
@@ -337,9 +337,9 @@ router.patch("/:id", async (req, res, next) => {
     const { id } = req.params;
     const input = updateReminderSchema.parse(req.body);
 
-    const existing = await prisma.reminder.findFirst({
+   const existing = await prisma.reminder.findFirst({
       where: { id, organizationId: user.organizationId! },
-      select: { id: true, title: true, leadId: true },
+      select: { id: true, title: true, leadId: true, assignedToId: true },
     });
 
     if (!existing) {
@@ -360,6 +360,22 @@ router.patch("/:id", async (req, res, next) => {
         ...(input.metadata ? { metadata: input.metadata } : {}),
       },
     });
+
+    // Notify new assignee if the reminder was (re)assigned to someone else
+    if (
+      input.assignedToId &&
+      input.assignedToId !== existing.assignedToId &&
+      input.assignedToId !== user.userId
+    ) {
+      await notifyTaskAssigned({
+        organizationId: user.organizationId!,
+        userId: input.assignedToId,
+        taskId: reminder.id,
+        taskTitle: reminder.title,
+        message: `You were assigned the reminder: ${reminder.title}`,
+        metadata: { reminderId: reminder.id, deepLink: `/reminders/${reminder.id}` },
+      });
+    }
 
     // Log timeline activity for reminder update
     await logReminderActivity(

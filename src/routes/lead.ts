@@ -14,7 +14,7 @@ import { withActivityLog } from "../middleware/activityMiddleware";
 import { upload } from "../middleware/upload";
 import { validateImportUpload } from "../middleware/validateImportUpload";
 import { runAutomation } from "../services/automation.service";
-import { notifyLeadAssigned } from "../services/notificationEvent.service";
+import { notifyLeadAssigned, notifyLeadConverted } from "../services/notificationEvent.service";
 import { createLeadSchema } from "../validators/lead.validator";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
@@ -377,7 +377,7 @@ leadsRouter.post("/create-leads",
         });
       });
 
-      try {
+     try {
         await assignmentRulesService.executeAssignmentRule(
           organizationId,
           created!.id,
@@ -389,6 +389,16 @@ leadsRouter.post("/create-leads",
           leadId: created!.id,
           organizationId,
         });
+
+        if (created?.assignedToId && created.assignedToId !== user.userId) {
+          await notifyLeadAssigned({
+            organizationId,
+            userId: created.assignedToId,
+            leadId: created.id,
+            leadName: created.name,
+            actor: { id: user.userId },
+          });
+        }
       } catch (e) {
         console.error(e);
       }
@@ -1057,9 +1067,8 @@ leadsRouter.post(
           });
         });
 
-        // Notify the assignee
+       // Notify the assignee
         if (result.recommendedRepId !== user.userId) {
-          const { notifyLeadAssigned } = await import("../services/notificationEvent.service");
           await notifyLeadAssigned({
             userId: result.recommendedRepId,
             organizationId: user.organizationId!,
@@ -1629,8 +1638,18 @@ leadsRouter.post(
             },
           });
 
-          return deal;
+         return deal;
         });
+
+        if (lead.assignedToId && lead.assignedToId !== user.userId) {
+          await notifyLeadConverted({
+            organizationId,
+            userId: lead.assignedToId,
+            leadId: lead.id,
+            leadName: lead.name,
+            actor: { id: user.userId },
+          });
+        }
 
         return res.status(201).json(result);
       } catch (err) {

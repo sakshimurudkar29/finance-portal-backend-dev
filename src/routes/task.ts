@@ -435,7 +435,7 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
       }
     }
 
-    const taskWithRelations = await prisma.task.findFirst({
+   const taskWithRelations = await prisma.task.findFirst({
       where: { id: task.id },
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
@@ -443,6 +443,21 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
         dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
       },
     });
+
+    // Notify new assignee if the task was (re)assigned to someone else
+    if (
+      input.assignedToId &&
+      input.assignedToId !== existingTask.assignedToId &&
+      input.assignedToId !== user.userId
+    ) {
+      await notifyTaskAssigned({
+        userId: input.assignedToId,
+        organizationId,
+        taskId: task.id,
+        taskTitle: task.title,
+        actor: { id: user.userId },
+      });
+    }
 
     return res.json(taskWithRelations);
   } catch (err) {
