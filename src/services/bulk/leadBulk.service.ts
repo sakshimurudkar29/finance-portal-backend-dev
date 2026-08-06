@@ -4,7 +4,10 @@ import {
   LeadStatus,
 } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { AppError } from "../../shared/error";
+import { AppError, ErrorCode } from "../../shared/error";
+import { assignLeadByRule } from "../assignmentEngine.service";
+import { getActiveAssignmentRules } from "../assignmentRule.service";
+import { notifyLeadAssigned } from "../notificationEvent.service";
 
 async function ensureAssigneeInOrg(
   organizationId: string,
@@ -105,7 +108,7 @@ export async function bulkAssignLeads(
             assignedToId,
           },
         })),
-      });
+});
     }
 
     return {
@@ -114,6 +117,139 @@ export async function bulkAssignLeads(
         leadIds.length,
     };
   });
+}
+
+/**
+ * Bulk assign leads using the existing assignment rule engine.
+ *
+ * Distributes each selected lead to an assignee chosen by the active
+ * assignment rule (Round Robin, Equal Distribution, Country, Language,
+ * Pin Code, etc.). Reuses `assignLeadByRule` per lead — no new
+ * assignment algorithm is introduced.
+ *
+ * Leads that do not match any active rule are returned in `skipped`.
+ */
+export async function bulkAssignLeadsByRule(
+  organizationId: string,
+  userId: string,
+  ids: string[]
+) {
+  // Ignore deleted / cross-organization leads. Only leads that belong
+  // to the current organization are considered for assignment.
+  const leads = await prisma.lead.findMany({
+    where: {
+      id: {
+        in: ids,
+      },
+      organizationId,
+    },
+    select: {
+      id: true,
+
+      // Used to skip leads that are already closed / converted. Reuses
+      // the same status semantics as the existing assignment engine.
+      status: true,
+      assignedToId: true,
+    },
+});
+
+  if (leads.length === 0) {
+    throw AppError.notFound(
+      "No valid leads found for the given ids.",
+      ErrorCode.LEAD_NOT_FOUND
+    );
+  }
+
+  // Fetch active assignment rules exactly once. The existing
+  // assignment engine matches against these rules per lead, so we
+  // only need to detect whether ANY active rule exists up-front.
+  const activeRules = await getActiveAssignmentRules(organizationId);
+
+  if (activeRules.length === 0) {
+    throw AppError.conflict(
+      "No active assignment rule is configured for this organization."
+    );
+}
+
+  const assigned: Array<{
+    leadId: string;
+    assignedToId: string;
+    assignmentRuleId: string;
+    strategy: string;
+  }> = [];
+
+  const skipped: string[] = [];
+  const failed: string[] = [];
+
+  // Closed / converted leads must never be re-assigned. They are
+  // excluded up-front and reported in `skipped`.
+  const closedStatuses: LeadStatus[] = [
+    LeadStatus.WON,
+    LeadStatus.LOST,
+    LeadStatus.DEAD,
+  ];
+
+  for (const lead of leads) {
+    if (closedStatuses.includes(lead.status)) {
+      skipped.push(lead.id);
+      continue;
+    }
+
+    try {
+      const result = await assignLeadByRule({
+        leadId: lead.id,
+        organizationId,
+        createdById: userId,
+      });
+
+      if (result) {
+        assigned.push({
+          leadId: result.leadId,
+          assignedToId: result.assignedToId,
+          assignmentRuleId: result.assignmentRuleId,
+          strategy: result.strategy,
+        });
+
+        // Emit a notification for each newly assigned lead so the
+        // assignee is informed, matching the existing rule-based
+        // assignment flow (assignmentRulesService.executeAssignmentRule).
+        if (result.assignedToId !== userId) {
+          try {
+            await notifyLeadAssigned({
+              organizationId,
+              userId: result.assignedToId,
+              leadId: result.leadId,
+              leadName: `#${result.leadId}`,
+              message: `You've been assigned a lead via bulk routing rules.`,
+              metadata: {
+                assignmentRuleId: result.assignmentRuleId,
+                strategy: result.strategy,
+                bulk: true,
+              },
+              actor: { id: userId },
+            });
+          } catch (e) {
+            console.warn(
+              "[bulkAssignLeadsByRule] Notification error:",
+              e
+            );
+          }
+        }
+      } else {
+        skipped.push(lead.id);
+      }
+    } catch (error) {
+      failed.push(lead.id);
+    }
+  }
+
+  return {
+    success: true,
+    affectedRows: assigned.length,
+    assigned,
+    skipped,
+    failed,
+  };
 }
 
 export async function bulkUpdateLeads(

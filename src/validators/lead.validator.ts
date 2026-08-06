@@ -517,6 +517,17 @@ export const bulkAssignLeadSchema = z.object({
     .min(1),
 });
 
+export const bulkAssignByRuleLeadSchema = z.object({
+  ids: z
+    .array(
+      z.string()
+        .trim()
+        .min(1)
+    )
+    .min(1)
+    .max(500),
+});
+
 export const bulkUpdateLeadSchema = z.object({
   ids: z
     .array(
@@ -575,6 +586,9 @@ export type ExportLeadSharePdfInput =
   
 export type BulkAssignLeadInput =
   z.infer<typeof bulkAssignLeadSchema>;
+
+export type BulkAssignByRuleLeadInput =
+  z.infer<typeof bulkAssignByRuleLeadSchema>;
 
 export type BulkUpdateLeadInput =
   z.infer<typeof bulkUpdateLeadSchema>;
