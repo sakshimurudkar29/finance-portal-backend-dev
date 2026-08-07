@@ -3,6 +3,8 @@ import csvParser from "csv-parser";
 import * as xlsx from "xlsx";
 import { Readable } from "stream";
 import { runDatasetIntelligence } from "./datasetIntelligenceService";
+const { PDFParse } = require("pdf-parse");
+import mammoth from "mammoth";
 
 /**
  * Service to handle the initial upload of a dataset, creating the session,
@@ -31,7 +33,8 @@ export async function handleDatasetUpload(
     let parsedRows: any[] = [];
     
     // 2. Parse file based on extension
-    if (filename.endsWith(".csv")) {
+    const ext = filename.toLowerCase();
+    if (ext.endsWith(".csv")) {
       const stream = Readable.from(fileBuffer.toString('utf-8'));
       await new Promise<void>((resolve, reject) => {
         stream
@@ -40,13 +43,20 @@ export async function handleDatasetUpload(
           .on("end", resolve)
           .on("error", reject);
       });
-    } else if (filename.endsWith(".xlsx") || filename.endsWith(".xls")) {
+    } else if (ext.endsWith(".xlsx") || ext.endsWith(".xls")) {
       const workbook = xlsx.read(fileBuffer, { type: "buffer" });
       const sheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       parsedRows = xlsx.utils.sheet_to_json(sheet);
+    } else if (ext.endsWith(".pdf")) {
+      const parser = new PDFParse(new Uint8Array(fileBuffer));
+      const pdfData = await parser.getText();
+      parsedRows = [{ content: pdfData.text.trim() }];
+    } else if (ext.endsWith(".docx") || ext.endsWith(".doc")) {
+      const result = await mammoth.extractRawText({ buffer: fileBuffer });
+      parsedRows = [{ content: result.value.trim() }];
     } else {
-      throw new Error("Unsupported file type. Please upload a CSV or Excel file.");
+      throw new Error("Unsupported file type. Please upload a CSV, Excel, PDF, or Word document.");
     }
 
     if (parsedRows.length === 0) {
@@ -68,25 +78,26 @@ export async function handleDatasetUpload(
 
     // 3. Hand off to intelligence service asynchronously to profile and generate insights
     // We do not await this, we return the session ID immediately so the frontend can poll or connect to websocket.
-    runDatasetIntelligence(session.id, parsedRows, columns).catch((err) => {
+    runDatasetIntelligence(session.id, parsedRows, columns).catch(async (err) => {
       console.error(`Error running intelligence for session ${session.id}:`, err);
-      prisma.analysisSession.update({
-        where: { id: session.id },
-        data: { status: "FAILED", errorMessage: err.message || "Failed to process intelligence." }
-      }).catch(console.error);
+      try {
+        await prisma.analysisSession.delete({ where: { id: session.id } });
+      } catch (delErr) {
+        console.error("Failed to delete failed session:", delErr);
+      }
     });
 
     return session;
 
   } catch (error: any) {
-    // Mark session as failed
-    await prisma.analysisSession.update({
-      where: { id: session.id },
-      data: {
-        status: "FAILED",
-        errorMessage: error.message || "Failed to parse uploaded file."
-      }
-    });
+    // Delete session if parsing fails
+    try {
+      await prisma.analysisSession.delete({
+        where: { id: session.id }
+      });
+    } catch (delErr) {
+      console.error("Failed to delete failed session:", delErr);
+    }
     throw error;
   }
 }
