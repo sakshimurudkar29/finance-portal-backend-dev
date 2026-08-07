@@ -6,7 +6,7 @@ import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
-import { notifyDealAssigned } from "../services/notificationEvent.service";
+import { notifyDealAssigned, notifyDealWon, notifyDealLost, notifyDealStageChanged } from "../services/notificationEvent.service";
 import { validateDealRelations, } from "../services/relationshipValidation.service";
 import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
 
@@ -470,7 +470,7 @@ dealRouter.patch("/update-deal/:id",
           return updatedDeal;
         });
 
-        // STAGE CHANGE LOGIC
+       // STAGE CHANGE LOGIC
         if (input.stage && input.stage !== existing.stage) {
           await prisma.dealActivity.create({
             data: {
@@ -481,6 +481,36 @@ dealRouter.patch("/update-deal/:id",
               newStage: input.stage,
             },
           });
+
+          // Notify deal owner about the stage change
+          if (updated.assignedToId && updated.assignedToId !== user.userId) {
+            if (input.stage === "WON") {
+              await notifyDealWon({
+                userId: updated.assignedToId,
+                organizationId: user.organizationId,
+                dealId: existing.id,
+                dealName: updated.name,
+                actor: { id: user.userId },
+              });
+            } else if (input.stage === "LOST") {
+              await notifyDealLost({
+                userId: updated.assignedToId,
+                organizationId: user.organizationId,
+                dealId: existing.id,
+                dealName: updated.name,
+                actor: { id: user.userId },
+              });
+            } else {
+              await notifyDealStageChanged({
+                userId: updated.assignedToId,
+                organizationId: user.organizationId,
+                dealId: existing.id,
+                dealName: updated.name,
+                newStage: input.stage,
+                actor: { id: user.userId },
+              });
+            }
+          }
         }
         // trigger ONLY when moved to WON
         if (input.stage === "WON") {

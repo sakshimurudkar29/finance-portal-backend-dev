@@ -443,6 +443,150 @@ projectRouter.get("/:id/milestones", async (req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /projects/{id}/milestones/{milestoneId}:
+ *   patch:
+ *     tags:
+ *       - Projects
+ *     summary: Update a project milestone
+ *     description: Updates one or more fields of a milestone. The parent project must belong to the authenticated user's organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: milestoneId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *                 format: date
+ *     responses:
+ *       200:
+ *         description: Milestone updated successfully
+ *       404:
+ *         description: Project or milestone not found
+ */
+projectRouter.patch("/:id/milestones/:milestoneId", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId;
+    if (!organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: req.params.id, organizationId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return next(AppError.notFound("Project not found"));
+    }
+
+    const milestone = await prisma.projectMilestone.findFirst({
+      where: { id: req.params.milestoneId, projectId: project.id },
+      select: { id: true },
+    });
+
+    if (!milestone) {
+      return next(AppError.notFound("Milestone not found"));
+    }
+
+    const data: any = {};
+    if (typeof req.body.title === "string") data.title = req.body.title;
+    if (typeof req.body.description === "string") data.description = req.body.description;
+    if (req.body.dueDate !== undefined) {
+      data.dueDate = req.body.dueDate ? new Date(req.body.dueDate) : null;
+    }
+
+    const updated = await prisma.projectMilestone.update({
+      where: { id: milestone.id },
+      data,
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /projects/{id}/milestones/{milestoneId}:
+ *   delete:
+ *     tags:
+ *       - Projects
+ *     summary: Delete a project milestone
+ *     description: Deletes a milestone from a project. The parent project must belong to the authenticated user's organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: milestoneId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Milestone deleted successfully
+ *       404:
+ *         description: Project or milestone not found
+ */
+projectRouter.delete("/:id/milestones/:milestoneId", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId;
+    if (!organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: req.params.id, organizationId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return next(AppError.notFound("Project not found"));
+    }
+
+    const milestone = await prisma.projectMilestone.findFirst({
+      where: { id: req.params.milestoneId, projectId: project.id },
+      select: { id: true },
+    });
+
+    if (!milestone) {
+      return next(AppError.notFound("Milestone not found"));
+    }
+
+    await prisma.projectMilestone.delete({ where: { id: milestone.id } });
+
+    return res.json({ success: true, message: "Milestone deleted" });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 
 /**
  * @openapi
@@ -486,6 +630,66 @@ projectRouter.post("/:id/members", async (req, res, next) => {
     });
 
     return res.status(201).json(member);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /projects/{id}/members/{memberId}:
+ *   delete:
+ *     tags:
+ *       - Projects
+ *     summary: Remove a member from a project
+ *     description: Removes a member from a project. The project must belong to the authenticated user's organization.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: memberId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Member removed successfully
+ *       404:
+ *         description: Project or membership not found
+ */
+projectRouter.delete("/:id/members/:memberId", async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId;
+    if (!organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const project = await prisma.project.findFirst({
+      where: { id: req.params.id, organizationId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return next(AppError.notFound("Project not found"));
+    }
+
+    const member = await prisma.projectMember.findFirst({
+      where: { id: req.params.memberId, projectId: project.id },
+      select: { id: true },
+    });
+
+    if (!member) {
+      return next(AppError.notFound("Project member not found"));
+    }
+
+    await prisma.projectMember.delete({ where: { id: member.id } });
+
+    return res.json({ success: true, message: "Member removed from project" });
   } catch (err) {
     return next(err);
   }

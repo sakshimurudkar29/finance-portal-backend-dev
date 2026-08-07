@@ -119,7 +119,7 @@ export async function notifyWhatsappMessageReceived(params: {
     priority: "normal",
     category: "WHATSAPP",
     action: "RECEIVED",
-    entityType: "CONTACT",
+    entityType: "CONVERSATION",
     entityId: params.conversationId,
     groupKey: params.groupKey,
     ...actorFields(params.actor),
@@ -143,7 +143,7 @@ export async function notifyConversationAssigned(params: {
     priority: "normal",
     category: "WHATSAPP",
     action: "ASSIGNED",
-    entityType: "CONTACT",
+    entityType: "CONVERSATION",
     entityId: params.conversationId,
     ...actorFields(params.actor),
   });

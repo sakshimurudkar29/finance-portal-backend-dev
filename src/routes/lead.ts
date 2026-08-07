@@ -14,7 +14,7 @@ import { withActivityLog } from "../middleware/activityMiddleware";
 import { upload } from "../middleware/upload";
 import { validateImportUpload } from "../middleware/validateImportUpload";
 import { runAutomation } from "../services/automation.service";
-import { notifyLeadAssigned } from "../services/notificationEvent.service";
+import { notifyLeadAssigned, notifyLeadConverted } from "../services/notificationEvent.service";
 import { createLeadSchema } from "../validators/lead.validator";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
@@ -36,8 +36,8 @@ import { updateLeadScoreConfig } from "../services/leadScoreConfig.service";
 import { deleteLeadSchema } from "../validators/lead.validator";
 import { searchLeadSchema, advancedFilterSchema, saveLeadViewSchema, updateLeadViewSchema, listSavedViewsSchema } from "../validators/lead.validator";
 import { searchLeads, advancedLeadFilters, createSavedView, listSavedViews, updateSavedView, deleteSavedView, applySavedView } from "../services/lead.service";
-import { bulkAssignLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
-import { bulkAssignLeads, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
+import { bulkAssignLeadSchema, bulkAssignByRuleLeadSchema, bulkUpdateLeadSchema, bulkDeleteLeadSchema } from "../validators/lead.validator";
+import { bulkAssignLeads, bulkAssignLeadsByRule, bulkUpdateLeads, bulkDeleteLeads } from "../services/bulk/leadBulk.service";
 import { leadAssignmentRecommendationService } from "../services/ai/leadAssignmentRecommendation.service";
 import { assignmentRulesService } from "../services/lead/assignmentRules.service";
 import { getLeadAssignmentHistoryController } from "../controllers/assignmentHistory.controller";
@@ -377,7 +377,7 @@ leadsRouter.post("/create-leads",
         });
       });
 
-      try {
+     try {
         await assignmentRulesService.executeAssignmentRule(
           organizationId,
           created!.id,
@@ -389,6 +389,16 @@ leadsRouter.post("/create-leads",
           leadId: created!.id,
           organizationId,
         });
+
+        if (created?.assignedToId && created.assignedToId !== user.userId) {
+          await notifyLeadAssigned({
+            organizationId,
+            userId: created.assignedToId,
+            leadId: created.id,
+            leadName: created.name,
+            actor: { id: user.userId },
+          });
+        }
       } catch (e) {
         console.error(e);
       }
@@ -1057,9 +1067,8 @@ leadsRouter.post(
           });
         });
 
-        // Notify the assignee
+       // Notify the assignee
         if (result.recommendedRepId !== user.userId) {
-          const { notifyLeadAssigned } = await import("../services/notificationEvent.service");
           await notifyLeadAssigned({
             userId: result.recommendedRepId,
             organizationId: user.organizationId!,
@@ -1629,8 +1638,18 @@ leadsRouter.post(
             },
           });
 
-          return deal;
+         return deal;
         });
+
+        if (lead.assignedToId && lead.assignedToId !== user.userId) {
+          await notifyLeadConverted({
+            organizationId,
+            userId: lead.assignedToId,
+            leadId: lead.id,
+            leadName: lead.name,
+            actor: { id: user.userId },
+          });
+        }
 
         return res.status(201).json(result);
       } catch (err) {
@@ -3748,6 +3767,118 @@ leadsRouter.patch(
           user.userId,
           ids,
           assignedToId
+        );
+
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /leads/bulk-assign-by-rule:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Bulk assign leads using the configured assignment rule
+ *     description: |
+ *       Distributes each selected lead to an assignee chosen by the active
+ *       assignment rule (Round Robin, Equal Distribution, Country, Language,
+ *       Pin Code, etc.). Reuses the existing assignment rule engine.
+ *
+ *       Leads that are already closed/converted (WON, LOST, DEAD) are skipped.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ids
+ *             properties:
+ *               ids:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *                 example:
+ *                   - cmr7uaedn0005unvx7kfhtbrr
+ *                   - cmr7uaedn0005unvx7kfhtb11
+ *     responses:
+ *       200:
+ *         description: Leads assigned successfully using the assignment rule
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 affectedRows:
+ *                   type: integer
+ *                   example: 2
+ *                 assigned:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       leadId:
+ *                         type: string
+ *                       assignedToId:
+ *                         type: string
+ *                       assignmentRuleId:
+ *                         type: string
+ *                       strategy:
+ *                         type: string
+ *                 skipped:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 failed:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Permission denied
+ *       409:
+ *         description: No active assignment rule configured
+ */
+leadsRouter.post(
+  "/bulk-assign-by-rule",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (
+        !canPerform(
+          user,
+          Action.LEAD_ASSIGN
+        )
+      ) {
+        return next(
+          AppError.forbidden(
+            "Only manager roles can assign leads."
+          )
+        );
+      }
+
+      const { ids } =
+        bulkAssignByRuleLeadSchema.parse(
+          req.body
+        );
+
+      const result =
+        await bulkAssignLeadsByRule(
+          user.organizationId!,
+          user.userId,
+          ids
         );
 
       return res.json(result);

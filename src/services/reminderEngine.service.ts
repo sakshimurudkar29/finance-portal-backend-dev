@@ -58,8 +58,11 @@ async function dispatchNotification(
         message,
         type: "INFO",
         priority: "reminder",
+        category: "TASK",
+        action: "REMINDER",
         entityType: "TASK",
         entityId: reminderId,
+        deepLink: `/reminders/${reminderId}`,
         metadata: { reminderId, source: "REMINDER_ENGINE" },
       });
     } catch (err) {
@@ -87,7 +90,7 @@ async function dispatchNotification(
   }
 
   // WHATSAPP channel - dispatch via existing WhatsApp infrastructure
-  if (channel === "WHATSAPP") {
+ if (channel === "WHATSAPP") {
     try {
       // The WhatsApp module listens for notifications and sends messages
       // Create a high-priority notification that the WhatsApp service picks up
@@ -98,8 +101,11 @@ async function dispatchNotification(
         message: message || "Reminder notification",
         type: "INFO",
         priority: "reminder",
+        category: "TASK",
+        action: "REMINDER",
         entityType: "TASK",
         entityId: reminderId,
+        deepLink: `/reminders/${reminderId}`,
         metadata: {
           reminderId,
           source: "REMINDER_ENGINE",
@@ -279,7 +285,7 @@ async function processFollowUpEscalation(): Promise<void> {
       },
     });
 
-    // Notify the assigned user
+  // Notify the assigned user
     if (followUp.assignedToId) {
       await createNotification({
         organizationId: followUp.organizationId,
@@ -288,6 +294,8 @@ async function processFollowUpEscalation(): Promise<void> {
         message: `Follow-up "${followUp.title || "Untitled"}" for lead "${followUp.lead?.name}" is overdue.`,
         type: "WARNING",
         priority: "critical",
+        category: "LEAD",
+        action: "REMINDER",
         entityType: "LEAD",
         entityId: followUp.leadId,
         metadata: {
@@ -324,6 +332,8 @@ async function processFollowUpEscalation(): Promise<void> {
             message: `Follow-up "${followUp.title || "Untitled"}" for lead "${followUp.lead?.name}" has been escalated after 24h.`,
             type: "WARNING",
             priority: "critical",
+            category: "LEAD",
+            action: "UPDATED",
             entityType: "LEAD",
             entityId: followUp.leadId,
             metadata: {

@@ -70,6 +70,7 @@ const ENTITY_DEEP_LINKS: Record<string, (entityId: string) => string> = {
   PAYMENT: (id) => `/finance/payments/${id}`,
   PROJECT: (id) => `/projects/${id}`,
   DOCUMENT: (id) => `/documents/${id}`,
+  CONVERSATION: (id) => `/inbox/conversations/${id}`,
 };
 
 function resolveDeepLink(entityType?: string, entityId?: string, explicitDeepLink?: string) {
@@ -92,14 +93,29 @@ function computeDedupKey(userId: string, entityId: string, action: string): stri
 }
 
 export async function createNotification(input: CreateNotificationInput) {
+  // Respect the user's notification preferences unless explicitly bypassed
+  // (system/manual notifications created via POST /api/notifications set
+  // bypassPreferences: true to always deliver regardless of settings).
+  if (!input.bypassPreferences) {
+    const preferenceKey = resolveNotificationPreferenceKey(input);
+    const enabled = await isNotificationPreferenceEnabled(
+      input.userId,
+      input.organizationId,
+      preferenceKey
+    );
+    if (!enabled) {
+      return null;
+    }
+  }
+
   const deepLink = resolveDeepLink(input.entityType, input.entityId, input.deepLink);
 
-  // Only auto-compute a dedup key when we have enough identity to make one
-  // meaningful (category/action-based events). Ad-hoc/manual notifications
-  // without an entityId+action just skip dedup entirely.
+  // ---------- Deduplication ----------
   const dedupKey =
     input.dedupKey ??
-    (input.action && input.entityId ? computeDedupKey(input.userId, input.entityId, input.action) : null);
+    (input.action && input.entityId
+      ? computeDedupKey(input.userId, input.entityId, input.action)
+      : null);
 
   if (dedupKey) {
     const recentDuplicate = await prisma.notification.findFirst({
@@ -113,6 +129,75 @@ export async function createNotification(input: CreateNotificationInput) {
     }
   }
 
+  // ---------- Grouping / Aggregation (Day 2) ----------
+  // High-frequency events (WhatsApp / Email) reuse the same unread row
+  if (input.groupKey) {
+    const existing = await prisma.notification.findFirst({
+      where: {
+        userId: input.userId,
+        organizationId: input.organizationId,
+        groupKey: input.groupKey,
+        read: false,
+        archivedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (existing) {
+      const currentCount =
+        typeof existing.metadata === "object" &&
+        existing.metadata !== null &&
+        "count" in (existing.metadata as any)
+          ? Number((existing.metadata as any).count) || 1
+          : 1;
+
+      const newCount = currentCount + 1;
+
+      // Smarter title based on category
+      let newTitle = existing.title;
+      let newMessage = input.message;
+
+      if (input.category === "WHATSAPP") {
+        const senderName = input.actorName || existing.actorName || "Someone";
+        newTitle = `${senderName} sent ${newCount} new messages`;
+        newMessage = input.message; // latest message preview
+      } else if (input.category === "EMAIL") {
+        newTitle = `${newCount} new emails`;
+        newMessage = input.message;
+      }
+
+      const updated = await prisma.notification.update({
+        where: { id: existing.id },
+        data: {
+          title: newTitle,
+          message: newMessage,
+          actorId: input.actorId ?? existing.actorId,
+          actorName: input.actorName ?? existing.actorName,
+          actorAvatar: input.actorAvatar ?? existing.actorAvatar,
+          metadata: {
+            ...(typeof existing.metadata === "object" && existing.metadata !== null
+              ? (existing.metadata as object)
+              : {}),
+            count: newCount,
+            lastMessageAt: new Date().toISOString(),
+          },
+        },
+      });
+
+      // Emit real-time update
+      try {
+        const io = getIO();
+        io.to(`org:${input.organizationId}`).emit("notification.created", updated);
+        io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
+      } catch (err) {
+        // Socket not initialized — skip
+      }
+
+      return updated;
+    }
+  }
+
+  // ---------- Normal create ----------
   const notification = await prisma.notification.create({
     data: {
       organizationId: input.organizationId,
@@ -124,7 +209,9 @@ export async function createNotification(input: CreateNotificationInput) {
       entityType: input.entityType ?? null,
       entityId: input.entityId ?? null,
       deepLink,
-      metadata: input.metadata ?? undefined,
+      metadata: input.metadata
+        ? { ...input.metadata, count: 1 }
+        : { count: 1 },
       category: input.category ?? null,
       action: input.action ?? null,
       actorId: input.actorId ?? null,
@@ -135,10 +222,11 @@ export async function createNotification(input: CreateNotificationInput) {
     },
   });
 
-  // Emit real-time notification via socket
+ // Emit real-time notification via socket
   try {
     const io = getIO();
-    io.to(`org:${input.organizationId}`).emit("notification:new", notification);
+    io.to(`org:${input.organizationId}`).emit("notification.created", notification);
+    io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
   } catch (err) {
     // Socket not initialized — skip silently
   }
