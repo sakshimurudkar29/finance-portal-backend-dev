@@ -154,7 +154,10 @@ model Organization {
   financeExpenses       FinanceExpense[]
   invoices              Invoice[]
   leads                 Lead[]
-  leadScoreConfig       LeadScoreConfig?
+  leadSignals          LeadSignal[]
+  scoringConfigs       OrgScoringConfig[]
+  scoreDimensions      ScoreDimension[]
+  leadScoreSnapshots   LeadScoreSnapshot[]
   notifications         Notification[]
   notes                 Note[]
   userSettings          UserSetting[]
@@ -921,6 +924,8 @@ model Lead {
   reminders             Reminder[]
   followUps             LeadFollowUp[]
   assignmentHistory     LeadAssignmentHistory[]
+  signals               LeadSignal[]
+  scoreSnapshots        LeadScoreSnapshot[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -1897,23 +1902,118 @@ model LeadImportJob {
   @@index([startedAt])
 }
 
-model LeadScoreConfig {
+enum LeadSignalSource {
+  LEAD
+  ACTIVITY
+  EMAIL
+  MEETING
+  WEBHOOK
+  TIMELINE
+}
+
+model LeadSignal {
+  id             String           @id @default(cuid())
+  organizationId String
+  leadId         String
+  source         LeadSignalSource
+  eventType      String
+  occurredAt     DateTime
+  idempotencyKey String           @unique
+  payload        Json
+  createdAt      DateTime         @default(now())
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  evidence       ScoreFactorEvidence[]
+
+  @@index([organizationId, leadId, occurredAt])
+  @@index([organizationId, source, eventType])
+}
+
+model OrgScoringConfig {
   id             String       @id @default(cuid())
-  organizationId String       @unique
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  sourceWeights Json
-  statusWeights Json
-
-  emailWeight    Int @default(2)
-  callWeight     Int @default(5)
-  meetingWeight  Int @default(10)
-  assignedWeight Int @default(5)
-
+  organizationId String
+  version        Int
+  isActive       Boolean      @default(true)
+  sourceWeights  Json
+  statusWeights  Json
+  emailWeight    Int          @default(2)
+  callWeight     Int          @default(5)
+  meetingWeight  Int          @default(10)
+  assignedWeight Int          @default(5)
   newLeadWeight      Int      @default(10)
   agingPenaltyPerDay Int      @default(1)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dimensions     ScoreDimension[]
+  snapshots      LeadScoreSnapshot[]
+
+  @@unique([organizationId, version])
+  @@index([organizationId, isActive])
+}
+
+model ScoreDimension {
+  id             String           @id @default(cuid())
+  organizationId String
+  configId       String
+  key            String
+  label          String
+  description    String?
+  weight         Float            @default(1)
+  createdAt      DateTime         @default(now())
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  config         OrgScoringConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  evidence       ScoreFactorEvidence[]
+
+  @@unique([configId, key])
+  @@index([organizationId, key])
+}
+
+model LeadScoreSnapshot {
+  id             String           @id @default(cuid())
+  organizationId String
+  leadId         String
+  configId       String
+  totalScore     Float
+  maxScore       Float?
+  generatedAt    DateTime         @default(now())
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  config         OrgScoringConfig @relation(fields: [configId], references: [id], onDelete: Restrict)
+  suggestions    NextBestActionSuggestion[]
+  evidence       ScoreFactorEvidence[]
+
+  @@index([organizationId, leadId, generatedAt])
+  @@index([configId])
+}
+
+model NextBestActionSuggestion {
+  id          String            @id @default(cuid())
+  snapshotId  String
+  action      String
+  rationale   String
+  priority    Int               @default(0)
+  metadata    Json?
+  createdAt   DateTime          @default(now())
+  snapshot    LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId, priority])
+}
+
+model ScoreFactorEvidence {
+  id          String            @id @default(cuid())
+  snapshotId  String
+  dimensionId String?
+  signalId    String?
+  factorKey   String
+  contribution Float
+  evidence    Json
+  createdAt   DateTime          @default(now())
+  snapshot    LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  dimension   ScoreDimension?   @relation(fields: [dimensionId], references: [id], onDelete: SetNull)
+  signal      LeadSignal?       @relation(fields: [signalId], references: [id], onDelete: SetNull)
+
+  @@index([snapshotId])
+  @@index([signalId])
 }
 
 model Notification {

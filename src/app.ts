@@ -78,6 +78,7 @@ import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
+import { leadIntelligenceRouter } from "./routes/leadIntelligence";
 import "./services/webhook/webhookModuleRegistry";
 
 const app = express();
@@ -256,6 +257,7 @@ app.use("/recommendations", requireAuth, requireOrganization, recommendationRout
 app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
+app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
