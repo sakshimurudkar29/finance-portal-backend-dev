@@ -17,3 +17,5 @@ desktop.ini
 # Test scripts
 test-schema.ts
 
+
+test-intent.ts
