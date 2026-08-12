@@ -93,28 +93,38 @@ if (existingUser) {
 
 const hashedPassword = await bcrypt.hash(input.password, 10);
 
-const user = await prisma.user.create({
-  data: {
-    name: input.name,
-    email: input.email,
-    password: hashedPassword,
-    roleId: input.roleId,
-    designation: input.designation,
-    organizationId,
-  },
-});
+const employee = await prisma.$transaction(async (transaction) => {
+  const user = await transaction.user.create({
+    data: {
+      name: input.name,
+      email: input.email,
+      password: hashedPassword,
+      roleId: input.roleId,
+      designation: input.designation,
+      organizationId,
+    },
+  });
 
-const employee = await prisma.employee.create({
-  data: {
-    organizationId,
-    userId: user.id,
-    department: input.department,
-    joinDate: new Date(input.joinDate),
-    salary: input.salary,
-  },
-  include: {
-    user: true,
-  },
+  await transaction.organizationMembership.create({
+    data: {
+      organizationId,
+      userId: user.id,
+      roleId: input.roleId,
+    },
+  });
+
+  return transaction.employee.create({
+    data: {
+      organizationId,
+      userId: user.id,
+      department: input.department,
+      joinDate: new Date(input.joinDate),
+      salary: input.salary,
+    },
+    include: {
+      user: true,
+    },
+  });
 });
 
 return res.status(201).json(employee);

@@ -1,86 +1,125 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { UpdateLeadScoreConfigInput } from "../validators/lead.validator";
 
 const DEFAULT_SOURCE_WEIGHTS: Record<string, number> = {
-  Referral: 30,
-  Website: 20,
-  LinkedIn: 18,
-  Facebook: 12,
-  ColdCall: 8,
+  Referral: 30, Website: 20, LinkedIn: 18, Facebook: 12, ColdCall: 8,
 };
-
 const DEFAULT_STATUS_WEIGHTS: Record<string, number> = {
-  NEW: 10,
-  WARM: 20,
-  HOT: 30,
-  WON: 40,
-  LOST: 0,
-  DEAD: 0,
+  NEW: 10, WARM: 20, HOT: 30, WON: 40, LOST: 0, DEAD: 0,
 };
 
-export async function getLeadScoreConfig(
-  organizationId: string
-) {
-  let config = await prisma.leadScoreConfig.findUnique({
-    where: {
-      organizationId,
-    },
-  });
+export type OrgScoringConfigPayload = UpdateLeadScoreConfigInput;
+export type ScoringDimensionInput = {
+  key: string;
+  label: string;
+  description?: string;
+  weight?: number;
+};
 
-  if (!config) {
-    config = await prisma.leadScoreConfig.create({
+export type VersionedOrgScoringConfigPayload = OrgScoringConfigPayload & {
+  dimensions?: ScoringDimensionInput[];
+};
+
+const defaults = (): Required<Omit<UpdateLeadScoreConfigInput, "dimensions">> => ({
+  sourceWeights: DEFAULT_SOURCE_WEIGHTS,
+  statusWeights: DEFAULT_STATUS_WEIGHTS,
+  emailWeight: 2,
+  callWeight: 5,
+  meetingWeight: 10,
+  assignedWeight: 5,
+  newLeadWeight: 10,
+  agingPenaltyPerDay: 1,
+});
+
+const DEFAULT_DIMENSIONS: ScoringDimensionInput[] = [
+  { key: "source", label: "Lead source" },
+  { key: "engagement", label: "Engagement" },
+  { key: "age", label: "Lead freshness" },
+  { key: "status", label: "Lead status" },
+  { key: "assigned", label: "Ownership" },
+];
+
+/** Returns the single active configuration, creating version 1 on first use. */
+export async function getActiveConfig(organizationId: string) {
+  const active = await prisma.orgScoringConfig.findFirst({
+    where: { organizationId, isActive: true },
+    orderBy: { version: "desc" },
+    include: { dimensions: true },
+  });
+  if (active) return active;
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+    const current = await tx.orgScoringConfig.findFirst({
+      where: { organizationId, isActive: true },
+      orderBy: { version: "desc" },
+      include: { dimensions: true },
+    });
+    if (current) return current;
+    return tx.orgScoringConfig.create({
       data: {
         organizationId,
-        sourceWeights: DEFAULT_SOURCE_WEIGHTS,
-        statusWeights: DEFAULT_STATUS_WEIGHTS,
-        emailWeight: 2,
-        callWeight: 5,
-        meetingWeight: 10,
-        assignedWeight: 5,
-        newLeadWeight: 10,
-        agingPenaltyPerDay: 1,
+        version: 1,
+        isActive: true,
+        ...defaults(),
+        dimensions: {
+          create: DEFAULT_DIMENSIONS.map((dimension) => ({
+            ...dimension,
+            organization: { connect: { id: organizationId } },
+          })),
+        },
       },
+      include: { dimensions: true },
     });
-  }
-
-  return config;
-}
-
-export async function updateLeadScoreConfig(
-  organizationId: string,
-  input: UpdateLeadScoreConfigInput
-) {
-  await getLeadScoreConfig(organizationId);
-
-  return prisma.leadScoreConfig.update({
-    where: {
-      organizationId,
-    },
-    data: {
-      ...(input.sourceWeights !== undefined && {
-        sourceWeights: input.sourceWeights,
-      }),
-      ...(input.statusWeights !== undefined && {
-        statusWeights: input.statusWeights,
-      }),
-      ...(input.emailWeight !== undefined && {
-        emailWeight: input.emailWeight,
-      }),
-      ...(input.callWeight !== undefined && {
-        callWeight: input.callWeight,
-      }),
-      ...(input.meetingWeight !== undefined && {
-        meetingWeight: input.meetingWeight,
-      }),
-      ...(input.assignedWeight !== undefined && {
-        assignedWeight: input.assignedWeight,
-      }),
-      ...(input.newLeadWeight !== undefined && {
-        newLeadWeight: input.newLeadWeight,
-      }),
-      ...(input.agingPenaltyPerDay !== undefined && {
-        agingPenaltyPerDay: input.agingPenaltyPerDay,
-      }),
-    },
   });
 }
+
+/**
+ * Configuration is immutable after it becomes active. Each write creates the
+ * next version and atomically retires the prior active version.
+ */
+export async function createNewVersion(organizationId: string, payload: VersionedOrgScoringConfigPayload) {
+  return prisma.$transaction(async (tx) => {
+    // Serializes writes per organization so concurrent writers cannot reuse a version.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+    const previous = await tx.orgScoringConfig.findFirst({
+      where: { organizationId },
+      orderBy: { version: "desc" },
+      include: { dimensions: true },
+    });
+    const base = previous ?? defaults();
+    const next = {
+      sourceWeights: payload.sourceWeights ?? (base.sourceWeights as Prisma.InputJsonValue),
+      statusWeights: payload.statusWeights ?? (base.statusWeights as Prisma.InputJsonValue),
+      emailWeight: payload.emailWeight ?? base.emailWeight,
+      callWeight: payload.callWeight ?? base.callWeight,
+      meetingWeight: payload.meetingWeight ?? base.meetingWeight,
+      assignedWeight: payload.assignedWeight ?? base.assignedWeight,
+      newLeadWeight: payload.newLeadWeight ?? base.newLeadWeight,
+      agingPenaltyPerDay: payload.agingPenaltyPerDay ?? base.agingPenaltyPerDay,
+    };
+    await tx.orgScoringConfig.updateMany({ where: { organizationId, isActive: true }, data: { isActive: false } });
+    const dimensions = payload.dimensions ?? previous?.dimensions.map(({ key, label, description, weight }) => ({
+      key, label, description: description ?? undefined, weight,
+    })) ?? DEFAULT_DIMENSIONS;
+    return tx.orgScoringConfig.create({
+      data: {
+        organizationId,
+        version: (previous?.version ?? 0) + 1,
+        isActive: true,
+        ...next,
+        dimensions: {
+          create: dimensions.map((dimension) => ({
+            ...dimension,
+            organization: { connect: { id: organizationId } },
+          })),
+        },
+      },
+      include: { dimensions: true },
+    });
+  });
+}
+
+// Compatibility exports retained for existing lead-score routes and callers.
+export const getLeadScoreConfig = getActiveConfig;
+export const updateLeadScoreConfig = createNewVersion;

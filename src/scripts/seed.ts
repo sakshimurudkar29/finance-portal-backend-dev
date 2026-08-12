@@ -8,12 +8,14 @@ import { seedProjects } from "./seedProjects";
 import { seedClients } from "./seedClients";
 import { seedOrganization } from "./seedOrganization";
 import { seedDemoData } from "./seedDemoData";
+import { seedPermissions } from "../services/rbac/permissionSeed.service";
 
 type SeedFunction = () => Promise<void>;
 
 const seeds: Record<string, SeedFunction> = {
   organization: seedOrganization,
   roles: seedRoles,
+  permissions: seedPermissions,
   demo: seedDemoData,
   automation: seedAutomation,
   clients: seedClients,

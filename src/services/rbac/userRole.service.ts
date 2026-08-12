@@ -43,14 +43,22 @@ export async function assignRoleToUser(
   if (
     user.organizationId
   ) {
-    await prisma.organizationMembership.updateMany(
+    await prisma.organizationMembership.upsert(
       {
         where: {
-          userId,
+          organizationId_userId: {
+            organizationId:
+              user.organizationId,
+            userId,
+          },
+        },
+        update: {
+          roleId,
+        },
+        create: {
           organizationId:
             user.organizationId,
-        },
-        data: {
+          userId,
           roleId,
         },
       }

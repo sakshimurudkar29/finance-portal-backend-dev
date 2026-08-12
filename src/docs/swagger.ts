@@ -33,6 +33,38 @@ const swaggerDefinition = {
           error: { type: "string" },
         },
       },
+      LeadSignalRequest: {
+        type: "object",
+        required: ["leadId", "source", "eventType", "occurredAt", "payload"],
+        properties: {
+          leadId: { type: "string", example: "lead_123" },
+          source: { type: "string", enum: ["LEAD", "ACTIVITY", "EMAIL", "MEETING", "WEBHOOK", "TIMELINE"] },
+          eventType: { type: "string", enum: ["LEAD.CREATED", "LEAD.UPDATED", "LEAD.STATUS_CHANGED", "LEAD.ASSIGNED", "ACTIVITY.CREATED", "EMAIL.SENT", "EMAIL.RECEIVED", "EMAIL.OPENED", "EMAIL.CLICKED", "EMAIL.BOUNCED", "MEETING.SCHEDULED", "MEETING.UPDATED", "MEETING.COMPLETED", "MEETING.CANCELLED", "WEBHOOK.RECEIVED", "WEBHOOK.PROCESSED", "WEBHOOK.FAILED", "TIMELINE.ENTRY_CREATED"] },
+          occurredAt: { type: "string", format: "date-time" },
+          idempotencyKey: { type: "string", description: "Use the Idempotency-Key header where possible." },
+          payload: { type: "object", additionalProperties: true, description: "Source-native JSON payload." },
+        },
+      },
+      LeadSignalResponse: {
+        type: "object",
+        required: ["success", "data"],
+        properties: { success: { type: "boolean", example: true }, data: { type: "object", properties: { id: { type: "string" }, idempotencyKey: { type: "string" }, source: { type: "string" }, eventType: { type: "string" }, occurredAt: { type: "string", format: "date-time" } } } },
+      },
+      LeadIntelligenceResponse: {
+        type: "object",
+        required: ["leadId", "organizationId", "score", "dimensions", "nextBestActions"],
+        properties: {
+          leadId: { type: "string" }, organizationId: { type: "string" },
+          score: { type: "object", required: ["total", "configVersion", "generatedAt"], properties: { total: { type: "number" }, max: { type: "number", nullable: true }, configVersion: { type: "integer", minimum: 1 }, generatedAt: { type: "string", format: "date-time" } } },
+          dimensions: { type: "array", items: { type: "object", required: ["key", "label", "score", "evidence"], properties: { key: { type: "string" }, label: { type: "string" }, score: { type: "number" }, maxScore: { type: "number", nullable: true }, evidence: { type: "array", items: { type: "object", properties: { factorKey: { type: "string" }, contribution: { type: "number" }, evidence: { type: "object", additionalProperties: true } } } } } } },
+          nextBestActions: { type: "array", items: { type: "object", required: ["action", "rationale", "priority"], properties: { action: { type: "string" }, rationale: { type: "string" }, priority: { type: "integer" }, metadata: { type: "object", additionalProperties: true } } } },
+        },
+      },
+      OrgScoringConfig: {
+        type: "object",
+        required: ["id", "organizationId", "version", "isActive", "sourceWeights", "statusWeights", "dimensions"],
+        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
+      },
       PaginationMeta: {
         type: "object",
         properties: {
@@ -131,6 +163,7 @@ const swaggerDefinition = {
     { name: "Recommendations", description: "Strategic recommendations" },
     { name: "Dashboard", description: "Role-specific dashboard APIs" },
     { name: "Leads", description: "Lead management and workflow" },
+    { name: "Lead Intelligence", description: "Canonical CRM signals, score snapshots, and next-best actions" },
     { name: "Chat", description: "Chat sessions and messaging" },
 { name: "Contact", description: "Contact management" },
     { name: "HR", description: "Human Resource management",},

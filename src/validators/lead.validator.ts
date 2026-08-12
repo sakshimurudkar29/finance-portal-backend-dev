@@ -328,6 +328,21 @@ export const updateLeadScoreConfigSchema = z.object({
     .int()
     .min(0)
     .optional(),
+
+  dimensions: z.array(z.object({
+    key: z.string().trim().min(1).max(64),
+    label: z.string().trim().min(1).max(128),
+    description: z.string().trim().max(500).optional(),
+    weight: z.coerce.number().positive().optional(),
+  })).superRefine((dimensions, context) => {
+    const keys = new Set<string>();
+    dimensions.forEach((dimension, index) => {
+      if (keys.has(dimension.key)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [index, "key"], message: "Dimension keys must be unique." });
+      }
+      keys.add(dimension.key);
+    });
+  }).optional(),
 });
 
 export const deleteLeadSchema = z.object({

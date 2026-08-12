@@ -2696,7 +2696,7 @@ leadsRouter.get(
  *     tags:
  *       - Lead Score
  *     summary: Get lead score configuration
- *     description: Returns the lead scoring configuration for the authenticated organization.
+ *     description: Returns the active immutable, versioned scoring configuration for the authenticated organization, including its dimensions.
  *     security:
  *       - bearerAuth: []
  *     responses:
@@ -2710,7 +2710,7 @@ leadsRouter.get(
  *                 success:
  *                   type: boolean
  *                 data:
- *                   type: object
+ *                   $ref: '#/components/schemas/OrgScoringConfig'
  *       401:
  *         description: Unauthorized
  *       403:
@@ -2754,7 +2754,7 @@ leadsRouter.get(
  *     tags:
  *       - Lead Score
  *     summary: Update lead score configuration
- *     description: Updates the scoring weights for the authenticated organization.
+ *     description: Creates and activates the next immutable scoring configuration version for the authenticated organization. The prior version is retained for snapshots.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -2784,6 +2784,17 @@ leadsRouter.get(
  *                 type: integer
  *               agingPenaltyPerDay:
  *                 type: integer
+ *               dimensions:
+ *                 type: array
+ *                 description: Replaces the dimensions for the new configuration version.
+ *                 items:
+ *                   type: object
+ *                   required: [key, label]
+ *                   properties:
+ *                     key: { type: string }
+ *                     label: { type: string }
+ *                     description: { type: string }
+ *                     weight: { type: number, minimum: 0.01 }
  *     responses:
  *       200:
  *         description: Lead score configuration updated successfully.
@@ -2795,7 +2806,7 @@ leadsRouter.get(
  *                 success:
  *                   type: boolean
  *                 data:
- *                   type: object
+ *                   $ref: '#/components/schemas/OrgScoringConfig'
  *       400:
  *         description: Validation Error
  *       401:
