@@ -14,3 +14,8 @@ Thumbs.db
 desktop.ini
 .vscode/
 
+# Test scripts
+test-schema.ts
+
+
+test-intent.ts
