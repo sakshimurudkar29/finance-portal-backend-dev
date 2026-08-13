@@ -50,6 +50,29 @@ const swaggerDefinition = {
         required: ["success", "data"],
         properties: { success: { type: "boolean", example: true }, data: { type: "object", properties: { id: { type: "string" }, idempotencyKey: { type: "string" }, source: { type: "string" }, eventType: { type: "string" }, occurredAt: { type: "string", format: "date-time" } } } },
       },
+      LeadSignalEvent: {
+        type: "object",
+        description: "Durable outbox event emitted after an activity is persisted. Workers consume `lead.signal.created` asynchronously.",
+        required: ["eventType", "idempotencyKey", "status", "attempts"],
+        properties: {
+          eventType: { type: "string", example: "lead.signal.created" },
+          idempotencyKey: { type: "string", description: "SHA-256 hash of orgId, leadId, eventType, occurredAt, and sourceId." },
+          status: { type: "string", enum: ["PENDING", "PROCESSING", "PROCESSED", "DEAD_LETTER"] },
+          attempts: { type: "integer", minimum: 0, maximum: 3 },
+        },
+      },
+      FitScore: {
+        type: "object",
+        properties: {
+          score: { type: "number", minimum: 0, maximum: 100 },
+          factors: { type: "array", items: { type: "object", properties: { factor: { type: "string", enum: ["industry", "size", "location", "title", "budget"] }, contribution: { type: "number" }, maxContribution: { type: "number" }, explanation: { type: "string" } } } },
+        },
+      },
+      EngagementScore: {
+        type: "object",
+        description: "Σ activityWeight × e^(−λ × daysSince), with λ selected from the organization's cadence configuration.",
+        properties: { score: { type: "number", minimum: 0 }, lambda: { type: "number", minimum: 0 }, contributions: { type: "array", items: { type: "object" } } },
+      },
       LeadIntelligenceResponse: {
         type: "object",
         required: ["leadId", "organizationId", "score", "dimensions", "nextBestActions"],
@@ -63,7 +86,7 @@ const swaggerDefinition = {
       OrgScoringConfig: {
         type: "object",
         required: ["id", "organizationId", "version", "isActive", "sourceWeights", "statusWeights", "dimensions"],
-        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
+        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, icpCriteria: { type: "object", description: "Per-factor ICP targets and weights for industry, size, location, title, and budget." }, engagementWeights: { type: "object", additionalProperties: { type: "number" }, description: "Activity type → activityWeight." }, cadenceLambdas: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Cadence name → λ decay value." }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
       },
       PaginationMeta: {
         type: "object",

@@ -291,6 +291,9 @@ leadsRouter.post("/create-leads",
             phone: input.phone ?? null,
             email: input.email ?? null,
             company: input.company ?? null,
+            industry: input.industry ?? null,
+            companySize: input.companySize ?? null,
+            jobTitle: input.jobTitle ?? null,
             city: input.city ?? null,
             state: input.state ?? null,
             country: input.country ?? null,
@@ -749,6 +752,9 @@ leadsRouter.patch("/update-lead/:leadId",
             phone: input.phone === undefined ? current.phone : input.phone,
             email: input.email === undefined ? current.email : input.email,
             company: input.company === undefined ? current.company : input.company,
+            industry: input.industry === undefined ? current.industry : input.industry,
+            companySize: input.companySize === undefined ? current.companySize : input.companySize,
+            jobTitle: input.jobTitle === undefined ? current.jobTitle : input.jobTitle,
             city: input.city === undefined ? current.city : input.city,
             source: input.source === undefined ? current.source : input.source,
             status: input.status ?? current.status,
@@ -2754,7 +2760,7 @@ leadsRouter.get(
  *     tags:
  *       - Lead Score
  *     summary: Update lead score configuration
- *     description: Creates and activates the next immutable scoring configuration version for the authenticated organization. The prior version is retained for snapshots.
+ *     description: Creates and activates the next immutable scoring configuration version for the authenticated organization. The prior version is retained for snapshots. Use `icpCriteria` to configure industry, size, location, title, and budget, and `cadenceLambdas` to configure engagement decay by cadence.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -2784,6 +2790,20 @@ leadsRouter.get(
  *                 type: integer
  *               agingPenaltyPerDay:
  *                 type: integer
+ *               icpCriteria:
+ *                 type: object
+ *                 properties:
+ *                   industry: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   size: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   location: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   title: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   budget: { type: object, properties: { weight: { type: number }, min: { type: number }, max: { type: number } } }
+ *               engagementWeights:
+ *                 type: object
+ *                 additionalProperties: { type: number, minimum: 0 }
+ *               cadenceLambdas:
+ *                 type: object
+ *                 additionalProperties: { type: number, minimum: 0 }
  *               dimensions:
  *                 type: array
  *                 description: Replaces the dimensions for the new configuration version.

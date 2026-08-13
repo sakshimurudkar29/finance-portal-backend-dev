@@ -6,6 +6,7 @@ import {
 } from "@prisma/client";
 
 import { ImportContext } from "./types";
+import { publishActivitySignal } from "../leadSignalEvent.service";
 
 type DB = Prisma.TransactionClient;
 
@@ -105,6 +106,14 @@ async function createLeadActivitiesBatch(
       importedAt
     ),
   });
+  const occurredAt = new Date(importedAt);
+  await Promise.all(leads.map((lead) => publishActivitySignal(tx, {
+    organizationId: context.organizationId,
+    leadId: lead.id,
+    sourceId: `${context.jobId}:${lead.id}:created`,
+    occurredAt,
+    payload: { activityType: LeadActivityType.CREATED, source: "CSV_IMPORT", importJobId: context.jobId },
+  })));
 }
 // part 2
 /**
