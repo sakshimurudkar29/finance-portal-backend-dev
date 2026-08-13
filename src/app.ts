@@ -79,6 +79,7 @@ import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
+import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 
 const app = express();
@@ -410,6 +411,16 @@ if (process.env.NODE_ENV !== "test") {
     import("./services/reminderEngine.service")
       .then(({ runReminderEngine }) => runReminderEngine())
       .catch((err) => logger.error({ err }, "Reminder engine job failed"));
+  });
+}
+
+// Durable lead-intelligence outbox consumer. Individual events are claimed
+// atomically, retried with backoff, and moved to the DLQ after three attempts.
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    processLeadSignalEvents()
+      .then((count) => count > 0 && logger.info({ count }, "Lead intelligence events processed"))
+      .catch((err) => logger.error({ err }, "Lead intelligence worker failed"));
   });
 }
 

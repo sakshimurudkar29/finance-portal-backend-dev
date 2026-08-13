@@ -897,6 +897,9 @@ model Lead {
   phone                 String?
   email                 String?
   company               String?
+  industry              String?
+  companySize           String?
+  jobTitle              String?
   city                  String?
   state                 String?
   country               String?
@@ -1924,6 +1927,7 @@ model LeadSignal {
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lead           Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
   evidence       ScoreFactorEvidence[]
+  events         LeadSignalEvent[]
 
   @@index([organizationId, leadId, occurredAt])
   @@index([organizationId, source, eventType])
@@ -1942,6 +1946,9 @@ model OrgScoringConfig {
   assignedWeight Int          @default(5)
   newLeadWeight      Int      @default(10)
   agingPenaltyPerDay Int      @default(1)
+  icpCriteria        Json?
+  engagementWeights  Json?
+  cadenceLambdas     Json?
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   dimensions     ScoreDimension[]
@@ -1984,6 +1991,44 @@ model LeadScoreSnapshot {
 
   @@index([organizationId, leadId, generatedAt])
   @@index([configId])
+}
+
+enum LeadSignalEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  DEAD_LETTER
+}
+
+// Transactional outbox for durable lead.signal.created delivery.
+model LeadSignalEvent {
+  id             String                 @id @default(cuid())
+  signalId       String
+  eventType      String
+  idempotencyKey String                 @unique
+  status         LeadSignalEventStatus  @default(PENDING)
+  attempts       Int                    @default(0)
+  availableAt    DateTime               @default(now())
+  processedAt    DateTime?
+  lastError      String?
+  createdAt      DateTime               @default(now())
+  signal         LeadSignal             @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  deadLetter     LeadSignalDeadLetter?
+
+  @@unique([signalId, eventType])
+  @@index([status, availableAt])
+}
+
+model LeadSignalDeadLetter {
+  id          String          @id @default(cuid())
+  eventId     String          @unique
+  payload     Json
+  attempts    Int
+  lastError   String
+  failedAt    DateTime        @default(now())
+  event       LeadSignalEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([failedAt])
 }
 
 model NextBestActionSuggestion {

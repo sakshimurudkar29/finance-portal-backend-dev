@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import {
   NormalizedWebhookLeadPayload,
 } from "./webhookSourceMapper.service";
+import { publishActivitySignal } from "../leadSignalEvent.service";
 
 export async function findDuplicateWebhookLead(
   tx: Prisma.TransactionClient,
@@ -90,11 +91,12 @@ export async function createWebhookStatusHistory(
 
 export async function createWebhookActivities(
   tx: Prisma.TransactionClient,
+  organizationId: string,
   leadId: string,
   createdById: string,
   note: string | null
 ) {
-  await tx.leadActivity.create({
+  const created = await tx.leadActivity.create({
     data: {
       leadId,
       type: "CREATED",
@@ -102,17 +104,25 @@ export async function createWebhookActivities(
       createdById,
     },
   });
+  await publishActivitySignal(tx, {
+    organizationId, leadId, sourceId: created.id, occurredAt: created.createdAt,
+    payload: { activityType: created.type, message: created.message, source: "WEBHOOK" },
+  });
 
   if (!note) {
     return;
   }
 
-  await tx.leadActivity.create({
+  const noteActivity = await tx.leadActivity.create({
     data: {
       leadId,
       type: "NOTE_ADDED",
       message: "Webhook note added",
       createdById,
     },
+  });
+  await publishActivitySignal(tx, {
+    organizationId, leadId, sourceId: noteActivity.id, occurredAt: noteActivity.createdAt,
+    payload: { activityType: noteActivity.type, message: noteActivity.message, source: "WEBHOOK" },
   });
 }

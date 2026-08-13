@@ -31,6 +31,10 @@ export const createLeadSchema = z.object({
     .optional()
     .nullable(),
 
+  industry: z.string().trim().optional().nullable(),
+  companySize: z.string().trim().optional().nullable(),
+  jobTitle: z.string().trim().optional().nullable(),
+
   city: z
     .string()
     .trim()
@@ -182,6 +186,10 @@ export const updateLeadSchema = z.object({
     .optional()
     .nullable(),
 
+  industry: z.string().trim().optional().nullable(),
+  companySize: z.string().trim().optional().nullable(),
+  jobTitle: z.string().trim().optional().nullable(),
+
   city: z
     .string()
     .trim()
@@ -328,6 +336,16 @@ export const updateLeadScoreConfigSchema = z.object({
     .int()
     .min(0)
     .optional(),
+
+  icpCriteria: z.object({
+    industry: z.object({ weight: z.coerce.number().nonnegative().optional(), values: z.array(z.string().trim().min(1)).optional() }).optional(),
+    size: z.object({ weight: z.coerce.number().nonnegative().optional(), values: z.array(z.string().trim().min(1)).optional() }).optional(),
+    location: z.object({ weight: z.coerce.number().nonnegative().optional(), values: z.array(z.string().trim().min(1)).optional() }).optional(),
+    title: z.object({ weight: z.coerce.number().nonnegative().optional(), values: z.array(z.string().trim().min(1)).optional() }).optional(),
+    budget: z.object({ weight: z.coerce.number().nonnegative().optional(), min: z.coerce.number().nonnegative().optional(), max: z.coerce.number().nonnegative().optional() }).optional(),
+  }).optional(),
+  engagementWeights: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
+  cadenceLambdas: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
 
   dimensions: z.array(z.object({
     key: z.string().trim().min(1).max(64),

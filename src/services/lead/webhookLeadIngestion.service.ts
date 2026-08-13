@@ -1,6 +1,7 @@
 import {
   LeadActivityType,
   LeadStatus,
+  Prisma,
 } from "@prisma/client";
 import { AutomationTrigger } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -30,10 +31,11 @@ export interface ProcessWebhookLeadInput {
 }
 
 async function createLead(
+  tx: Prisma.TransactionClient,
   organizationId: string,
   payload: NormalizedWebhookLeadPayload
 ) {
-  return prisma.lead.create({
+  return tx.lead.create({
     data: {
       organizationId,
       name: payload.name,
@@ -76,6 +78,7 @@ export async function processWebhookLead(
     }
 
     const lead = await createLead(
+      tx,
       input.organizationId,
       normalized
     );
@@ -100,6 +103,7 @@ export async function processWebhookLead(
 
     await createWebhookActivities(
       tx,
+      input.organizationId,
       lead.id,
       input.createdById,
       normalized.note
