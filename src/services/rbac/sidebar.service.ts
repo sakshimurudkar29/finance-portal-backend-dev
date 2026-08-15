@@ -1,4 +1,4 @@
-import { getPermissionMap } from "./permission.service";
+import { getCachedPermissions } from "./permissionCache.service";
 
 const SIDEBAR_ITEMS = [
   {
@@ -40,7 +40,7 @@ const SIDEBAR_ITEMS = [
     key: "knowledge",
     label: "Knowledge Base",
     icon: "book-open",
-    route: "/knowledge",
+    route: "/knowledge-base",
     permission: "knowledge.view",
   },
   {
@@ -109,13 +109,14 @@ const SIDEBAR_ITEMS = [
 ];
 
 export async function getSidebarItems(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   const permissions =
-    await getPermissionMap(userId);
+    await getCachedPermissions(userId, organizationId);
 
   return SIDEBAR_ITEMS.filter(
     (item) =>
-      permissions[item.permission]
+      permissions.includes(item.permission)
   );
 }

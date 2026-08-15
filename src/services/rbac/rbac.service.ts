@@ -1,8 +1,8 @@
 import { prisma } from "../../lib/prisma";
 import {
-  getPermissionMap,
   getRolePermissions,
 } from "./permission.service";
+import { getUserPermissions } from "./requirePermission.service";
 
 export async function getUserRbacProfile(
   userId: string,
@@ -25,8 +25,16 @@ export async function getUserRbacProfile(
     return null;
   }
 
-  const permissions =
-    await getPermissionMap(userId);
+  const permissionKeys =
+    await getUserPermissions(userId, organizationId);
+
+  const permissions = permissionKeys.reduce(
+    (map, permission) => {
+      map[permission] = true;
+      return map;
+    },
+    {} as Record<string, boolean>
+  );
 
   return {
     userId,
@@ -103,14 +111,15 @@ export async function getRoleDetails(
 }
 
 export async function getModules(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   const permissions =
-    await getPermissionMap(userId);
+    await getUserPermissions(userId, organizationId);
 
   return [
     ...new Set(
-      Object.keys(permissions).map(
+      permissions.map(
         (permission) =>
           permission.split(".")[0]
       )
@@ -135,10 +144,12 @@ export async function getRoleModules(
 }
 
 export async function getVisibleModules(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   const modules = await getModules(
-    userId
+    userId,
+    organizationId
   );
 
   return modules.map((module) => ({
