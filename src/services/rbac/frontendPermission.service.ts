@@ -8,26 +8,34 @@ import {
 import {
   getModules,
 } from "./rbac.service";
+import { getUserPermissions } from "./requirePermission.service";
 
 export async function getFrontendPermissions(
   userId: string,
-  role: string
+  organizationId: string
 ) {
   const [
     sidebar,
     dashboards,
     modules,
+    permissions,
   ] =
     await Promise.all([
       getSidebarItems(
-        userId
+        userId,
+        organizationId
       ),
       getVisibleDashboards(
         userId,
-        role
+        organizationId
       ),
       getModules(
-        userId
+        userId,
+        organizationId
+      ),
+      getUserPermissions(
+        userId,
+        organizationId
       ),
     ]);
 
@@ -35,23 +43,26 @@ export async function getFrontendPermissions(
     sidebar,
     dashboards,
     modules,
+    permissions,
   };
 }
 
 export async function getFrontendSidebar(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   return getSidebarItems(
-    userId
+    userId,
+    organizationId
   );
 }
 
 export async function getFrontendDashboards(
   userId: string,
-  role: string
+  organizationId: string
 ) {
   return getDashboardPermissions(
     userId,
-    role
+    organizationId
   );
 }

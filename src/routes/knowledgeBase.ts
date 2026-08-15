@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { requirePermission } from "../middleware/permission";
 
-export const knowledgeRouter = Router();
+export const knowledgeBaseRouter = Router();
 
 const createCategorySchema = z.object({
 name: z.string(),
@@ -17,7 +18,7 @@ categoryId: z.string().optional(),
 
 /**
  * @openapi
- * /knowledge/categories:
+ * /knowledge-base/categories:
  *   post:
  *     tags:
  *       - Knowledge Base
@@ -39,7 +40,7 @@ categoryId: z.string().optional(),
  *       201:
  *         description: Category created successfully
  */
-knowledgeRouter.post("/categories", async (req, res, next) => {
+knowledgeBaseRouter.post("/categories", requirePermission("knowledge.create"), async (req, res, next) => {
 try {
 const body = createCategorySchema.parse(req.body);
 
@@ -59,7 +60,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/categories:
+ * /knowledge-base/categories:
  *   get:
  *     tags:
  *       - Knowledge Base
@@ -76,7 +77,7 @@ return next(err);
  *               items:
  *                 type: object
  */
-knowledgeRouter.get("/categories", async (req, res, next) => {
+knowledgeBaseRouter.get("/categories", requirePermission("knowledge.view"), async (req, res, next) => {
 try {
 const categories = await prisma.knowledgeCategory.findMany({
 where: {
@@ -96,7 +97,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/categories/{id}:
+ * /knowledge-base/categories/{id}:
  *   patch:
  *     tags:
  *       - Knowledge Base
@@ -124,7 +125,7 @@ return next(err);
  *       404:
  *         description: Category not found
  */
-knowledgeRouter.patch("/categories/:id", async (req, res, next) => {
+knowledgeBaseRouter.patch("/categories/:id", requirePermission("knowledge.update"), async (req, res, next) => {
 try {
 const body = createCategorySchema.partial().parse(req.body);
 
@@ -157,7 +158,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/categories/{id}:
+ * /knowledge-base/categories/{id}:
  *   delete:
  *     tags:
  *       - Knowledge Base
@@ -176,7 +177,7 @@ return next(err);
  *       404:
  *         description: Category not found
  */
-knowledgeRouter.delete("/categories/:id", async (req, res, next) => {
+knowledgeBaseRouter.delete("/categories/:id", requirePermission("knowledge.delete"), async (req, res, next) => {
 try {
 const result = await prisma.knowledgeCategory.deleteMany({
 where: {
@@ -202,7 +203,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/create:
+ * /knowledge-base/create:
  *   post:
  *     tags:
  *       - Knowledge Base
@@ -233,7 +234,7 @@ return next(err);
  *       201:
  *         description: Knowledge article created successfully
  */
-knowledgeRouter.post("/create", async (req, res, next) => {
+knowledgeBaseRouter.post("/create", requirePermission("knowledge.create"), async (req, res, next) => {
 try {
 const body = createKnowledgeSchema.parse(req.body);
 
@@ -259,7 +260,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge:
+ * /knowledge-base:
  *   get:
  *     tags:
  *       - Knowledge Base
@@ -276,7 +277,7 @@ return next(err);
  *               items:
  *                 type: object
  */
-knowledgeRouter.get("/", async (req, res, next) => {
+knowledgeBaseRouter.get("/", requirePermission("knowledge.view"), async (req, res, next) => {
 try {
 const articles = await prisma.knowledge.findMany({
 where: {
@@ -299,7 +300,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/search:
+ * /knowledge-base/search:
  *   get:
  *     tags:
  *       - Knowledge Base
@@ -317,7 +318,7 @@ return next(err);
  *       200:
  *         description: Matching knowledge articles
  */
-knowledgeRouter.get("/search", async (req, res, next) => {
+knowledgeBaseRouter.get("/search", requirePermission("knowledge.view"), async (req, res, next) => {
 try {
 const q = String(req.query.q || "");
 
@@ -353,7 +354,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/{id}:
+ * /knowledge-base/{id}:
  *   get:
  *     tags:
  *       - Knowledge Base
@@ -372,7 +373,7 @@ return next(err);
  *       404:
  *         description: Knowledge article not found
  */
-knowledgeRouter.get("/:id", async (req, res, next) => {
+knowledgeBaseRouter.get("/:id", requirePermission("knowledge.view"), async (req, res, next) => {
 try {
 const article = await prisma.knowledge.findFirst({
 where: {
@@ -393,7 +394,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/{id}:
+ * /knowledge-base/{id}:
  *   patch:
  *     tags:
  *       - Knowledge Base
@@ -429,7 +430,7 @@ return next(err);
  *       404:
  *         description: Knowledge article not found
  */
-knowledgeRouter.patch("/:id", async (req, res, next) => {
+knowledgeBaseRouter.patch("/:id", requirePermission("knowledge.update"), async (req, res, next) => {
 try {
 const body = createKnowledgeSchema.partial().parse(req.body);
 
@@ -465,7 +466,7 @@ return next(err);
 
 /**
  * @openapi
- * /knowledge/{id}:
+ * /knowledge-base/{id}:
  *   delete:
  *     tags:
  *       - Knowledge Base
@@ -484,7 +485,7 @@ return next(err);
  *       404:
  *         description: Knowledge article not found
  */
-knowledgeRouter.delete("/:id", async (req, res, next) => {
+knowledgeBaseRouter.delete("/:id", requirePermission("knowledge.delete"), async (req, res, next) => {
 try {
 const result = await prisma.knowledge.deleteMany({
 where: {

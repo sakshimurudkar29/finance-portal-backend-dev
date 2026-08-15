@@ -43,6 +43,10 @@ frontendPermissionRouter.use(
  *                   type: array
  *                   items:
  *                     type: string
+ *                 permissions:
+ *                   type: array
+ *                   items:
+ *                     type: string
  *             example:
  *               sidebar:
  *                 - key: crm
@@ -54,6 +58,9 @@ frontendPermissionRouter.use(
  *                 - crm
  *                 - reports
  *                 - analytics
+ *               permissions:
+ *                 - dashboard.view
+ *                 - crm.view
  *       401:
  *         description: Unauthorized
  */

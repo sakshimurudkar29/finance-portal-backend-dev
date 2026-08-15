@@ -96,7 +96,8 @@ export async function getModulesController(
   try {
     const result =
       await getModules(
-        req.user!.userId
+        req.user!.userId,
+        req.user!.organizationId!
       );
 
     return res.json(result);
@@ -113,7 +114,8 @@ export async function getVisibleModulesController(
   try {
     const result =
       await getVisibleModules(
-        req.user!.userId
+        req.user!.userId,
+        req.user!.organizationId!
       );
 
     return res.json(result);
