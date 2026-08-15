@@ -6,7 +6,7 @@ import {
   computeConversionScores,
   computeRevenueDrivers,
 } from "../services/analyticsService";
-import { requireAuth, requireOrganization } from "../middleware/auth";
+import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
 import { requirePermission } from "../middleware/permission";
 import { fetchOvernightDashboardContext, fetchMetricComparisons, fetchWeeklyBriefingKpis } from "../services/dashboardDataService";
 import { generateMorningBriefing, generateWeeklyBriefing } from "../services/ai/dashboardBriefingService";
