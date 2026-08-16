@@ -1,4 +1,5 @@
 import { LeadStatus } from "@prisma/client";
+import { computeDecay, resolveCadenceValue } from "../services/decay.service";
 
 export type ScoreConfig = {
   sourceWeights: Record<string, number>;
@@ -9,6 +10,7 @@ export type ScoreConfig = {
   assignedWeight: number;
   newLeadWeight: number;
   agingPenaltyPerDay: number;
+  cadenceLambdas?: Record<string, number>;
 };
 
 export type LeadScoreInput = {
@@ -69,11 +71,10 @@ function calculateAgeScore(
     )
   );
 
-  return Math.max(
-    config.newLeadWeight -
-      ageInDays * config.agingPenaltyPerDay,
-    0
-  );
+  // Retained agingPenaltyPerDay only for legacy configurations; new versions
+  // select their freshness decay from cadenceLambdas (default cadence: weekly).
+  const lambda = resolveCadenceValue(config.cadenceLambdas, "freshness", config.agingPenaltyPerDay);
+  return computeDecay(config.newLeadWeight, ageInDays, lambda);
 }
 
 function calculateAssignmentScore(
