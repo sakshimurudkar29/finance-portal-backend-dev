@@ -61,6 +61,7 @@ import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
+import { aiExtractionRouter } from "./routes/aiExtraction";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -291,6 +292,7 @@ app.use("/webhooks", webhookRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
+app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 

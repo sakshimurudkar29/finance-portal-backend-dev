@@ -1,0 +1,88 @@
+import { Router } from "express";
+import { z } from "zod";
+import { AppError } from "../shared/error";
+import { riskExtractionService } from "../services/ai/riskExtraction.service";
+import { timelineExtractionService } from "../services/ai/timelineExtraction.service";
+
+export const aiExtractionRouter = Router();
+
+const extractBodySchema = z.object({
+  sourceText: z.string().min(1),
+  sourceType: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"]),
+});
+
+/**
+ * @openapi
+ * /ai/risks/extract:
+ *   post:
+ *     tags: [AI Extraction]
+ *     summary: Ad-hoc risk extraction (not persisted)
+ *     description: Runs risk extraction on arbitrary text without saving results to any lead.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceText, sourceType]
+ *             properties:
+ *               sourceText:
+ *                 type: string
+ *               sourceType:
+ *                 type: string
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *     responses:
+ *       200:
+ *         description: Extracted risks
+ *       400:
+ *         description: Validation error
+ */
+aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
+  try {
+    const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+    const risks = await riskExtractionService.extractRisks(sourceText, sourceType);
+    return res.status(200).json({ risks });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /ai/timeline/extract:
+ *   post:
+ *     tags: [AI Extraction]
+ *     summary: Ad-hoc timeline extraction (not persisted)
+ *     description: Runs timeline extraction on arbitrary text without saving results to any lead.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceText, sourceType]
+ *             properties:
+ *               sourceText:
+ *                 type: string
+ *               sourceType:
+ *                 type: string
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *     responses:
+ *       200:
+ *         description: Extracted timeline (or null if none found)
+ *       400:
+ *         description: Validation error
+ */
+aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
+  try {
+    const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+    const timeline = await timelineExtractionService.extractTimeline(sourceText, sourceType);
+    return res.status(200).json({ timeline });
+  } catch (err) {
+    return next(err);
+  }
+});

@@ -197,6 +197,7 @@ const swaggerDefinition = {
     { name: "Notes", description: "Personal notes management" },
     { name: "Settings", description: "Per-user application preferences" },
     { name: "Templates", description: "Email template management" },
+    { name: "AI Extraction", description: "Ad-hoc and lead-scoped AI risk/timeline extraction (B-12 Risk Engine)" },
   ],
 };
 
