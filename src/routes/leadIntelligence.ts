@@ -93,7 +93,7 @@ leadIntelligenceRouter.get("/:leadId", async (req, res, next) => {
  * /lead-intelligence/{leadId}/score-preview:
  *   get:
  *     tags: [Lead Intelligence]
- *     summary: Preview current ICP fit and engagement scores without persisting a snapshot
+ *     summary: Preview ICP fit, engagement, intent, momentum, and risk without persisting a snapshot
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: path
@@ -120,12 +120,15 @@ leadIntelligenceRouter.get("/:leadId", async (req, res, next) => {
  *                     total: { type: number, minimum: 0, maximum: 100 }
  *                     fit: { $ref: '#/components/schemas/FitScore' }
  *                     engagement: { $ref: '#/components/schemas/EngagementScore' }
+ *                     intent: { $ref: '#/components/schemas/IntentScore' }
+ *                     momentum: { $ref: '#/components/schemas/MomentumScore' }
+ *                     risk: { $ref: '#/components/schemas/RiskScore' }
  */
 leadIntelligenceRouter.get("/:leadId/score-preview", async (req, res, next) => {
   try {
     const cadence = typeof req.query.cadence === "string" ? req.query.cadence : undefined;
     const scoring = await scoreLeadIntelligence(req.user!.organizationId!, req.params.leadId, cadence);
-    return res.json({ success: true, data: { total: scoring.total, fit: scoring.fit, engagement: scoring.engagement, configVersion: scoring.configVersion } });
+    return res.json({ success: true, data: { total: scoring.total, fit: scoring.fit, engagement: scoring.engagement, intent: scoring.intent, momentum: scoring.momentum, risk: scoring.risk, configVersion: scoring.configVersion } });
   } catch (error) {
     if (error instanceof Error && error.message === "Lead not found") return next(AppError.notFound(error.message));
     return next(error);

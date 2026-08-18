@@ -33,6 +33,9 @@ const defaults = (): Required<Omit<UpdateLeadScoreConfigInput, "dimensions">> =>
   icpCriteria: {},
   engagementWeights: {},
   cadenceLambdas: {},
+  cadenceThresholds: { daily: 3, weekly: 7, monthly: 30 },
+  riskRules: {},
+  aiConfidenceThreshold: 0.7,
 });
 
 const DEFAULT_DIMENSIONS: ScoringDimensionInput[] = [
@@ -103,6 +106,9 @@ export async function createNewVersion(organizationId: string, payload: Versione
       icpCriteria: payload.icpCriteria ?? (previous?.icpCriteria as Prisma.InputJsonValue | null) ?? undefined,
       engagementWeights: payload.engagementWeights ?? (previous?.engagementWeights as Prisma.InputJsonValue | null) ?? undefined,
       cadenceLambdas: payload.cadenceLambdas ?? (previous?.cadenceLambdas as Prisma.InputJsonValue | null) ?? undefined,
+      cadenceThresholds: payload.cadenceThresholds ?? (previous?.cadenceThresholds as Prisma.InputJsonValue | null) ?? undefined,
+      riskRules: payload.riskRules ?? (previous?.riskRules as Prisma.InputJsonValue | null) ?? undefined,
+      aiConfidenceThreshold: payload.aiConfidenceThreshold ?? previous?.aiConfidenceThreshold ?? base.aiConfidenceThreshold,
     };
     await tx.orgScoringConfig.updateMany({ where: { organizationId, isActive: true }, data: { isActive: false } });
     const dimensions = payload.dimensions ?? previous?.dimensions.map(({ key, label, description, weight }) => ({

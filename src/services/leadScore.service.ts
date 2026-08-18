@@ -86,6 +86,7 @@ const callCount =
         config.newLeadWeight,
       agingPenaltyPerDay:
         config.agingPenaltyPerDay,
+      cadenceLambdas: config.cadenceLambdas as Record<string, number> | undefined,
     }
   );
 }
@@ -169,6 +170,7 @@ export async function getLeadScores(
               config.newLeadWeight,
             agingPenaltyPerDay:
               config.agingPenaltyPerDay,
+            cadenceLambdas: config.cadenceLambdas as Record<string, number> | undefined,
           }
         );
 

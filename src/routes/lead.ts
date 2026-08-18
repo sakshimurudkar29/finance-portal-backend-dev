@@ -2822,6 +2822,17 @@ leadsRouter.get(
  *               cadenceLambdas:
  *                 type: object
  *                 additionalProperties: { type: number, minimum: 0 }
+ *               cadenceThresholds:
+ *                 type: object
+ *                 description: Inactivity thresholds in days, keyed by cadence (for example weekly: 7).
+ *                 additionalProperties: { type: number, minimum: 1 }
+ *               riskRules:
+ *                 type: object
+ *                 description: Optional deterministic risk-rule weights.
+ *               aiConfidenceThreshold:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 1
  *               dimensions:
  *                 type: array
  *                 description: Replaces the dimensions for the new configuration version.

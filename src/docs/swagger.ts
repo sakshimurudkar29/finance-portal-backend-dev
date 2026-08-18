@@ -73,6 +73,21 @@ const swaggerDefinition = {
         description: "Σ activityWeight × e^(−λ × daysSince), with λ selected from the organization's cadence configuration.",
         properties: { score: { type: "number", minimum: 0 }, lambda: { type: "number", minimum: 0 }, contributions: { type: "array", items: { type: "object" } } },
       },
+      IntentScore: {
+        type: "object",
+        description: "Blends page views, pricing checks, and demo requests with qualified AI intent evidence.",
+        properties: { score: { type: "number", minimum: 0, maximum: 100 }, deterministicScore: { type: "number" }, aiContribution: { type: "number" }, acceptedAiEvidence: { type: "array", items: { type: "object" } }, reasons: { type: "array", items: { type: "string" } } },
+      },
+      MomentumScore: {
+        type: "object",
+        description: "Latest 7-day velocity against prior 7 days; Rising > +0.15, Falling < -0.15, otherwise Stable.",
+        properties: { trend: { type: "string", enum: ["Rising", "Falling", "Stable"] }, velocity: { type: "number" }, change: { type: "number" }, recentSignals: { type: "integer" }, priorSignals: { type: "integer" } },
+      },
+      RiskScore: {
+        type: "object",
+        description: "Inactivity, negative sentiment, missed follow-ups, and qualifying AI risk evidence.",
+        properties: { score: { type: "number", minimum: 0, maximum: 100 }, level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] }, reasons: { type: "array", items: { type: "string" } }, deterministicScore: { type: "number" }, aiContribution: { type: "number" } },
+      },
       LeadIntelligenceResponse: {
         type: "object",
         required: ["leadId", "organizationId", "score", "dimensions", "nextBestActions"],
@@ -86,7 +101,7 @@ const swaggerDefinition = {
       OrgScoringConfig: {
         type: "object",
         required: ["id", "organizationId", "version", "isActive", "sourceWeights", "statusWeights", "dimensions"],
-        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, icpCriteria: { type: "object", description: "Per-factor ICP targets and weights for industry, size, location, title, and budget." }, engagementWeights: { type: "object", additionalProperties: { type: "number" }, description: "Activity type → activityWeight." }, cadenceLambdas: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Cadence name → λ decay value." }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
+        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, icpCriteria: { type: "object" }, engagementWeights: { type: "object", additionalProperties: { type: "number" } }, cadenceLambdas: { type: "object", additionalProperties: { type: "number", minimum: 0 } }, cadenceThresholds: { type: "object", additionalProperties: { type: "number", minimum: 1 } }, riskRules: { type: "object" }, aiConfidenceThreshold: { type: "number", minimum: 0, maximum: 1 }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
       },
       PaginationMeta: {
         type: "object",
