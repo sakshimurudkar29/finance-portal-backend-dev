@@ -7,6 +7,7 @@ import {
   computeRevenueDrivers,
 } from "../services/analyticsService";
 import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
+import { requirePermission } from "../middleware/permission";
 import { fetchOvernightDashboardContext, fetchMetricComparisons, fetchWeeklyBriefingKpis } from "../services/dashboardDataService";
 import { generateMorningBriefing, generateWeeklyBriefing } from "../services/ai/dashboardBriefingService";
 import { generateDashboardAnomalies } from "../services/ai/dashboardAnomalyService";
@@ -25,11 +26,11 @@ export const dashboardRouter = Router();
  *       200:
  *         description: CEO dashboard data
  *       403:
- *         description: Insufficient role
+ *         description: Missing dashboard.view permission
  */
 dashboardRouter.get(
   "/ceo",
-  requireRole(["CEO", "ADMIN"]),
+  requirePermission("dashboard.view"),
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;
@@ -75,11 +76,11 @@ dashboardRouter.get(
  *       200:
  *         description: CFO dashboard data
  *       403:
- *         description: Insufficient role
+ *         description: Missing dashboard.view permission
  */
 dashboardRouter.get(
   "/cfo",
-  requireRole(["CFO", "ADMIN"]),
+  requirePermission("dashboard.view"),
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;
@@ -121,11 +122,11 @@ dashboardRouter.get(
  *       200:
  *         description: Sales dashboard data
  *       403:
- *         description: Insufficient role
+ *         description: Missing dashboard.view permission
  */
 dashboardRouter.get(
   "/sales",
-  requireRole(["SALES_HEAD", "ADMIN"]),
+  requirePermission("dashboard.view"),
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;
@@ -158,11 +159,11 @@ dashboardRouter.get(
  *       200:
  *         description: Operations dashboard data
  *       403:
- *         description: Insufficient role
+ *         description: Missing dashboard.view permission
  */
 dashboardRouter.get(
   "/operations",
-  requireRole(["OPERATIONS_HEAD", "ADMIN"]),
+  requirePermission("dashboard.view"),
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;

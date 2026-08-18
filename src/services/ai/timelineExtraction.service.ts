@@ -3,7 +3,9 @@ import { timelineSchema, TimelineExtraction } from "./validators/leadIntelligenc
 
 export class TimelineExtractionService {
   /**
-   * Analyzes communication transcripts to extract purchase/decision timelines.
+   * Analyzes communication transcripts (email, call, whatsapp, etc.) to extract
+   * the purchase/decision timeline. Uses Groq to parse the raw text and bind
+   * it to our strict timelineSchema.
    * Normalizes explicit dates to ISO format and implied timelines to relative periods.
    */
   public async extractTimeline(
@@ -44,7 +46,7 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
     });
 
     const rawResponse = response.choices[0]?.message?.content;
-    
+
     if (!rawResponse) {
       throw new Error("Failed to get a response from Groq.");
     }
@@ -53,12 +55,31 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
       const parsedJson = JSON.parse(rawResponse);
       
       // If the LLM returns an empty object (no timeline detected), return null
-      if (Object.keys(parsedJson).length === 0 || (!parsedJson.isoDate && !parsedJson.relativePeriod)) {
+      if (parsedJson === null || Object.keys(parsedJson).length === 0 || (!parsedJson.isoDate && !parsedJson.relativePeriod)) {
+        return null;
+      }
+
+      // Some LLMs wrap the object under a key (e.g. {"timeline": {...}}) even
+      // in json_object mode — unwrap if the top-level doesn't match our shape.
+      let candidate = parsedJson;
+      if (
+        typeof parsedJson === "object" &&
+        parsedJson !== null &&
+        !("evidence" in parsedJson) &&
+        !("confidence" in parsedJson)
+      ) {
+        const keys = Object.keys(parsedJson);
+        if (keys.length === 1 && typeof parsedJson[keys[0]] === "object") {
+          candidate = parsedJson[keys[0]];
+        }
+      }
+
+      if (candidate === null || (Object.keys(candidate).length === 0)) {
         return null;
       }
 
       // Validate against the timeline Zod schema
-      const validatedData = timelineSchema.parse(parsedJson);
+      const validatedData = timelineSchema.parse(candidate);
       
       // Post-processing: Intercept low confidence timelines
       if (validatedData.confidence < 0.6) {

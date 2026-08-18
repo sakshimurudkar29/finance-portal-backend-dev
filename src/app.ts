@@ -12,9 +12,10 @@ import { paymentRouter } from "./routes/payment";
 import { runPaymentRecoveryJob } from "./services/payment/paymentRecovery.service";
 import { expenseRouter } from "./routes/finance/expense";
 import { crmRouter } from "./routes/crm";
-import { knowledgeRouter } from "./routes/knowledge";
+import { knowledgeBaseRouter } from "./routes/knowledgeBase";
 import { clientPortalRouter } from "./routes/clientPortal";
 import { requireAuth, requireOrganization, requireRole, } from "./middleware/auth";
+import { requirePermission } from "./middleware/permission";
 import { authRouter } from "./routes/auth";
 import { ingestionRouter } from "./routes/ingestion";
 import { analyticsRouter } from "./routes/analytics";
@@ -60,6 +61,7 @@ import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
+import { aiExtractionRouter } from "./routes/aiExtraction";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -79,6 +81,7 @@ import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
+import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 
 const app = express();
@@ -254,7 +257,13 @@ app.use("/organizations", requireAuth, organizationsRouter);
 app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
 app.use("/analytics", requireAuth, requireOrganization, analyticsRouter);
 app.use("/recommendations", requireAuth, requireOrganization, recommendationRouter);
-app.use("/dashboard", requireAuth, requireOrganization, dashboardRouter);
+app.use(
+  "/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
@@ -283,6 +292,7 @@ app.use("/webhooks", webhookRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
+app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 
@@ -366,7 +376,7 @@ app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTempla
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
-app.use("/knowledge", requireAuth, requireOrganization, knowledgeRouter);
+app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
@@ -410,6 +420,16 @@ if (process.env.NODE_ENV !== "test") {
     import("./services/reminderEngine.service")
       .then(({ runReminderEngine }) => runReminderEngine())
       .catch((err) => logger.error({ err }, "Reminder engine job failed"));
+  });
+}
+
+// Durable lead-intelligence outbox consumer. Individual events are claimed
+// atomically, retried with backoff, and moved to the DLQ after three attempts.
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    processLeadSignalEvents()
+      .then((count) => count > 0 && logger.info({ count }, "Lead intelligence events processed"))
+      .catch((err) => logger.error({ err }, "Lead intelligence worker failed"));
   });
 }
 

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { LEAD_SIGNAL_EVENT_TYPES, LEAD_SIGNAL_SOURCES, LeadSignalEventType } from "../contracts/leadSignal.contract";
 import { AppError } from "../shared/error";
-import { createLeadIntelligenceSnapshot } from "../services/leadIntelligence.service";
+import { getLatestLeadIntelligenceSnapshot, scoreLeadIntelligence } from "../services/leadIntelligence.service";
 import { DuplicateLeadSignalError, persistLeadSignal } from "../services/leadSignal.service";
 
 export const leadIntelligenceRouter = Router();
@@ -22,7 +22,7 @@ const signalSchema = z.object({
  *   post:
  *     tags: [Lead Intelligence]
  *     summary: Persist a canonical CRM lead signal
- *     description: Accepts the frozen LEAD, ACTIVITY, EMAIL, MEETING, WEBHOOK, or TIMELINE signal envelope. `eventType` must be source-qualified, such as `EMAIL.RECEIVED`.
+ *     description: Accepts the frozen LEAD, ACTIVITY, EMAIL, MEETING, WEBHOOK, or TIMELINE signal envelope. `eventType` must be source-qualified, such as `EMAIL.RECEIVED`. Activity persistence emits the durable `lead.signal.created` outbox event automatically; this endpoint only persists a canonical signal.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: header
@@ -67,7 +67,7 @@ leadIntelligenceRouter.post("/signals", async (req, res, next) => {
  * /lead-intelligence/{leadId}:
  *   get:
  *     tags: [Lead Intelligence]
- *     summary: Generate a versioned intelligence snapshot for a lead
+ *     summary: Get the latest valid worker-produced intelligence snapshot
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: path
@@ -76,12 +76,59 @@ leadIntelligenceRouter.post("/signals", async (req, res, next) => {
  *         schema: { type: string }
  *     responses:
  *       200: { description: Intelligence snapshot, content: { application/json: { schema: { $ref: '#/components/schemas/LeadIntelligenceResponse' } } } }
- *       404: { description: Lead not found }
+ *       404: { description: No snapshot has been produced for this lead }
  */
 leadIntelligenceRouter.get("/:leadId", async (req, res, next) => {
   try {
-    const data = await createLeadIntelligenceSnapshot(req.user!.organizationId!, req.params.leadId);
+    const data = await getLatestLeadIntelligenceSnapshot(req.user!.organizationId!, req.params.leadId);
     return res.json({ success: true, data });
+  } catch (error) {
+    if (error instanceof Error && (error.message === "Lead not found" || error.message === "Lead intelligence snapshot not found")) return next(AppError.notFound(error.message));
+    return next(error);
+  }
+});
+
+/**
+ * @openapi
+ * /lead-intelligence/{leadId}/score-preview:
+ *   get:
+ *     tags: [Lead Intelligence]
+ *     summary: Preview ICP fit, engagement, intent, momentum, and risk without persisting a snapshot
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: leadId
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: cadence
+ *         required: false
+ *         schema: { type: string, example: weekly }
+ *         description: Cadence whose configured λ is used. Defaults to weekly.
+ *     responses:
+ *       200:
+ *         description: Current calculated score preview.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     total: { type: number, minimum: 0, maximum: 100 }
+ *                     fit: { $ref: '#/components/schemas/FitScore' }
+ *                     engagement: { $ref: '#/components/schemas/EngagementScore' }
+ *                     intent: { $ref: '#/components/schemas/IntentScore' }
+ *                     momentum: { $ref: '#/components/schemas/MomentumScore' }
+ *                     risk: { $ref: '#/components/schemas/RiskScore' }
+ */
+leadIntelligenceRouter.get("/:leadId/score-preview", async (req, res, next) => {
+  try {
+    const cadence = typeof req.query.cadence === "string" ? req.query.cadence : undefined;
+    const scoring = await scoreLeadIntelligence(req.user!.organizationId!, req.params.leadId, cadence);
+    return res.json({ success: true, data: { total: scoring.total, fit: scoring.fit, engagement: scoring.engagement, intent: scoring.intent, momentum: scoring.momentum, risk: scoring.risk, configVersion: scoring.configVersion } });
   } catch (error) {
     if (error instanceof Error && error.message === "Lead not found") return next(AppError.notFound(error.message));
     return next(error);

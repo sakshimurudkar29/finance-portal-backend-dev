@@ -50,6 +50,44 @@ const swaggerDefinition = {
         required: ["success", "data"],
         properties: { success: { type: "boolean", example: true }, data: { type: "object", properties: { id: { type: "string" }, idempotencyKey: { type: "string" }, source: { type: "string" }, eventType: { type: "string" }, occurredAt: { type: "string", format: "date-time" } } } },
       },
+      LeadSignalEvent: {
+        type: "object",
+        description: "Durable outbox event emitted after an activity is persisted. Workers consume `lead.signal.created` asynchronously.",
+        required: ["eventType", "idempotencyKey", "status", "attempts"],
+        properties: {
+          eventType: { type: "string", example: "lead.signal.created" },
+          idempotencyKey: { type: "string", description: "SHA-256 hash of orgId, leadId, eventType, occurredAt, and sourceId." },
+          status: { type: "string", enum: ["PENDING", "PROCESSING", "PROCESSED", "DEAD_LETTER"] },
+          attempts: { type: "integer", minimum: 0, maximum: 3 },
+        },
+      },
+      FitScore: {
+        type: "object",
+        properties: {
+          score: { type: "number", minimum: 0, maximum: 100 },
+          factors: { type: "array", items: { type: "object", properties: { factor: { type: "string", enum: ["industry", "size", "location", "title", "budget"] }, contribution: { type: "number" }, maxContribution: { type: "number" }, explanation: { type: "string" } } } },
+        },
+      },
+      EngagementScore: {
+        type: "object",
+        description: "Σ activityWeight × e^(−λ × daysSince), with λ selected from the organization's cadence configuration.",
+        properties: { score: { type: "number", minimum: 0 }, lambda: { type: "number", minimum: 0 }, contributions: { type: "array", items: { type: "object" } } },
+      },
+      IntentScore: {
+        type: "object",
+        description: "Blends page views, pricing checks, and demo requests with qualified AI intent evidence.",
+        properties: { score: { type: "number", minimum: 0, maximum: 100 }, deterministicScore: { type: "number" }, aiContribution: { type: "number" }, acceptedAiEvidence: { type: "array", items: { type: "object" } }, reasons: { type: "array", items: { type: "string" } } },
+      },
+      MomentumScore: {
+        type: "object",
+        description: "Latest 7-day velocity against prior 7 days; Rising > +0.15, Falling < -0.15, otherwise Stable.",
+        properties: { trend: { type: "string", enum: ["Rising", "Falling", "Stable"] }, velocity: { type: "number" }, change: { type: "number" }, recentSignals: { type: "integer" }, priorSignals: { type: "integer" } },
+      },
+      RiskScore: {
+        type: "object",
+        description: "Inactivity, negative sentiment, missed follow-ups, and qualifying AI risk evidence.",
+        properties: { score: { type: "number", minimum: 0, maximum: 100 }, level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] }, reasons: { type: "array", items: { type: "string" } }, deterministicScore: { type: "number" }, aiContribution: { type: "number" } },
+      },
       LeadIntelligenceResponse: {
         type: "object",
         required: ["leadId", "organizationId", "score", "dimensions", "nextBestActions"],
@@ -63,7 +101,7 @@ const swaggerDefinition = {
       OrgScoringConfig: {
         type: "object",
         required: ["id", "organizationId", "version", "isActive", "sourceWeights", "statusWeights", "dimensions"],
-        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
+        properties: { id: { type: "string" }, organizationId: { type: "string" }, version: { type: "integer", minimum: 1 }, isActive: { type: "boolean" }, sourceWeights: { type: "object", additionalProperties: { type: "integer" } }, statusWeights: { type: "object", additionalProperties: { type: "integer" } }, icpCriteria: { type: "object" }, engagementWeights: { type: "object", additionalProperties: { type: "number" } }, cadenceLambdas: { type: "object", additionalProperties: { type: "number", minimum: 0 } }, cadenceThresholds: { type: "object", additionalProperties: { type: "number", minimum: 1 } }, riskRules: { type: "object" }, aiConfidenceThreshold: { type: "number", minimum: 0, maximum: 1 }, dimensions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, description: { type: "string", nullable: true }, weight: { type: "number" } } } } },
       },
       PaginationMeta: {
         type: "object",
@@ -174,6 +212,7 @@ const swaggerDefinition = {
     { name: "Notes", description: "Personal notes management" },
     { name: "Settings", description: "Per-user application preferences" },
     { name: "Templates", description: "Email template management" },
+    { name: "AI Extraction", description: "Ad-hoc and lead-scoped AI risk/timeline extraction (B-12 Risk Engine)" },
   ],
 };
 

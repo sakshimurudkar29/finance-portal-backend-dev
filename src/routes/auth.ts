@@ -13,6 +13,7 @@ import {
 } from "../middleware/auth";
 import { authRateLimiter } from "../middleware/rateLimit";
 import { AppError, ErrorCode } from "../shared/error";
+import { getUserPermissions } from "../services/rbac/requirePermission.service";
 
 export const authRouter = Router();
 
@@ -376,12 +377,37 @@ authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Current user profile
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [id, email, name, role, organizationId, permissions]
+ *               properties:
+ *                 id:
+ *                   type: string
+ *                 email:
+ *                   type: string
+ *                   format: email
+ *                 name:
+ *                   type: string
+ *                 role:
+ *                   type: string
+ *                 organizationId:
+ *                   type: string
+ *                   nullable: true
+ *                 permissions:
+ *                   type: array
+ *                   description: Permissions assigned through the user's active role in the current organization.
+ *                   items:
+ *                     type: string
+ *                   example: [dashboard.view, crm.view, knowledge.view]
  *       401:
  *         description: Unauthorized
  */
 authRouter.get("/me", requireAuth, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({
+    const [user, permissions] = await Promise.all([
+      prisma.user.findUnique({
       where: { id: req.user!.userId },
       select: {
         id: true,
@@ -421,7 +447,11 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
           },
         },
       },
-    });
+      }),
+      req.user!.organizationId
+        ? getUserPermissions(req.user!.userId, req.user!.organizationId)
+        : Promise.resolve([]),
+    ]);
     if (!user) {
       return next(new AppError(ErrorCode.USER_NOT_FOUND, "User not found.", 404));
     }
@@ -433,6 +463,7 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
       organizationId: user.organizationId,
       avatarUrl: user.avatarUrl ?? null,
       organizationName: user.organization?.name ?? null,
+      permissions,
       memberships: user.memberships.map((membership) => ({
         id: membership.id,
         role: membership.role.name,

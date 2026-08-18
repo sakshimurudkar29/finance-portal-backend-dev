@@ -15,6 +15,8 @@ import { upload } from "../middleware/upload";
 import { validateImportUpload } from "../middleware/validateImportUpload";
 import { runAutomation } from "../services/automation.service";
 import { notifyLeadAssigned, notifyLeadConverted } from "../services/notificationEvent.service";
+import { extractAndPersistRisksBackground, extractAndPersistRisks, getSavedRisks } from "../services/ai/riskPersistence.service";
+import { extractAndPersistTimeline, getSavedTimeline } from "../services/ai/timelinePersistence.service";
 import { createLeadSchema } from "../validators/lead.validator";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
@@ -291,6 +293,9 @@ leadsRouter.post("/create-leads",
             phone: input.phone ?? null,
             email: input.email ?? null,
             company: input.company ?? null,
+            industry: input.industry ?? null,
+            companySize: input.companySize ?? null,
+            jobTitle: input.jobTitle ?? null,
             city: input.city ?? null,
             state: input.state ?? null,
             country: input.country ?? null,
@@ -749,6 +754,9 @@ leadsRouter.patch("/update-lead/:leadId",
             phone: input.phone === undefined ? current.phone : input.phone,
             email: input.email === undefined ? current.email : input.email,
             company: input.company === undefined ? current.company : input.company,
+            industry: input.industry === undefined ? current.industry : input.industry,
+            companySize: input.companySize === undefined ? current.companySize : input.companySize,
+            jobTitle: input.jobTitle === undefined ? current.jobTitle : input.jobTitle,
             city: input.city === undefined ? current.city : input.city,
             source: input.source === undefined ? current.source : input.source,
             status: input.status ?? current.status,
@@ -1415,6 +1423,22 @@ leadsRouter.post("/:id/follow-up", async (req: Request, res: Response, next: Nex
 
       return followUp;
     });
+
+    // Fire-and-forget risk extraction on any notes captured in this follow-up.
+    // Never blocks or fails the follow-up creation itself.
+    const transcript = [input.callNotes, input.meetingNotes, input.summary]
+      .filter(Boolean)
+      .join("\n\n");
+
+   if (transcript) {
+      const sourceType = input.callNotes ? "CALL" : input.meetingNotes ? "MEETING" : "OTHER";
+      extractAndPersistRisksBackground({
+        organizationId,
+        leadId: lead.id,
+        sourceText: transcript,
+        sourceType,
+      });
+    }
 
     return res.status(201).json(created);
   } catch (err) {
@@ -2754,7 +2778,7 @@ leadsRouter.get(
  *     tags:
  *       - Lead Score
  *     summary: Update lead score configuration
- *     description: Creates and activates the next immutable scoring configuration version for the authenticated organization. The prior version is retained for snapshots.
+ *     description: Creates and activates the next immutable scoring configuration version for the authenticated organization. The prior version is retained for snapshots. Use `icpCriteria` to configure industry, size, location, title, and budget, and `cadenceLambdas` to configure engagement decay by cadence.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -2784,6 +2808,31 @@ leadsRouter.get(
  *                 type: integer
  *               agingPenaltyPerDay:
  *                 type: integer
+ *               icpCriteria:
+ *                 type: object
+ *                 properties:
+ *                   industry: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   size: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   location: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   title: { type: object, properties: { weight: { type: number }, values: { type: array, items: { type: string } } } }
+ *                   budget: { type: object, properties: { weight: { type: number }, min: { type: number }, max: { type: number } } }
+ *               engagementWeights:
+ *                 type: object
+ *                 additionalProperties: { type: number, minimum: 0 }
+ *               cadenceLambdas:
+ *                 type: object
+ *                 additionalProperties: { type: number, minimum: 0 }
+ *               cadenceThresholds:
+ *                 type: object
+ *                 description: Inactivity thresholds in days, keyed by cadence (for example weekly: 7).
+ *                 additionalProperties: { type: number, minimum: 1 }
+ *               riskRules:
+ *                 type: object
+ *                 description: Optional deterministic risk-rule weights.
+ *               aiConfidenceThreshold:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 1
  *               dimensions:
  *                 type: array
  *                 description: Replaces the dimensions for the new configuration version.
@@ -4410,4 +4459,203 @@ leadsRouter.get(
       return next(error);
     }
   }
-);
+);const extractParamsSchema = z.object({
+  sourceText: z.string().min(1),
+  sourceType: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"]),
+});
+
+/**
+ * @openapi
+ * /leads/{id}/risks/extract:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Extract and save risks for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceText, sourceType]
+ *             properties:
+ *               sourceText:
+ *                 type: string
+ *               sourceType:
+ *                 type: string
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *     responses:
+ *       201:
+ *         description: Risks extracted and saved
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/risks/extract", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+    const { sourceText, sourceType } = extractParamsSchema.parse(req.body);
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const risks = await extractAndPersistRisks({
+      organizationId,
+      leadId: id,
+      sourceText,
+      sourceType,
+    });
+
+    return res.status(201).json({ risks });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/risks:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get previously saved risks for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Saved risks
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.get("/:id/risks", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const risks = await getSavedRisks(organizationId, id);
+    return res.status(200).json({ risks });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/timeline/extract:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Extract and save the purchase/decision timeline for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceText, sourceType]
+ *             properties:
+ *               sourceText:
+ *                 type: string
+ *               sourceType:
+ *                 type: string
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *     responses:
+ *       201:
+ *         description: Timeline extracted and saved (null if none detected)
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/timeline/extract", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+    const { sourceText, sourceType } = extractParamsSchema.parse(req.body);
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const timeline = await extractAndPersistTimeline({
+      organizationId,
+      leadId: id,
+      sourceText,
+      sourceType,
+    });
+
+    return res.status(201).json({ timeline });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/timeline:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get the previously saved timeline for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Saved timeline (null if none exists)
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.get("/:id/timeline", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    const lead = await prisma.lead.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const timeline = await getSavedTimeline(organizationId, id);
+    return res.status(200).json({ timeline });
+  } catch (err) {
+    return next(err);
+  }
+});

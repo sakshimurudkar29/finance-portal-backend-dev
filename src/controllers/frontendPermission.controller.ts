@@ -18,7 +18,7 @@ export async function getFrontendPermissionsController(
     const result =
       await getFrontendPermissions(
         req.user!.userId,
-        req.user!.role
+        req.user!.organizationId!
       );
 
     return res.json(
@@ -41,7 +41,8 @@ export async function getFrontendSidebarController(
   try {
     const result =
       await getFrontendSidebar(
-        req.user!.userId
+        req.user!.userId,
+        req.user!.organizationId!
       );
 
     return res.json(
@@ -65,7 +66,7 @@ export async function getFrontendDashboardsController(
     const result =
       await getFrontendDashboards(
         req.user!.userId,
-        req.user!.role
+        req.user!.organizationId!
       );
 
     return res.json(

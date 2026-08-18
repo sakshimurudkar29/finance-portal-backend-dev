@@ -5,6 +5,7 @@ import { detectColumns, analyzeRows } from "./fileAnalysisService";
 import { LeadStatus, LeadActivityType } from "@prisma/client";
 import { logger } from "../shared/logger";
 import { normalizeDealStage } from "../lib/dealStage";
+import { publishActivitySignal } from "./leadSignalEvent.service";
 
 
 const LEAD_PATTERNS = /^(name|full.?name|first.?name|contact|phone|mobile|phone.?number|email|email.?address|company|company.?name|firm|city|location|source|lead.?source)$/i;
@@ -150,28 +151,25 @@ async function createLeadsFromRows(
     if (!name) continue;
 
     try {
-      const lead = await prisma.lead.create({
-        data: {
-          organizationId,
-          name,
-          phone:       phoneKey   ? normalizeStr(row[phoneKey])   : null,
-          email:       emailKey   ? normalizeStr(row[emailKey])   : null,
-          company:     companyKey ? normalizeStr(row[companyKey]) : null,
-          city:        cityKey    ? normalizeStr(row[cityKey])    : null,
-          source:      sourceKey  ? normalizeStr(row[sourceKey])  : `file-upload:${fileUploadId}`,
-          status:      LeadStatus.NEW,
-          assignedToId: null,
-        },
-      });
-
-      await prisma.leadActivity.create({
-        data: {
-          leadId:      lead.id,
-          type:        LeadActivityType.CREATED,
-          message:     "Lead created from file upload",
-          createdById: uploadedById,
-          metadata:    { fileUploadId },
-        },
+      await prisma.$transaction(async (tx) => {
+        const lead = await tx.lead.create({
+          data: {
+            organizationId, name,
+            phone: phoneKey ? normalizeStr(row[phoneKey]) : null,
+            email: emailKey ? normalizeStr(row[emailKey]) : null,
+            company: companyKey ? normalizeStr(row[companyKey]) : null,
+            city: cityKey ? normalizeStr(row[cityKey]) : null,
+            source: sourceKey ? normalizeStr(row[sourceKey]) : `file-upload:${fileUploadId}`,
+            status: LeadStatus.NEW, assignedToId: null,
+          },
+        });
+        const activity = await tx.leadActivity.create({
+          data: { leadId: lead.id, type: LeadActivityType.CREATED, message: "Lead created from file upload", createdById: uploadedById, metadata: { fileUploadId } },
+        });
+        await publishActivitySignal(tx, {
+          organizationId, leadId: lead.id, sourceId: activity.id, occurredAt: activity.createdAt,
+          payload: { activityType: activity.type, message: activity.message, source: "FILE_UPLOAD", fileUploadId },
+        });
       });
 
       created++;
