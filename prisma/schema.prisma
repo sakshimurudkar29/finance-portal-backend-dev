@@ -1953,6 +1953,7 @@ model OrgScoringConfig {
   cadenceLambdas     Json?
   cadenceThresholds  Json?
   riskRules          Json?
+  priorityThresholds Json?
   aiConfidenceThreshold Float? @default(0.7)
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
