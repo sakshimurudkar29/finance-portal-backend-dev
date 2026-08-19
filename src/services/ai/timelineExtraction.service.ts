@@ -6,27 +6,34 @@ export class TimelineExtractionService {
    * Analyzes communication transcripts (email, call, whatsapp, etc.) to extract
    * the purchase/decision timeline. Uses Groq to parse the raw text and bind
    * it to our strict timelineSchema.
+   * Normalizes explicit dates to ISO format and implied timelines to relative periods.
    */
   public async extractTimeline(
     sourceText: string,
-    sourceType: "EMAIL" | "WHATSAPP" | "CALL" | "MEETING"
+    sourceType: "EMAIL" | "WHATSAPP" | "CALL" | "MEETING" | "OTHER"
   ): Promise<TimelineExtraction | null> {
-
+    
     const systemPrompt = `You are an expert sales intelligence AI.
-Your task is to analyze a sales communication transcript and extract any purchase or decision timeline mentioned.
+Your task is to analyze a sales communication transcript and extract the purchase or decision timeline.
 The communication type is: ${sourceType}.
 
-You MUST output a raw JSON object (without markdown wrapping) that exactly matches this schema:
+You MUST output a single raw JSON object (without markdown wrapping) matching this schema exactly. If no timeline is detected, return an empty object: {}.
+
+Schema structure:
 {
-  "isoDate": "explicit ISO 8601 date if one is mentioned, otherwise omit this field",
-  "relativePeriod": "a relative period like 'Next quarter' or 'end of next month', otherwise omit this field",
-  "evidence": "a direct quote or summary of the evidence from the text",
-  "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+  "isoDate": "Explicit ISO date string (e.g. '2024-12-31T00:00:00Z') if a specific date is mentioned. Omit if not applicable.",
+  "relativePeriod": "Quarter (e.g., 'Q3 2024') or relative period (e.g., 'Next 3 months') when implied. Omit if not applicable.",
+  "evidence": "A direct, verbatim quote from the source text that proves the timeline.",
+  "confidence": "A number between 0.0 and 1.0 representing your confidence based on the clarity of the timeline mentioned."
 }
 
-If no timeline or deadline is mentioned anywhere in the text, output exactly: null
+Rules:
+1. Normalize dates to ISO format when explicitly mentioned.
+2. Normalize to a quarter or relative period when implied.
+3. You must ALWAYS provide a direct quote for "evidence".
+4. Evaluate "confidence" carefully. Vague statements should get lower scores (< 0.6), while clear commitments should get higher scores.
 
-Ensure your response is ONLY valid JSON (an object or the literal null). Do not include \`\`\`json or any other text.`;
+Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other text.`;
 
     const response = await groq.chat.completions.create({
       model: GROQ_MODELS.REASONING,
@@ -46,9 +53,9 @@ Ensure your response is ONLY valid JSON (an object or the literal null). Do not 
 
     try {
       const parsedJson = JSON.parse(rawResponse);
-
-      // No timeline detected
-      if (parsedJson === null) {
+      
+      // If the LLM returns an empty object (no timeline detected), return null
+      if (parsedJson === null || Object.keys(parsedJson).length === 0 || (!parsedJson.isoDate && !parsedJson.relativePeriod)) {
         return null;
       }
 
@@ -67,11 +74,20 @@ Ensure your response is ONLY valid JSON (an object or the literal null). Do not 
         }
       }
 
-      if (candidate === null) {
+      if (candidate === null || (Object.keys(candidate).length === 0)) {
         return null;
       }
 
+      // Validate against the timeline Zod schema
       const validatedData = timelineSchema.parse(candidate);
+      
+      // Post-processing: Intercept low confidence timelines
+      if (validatedData.confidence < 0.6) {
+        // We append a warning to the evidence as requested to mark it as LOW confidence
+        validatedData.evidence = `[LOW CONFIDENCE WARNING] ${validatedData.evidence}`;
+        console.warn(`Extracted timeline with low confidence (${validatedData.confidence}). Marked warning on evidence.`);
+      }
+
       return validatedData;
     } catch (error) {
       console.error("Failed to parse or validate Timeline Extraction JSON:", error);
