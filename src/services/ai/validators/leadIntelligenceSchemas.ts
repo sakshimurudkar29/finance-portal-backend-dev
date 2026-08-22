@@ -65,7 +65,7 @@ export const nbaSchema = z.object({
   actionType: z.string(),
   specificMessage: z.string().describe("Concrete message, e.g. 'call about pricing concern'"),
   reason: z.string().describe("Evidence grounded reason"),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Full Intelligence Contract Schema
