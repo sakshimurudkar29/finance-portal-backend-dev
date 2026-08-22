@@ -8,6 +8,7 @@ import {
   getUserRole,
   getUsersByRole,
 } from "../services/rbac/userRole.service";
+import { AppError } from "../shared/error";
 import { z } from "zod";
 
 const assignRoleSchema =
@@ -34,6 +35,14 @@ export async function assignUserRoleController(
   next: NextFunction
 ) {
   try {
+    if (!req.user?.organizationId) {
+      return next(
+        AppError.badRequest(
+          "Organization not found."
+        )
+      );
+    }
+
     const {
       userId,
     } =
@@ -49,7 +58,8 @@ export async function assignUserRoleController(
     const result =
       await assignRoleToUser(
         userId,
-        body.roleId
+        body.roleId,
+        req.user.organizationId
       );
 
     return res.json(
@@ -70,6 +80,14 @@ export async function getUserRoleController(
   next: NextFunction
 ) {
   try {
+    if (!req.user?.organizationId) {
+      return next(
+        AppError.badRequest(
+          "Organization not found."
+        )
+      );
+    }
+
     const {
       userId,
     } =
@@ -79,7 +97,8 @@ export async function getUserRoleController(
 
     const result =
       await getUserRole(
-        userId
+        userId,
+        req.user.organizationId
       );
 
     return res.json(
@@ -100,6 +119,14 @@ export async function getUsersByRoleController(
   next: NextFunction
 ) {
   try {
+    if (!req.user?.organizationId) {
+      return next(
+        AppError.badRequest(
+          "Organization not found."
+        )
+      );
+    }
+
     const {
       roleId,
     } =
@@ -109,7 +136,8 @@ export async function getUsersByRoleController(
 
     const result =
       await getUsersByRole(
-        roleId
+        roleId,
+        req.user.organizationId
       );
 
     return res.json(

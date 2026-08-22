@@ -3,7 +3,8 @@ import { AppError } from "../../shared/error";
 
 export async function assignRoleToUser(
   userId: string,
-  roleId: string
+  roleId: string,
+  organizationId: string
 ) {
   const user =
     await prisma.user.findUnique({
@@ -12,7 +13,11 @@ export async function assignRoleToUser(
       },
     });
 
-  if (!user) {
+  if (
+    !user ||
+    user.organizationId !==
+      organizationId
+  ) {
     throw AppError.notFound(
       "User not found."
     );
@@ -78,7 +83,8 @@ export async function assignRoleToUser(
 }
 
 export async function getUserRole(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   const user =
     await prisma.user.findUnique({
@@ -90,7 +96,11 @@ export async function getUserRole(
       },
     });
 
-  if (!user) {
+  if (
+    !user ||
+    user.organizationId !==
+      organizationId
+  ) {
     throw AppError.notFound(
       "User not found."
     );
@@ -105,11 +115,13 @@ export async function getUserRole(
 }
 
 export async function getUsersByRole(
-  roleId: string
+  roleId: string,
+  organizationId: string
 ) {
   return prisma.user.findMany({
     where: {
       roleId,
+      organizationId,
     },
     include: {
       role: true,

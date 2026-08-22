@@ -25,29 +25,26 @@ const router = Router();
  *       type: object
  *       required:
  *         - userId
- *         - organizationId
  *         - roleId
  *       properties:
  *         userId:
  *           type: string
  *           example: "cm123456789"
- *         organizationId:
- *           type: string
- *           example: "cm987654321"
  *         roleId:
  *           type: string
  *           example: "cm111111111"
+ *       description: >
+ *         The organization is always taken from the authenticated user's
+ *         session, not the request body, to prevent cross-organization
+ *         role assignment.
  *
  *     ChangeUserRoleRequest:
  *       type: object
  *       required:
  *         - userId
- *         - organizationId
  *         - roleId
  *       properties:
  *         userId:
- *           type: string
- *         organizationId:
  *           type: string
  *         roleId:
  *           type: string
@@ -56,11 +53,8 @@ const router = Router();
  *       type: object
  *       required:
  *         - userId
- *         - organizationId
  *       properties:
  *         userId:
- *           type: string
- *         organizationId:
  *           type: string
  */
 

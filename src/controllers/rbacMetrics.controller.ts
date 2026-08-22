@@ -1,4 +1,5 @@
 import asyncHandler from "../utils/asyncHandler";
+import { AppError } from "../shared/error";
 import {
   getRbacMetrics,
   getRoleMetrics,
@@ -41,8 +42,22 @@ export const getPermissionMetricsController = asyncHandler(
 
 export const getOrganizationRoleMetricsController =
   asyncHandler(async (req, res) => {
+    if (!req.user?.organizationId) {
+      throw AppError.badRequest(
+        "Organization not found."
+      );
+    }
+    if (
+      req.params.organizationId !==
+      req.user.organizationId
+    ) {
+      throw AppError.forbidden(
+        "You do not have permission to view metrics for this organization."
+      );
+    }
+
     const metrics = await getOrganizationRoleMetrics(
-      req.params.organizationId
+      req.user.organizationId
     );
 
     res.status(200).json({

@@ -83,11 +83,13 @@ export async function removeUserRole(
 }
 
 export async function getUserRoles(
-  userId: string
+  userId: string,
+  organizationId: string
 ) {
   return prisma.organizationMembership.findMany({
     where: {
       userId,
+      organizationId,
     },
     include: {
       role: true,

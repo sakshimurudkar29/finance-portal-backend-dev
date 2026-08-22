@@ -9,11 +9,18 @@ import {
 
 export const assignUserRoleController = asyncHandler(
   async (req: Request, res: Response) => {
-    const { userId, organizationId, roleId } = req.body;
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const { userId, roleId } = req.body;
 
     const membership = await assignUserRole(
       userId,
-      organizationId,
+      req.user.organizationId,
       roleId
     );
 
@@ -34,11 +41,18 @@ export const assignUserRoleController = asyncHandler(
 
 export const changeUserRoleController = asyncHandler(
   async (req: Request, res: Response) => {
-    const { userId, organizationId, roleId } = req.body;
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const { userId, roleId } = req.body;
 
     const membership = await changeUserRole(
       userId,
-      organizationId,
+      req.user.organizationId,
       roleId
     );
 
@@ -59,11 +73,18 @@ export const changeUserRoleController = asyncHandler(
 
 export const removeUserRoleController = asyncHandler(
   async (req: Request, res: Response) => {
-    const { userId, organizationId } = req.body;
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const { userId } = req.body;
 
     const result = await removeUserRole(
       userId,
-      organizationId
+      req.user.organizationId
     );
 
     if (!result) {
@@ -83,9 +104,19 @@ export const removeUserRoleController = asyncHandler(
 
 export const getUserRolesController = asyncHandler(
   async (req: Request, res: Response) => {
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
     const { userId } = req.params;
 
-    const roles = await getUserRoles(userId);
+    const roles = await getUserRoles(
+      userId,
+      req.user.organizationId
+    );
 
     return res.status(200).json({
       success: true,
