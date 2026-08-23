@@ -1,10 +1,11 @@
 import { createHash } from "crypto";
 import { Prisma } from "@prisma/client";
+import { PrismaTransactionClient } from "../lib/prisma";
 import { DuplicateLeadSignalError, persistLeadSignal } from "./leadSignal.service";
 
 export const LEAD_SIGNAL_CREATED_EVENT = "lead.signal.created";
 
-type Transaction = Prisma.TransactionClient;
+type Transaction = PrismaTransactionClient;
 
 export interface PublishActivitySignalInput {
   organizationId: string;

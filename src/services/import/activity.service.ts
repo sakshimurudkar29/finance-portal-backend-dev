@@ -5,10 +5,11 @@ import {
   Prisma,
 } from "@prisma/client";
 
+import { PrismaTransactionClient } from "../../lib/prisma";
 import { ImportContext } from "./types";
 import { publishActivitySignal } from "../leadSignalEvent.service";
 
-type DB = Prisma.TransactionClient;
+type DB = PrismaTransactionClient;
 
 /**
  * -------------------------------------------------------
