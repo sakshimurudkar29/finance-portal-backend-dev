@@ -1,14 +1,16 @@
-import { Router } from "express";
+import { Response, Router } from "express";
 import { z } from "zod";
 import { AppError } from "../shared/error";
-import { riskExtractionService } from "../services/ai/riskExtraction.service";
-import { timelineExtractionService } from "../services/ai/timelineExtraction.service";
-import { decisionMakerExtractionService } from "../services/ai/decisionMakerExtraction.service";
-import { competitorExtractionService } from "../services/ai/competitorExtraction.service";
-import { requirementsExtractionService } from "../services/ai/requirementsExtraction.service";
-import { nbaGenerationService } from "../services/ai/nbaGeneration.service";
+import { leadIntelligenceService } from "../services/ai/leadIntelligence.service";
 
 export const aiExtractionRouter = Router();
+
+const sendExtraction = (res: Response, key: string, result: unknown) => {
+  if (result && typeof result === "object" && (result as { fallback?: boolean }).fallback) {
+    return res.status(200).json(result);
+  }
+  return res.status(200).json({ [key]: result });
+};
 
 const extractBodySchema = z.object({
   sourceText: z.string().min(1),
@@ -46,8 +48,8 @@ const extractBodySchema = z.object({
 aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const risks = await riskExtractionService.extractRisks(sourceText, sourceType);
-    return res.status(200).json({ risks });
+    const risks = await leadIntelligenceService.extractRisks(sourceText, sourceType);
+    return sendExtraction(res, "risks", risks);
   } catch (err) {
     return next(err);
   }
@@ -84,8 +86,8 @@ aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
 aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const timeline = await timelineExtractionService.extractTimeline(sourceText, sourceType);
-    return res.status(200).json({ timeline });
+    const timeline = await leadIntelligenceService.extractTimeline(sourceText, sourceType);
+    return sendExtraction(res, "timeline", timeline);
   } catch (err) {
     return next(err);
   }
@@ -143,8 +145,8 @@ aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
 aiExtractionRouter.post("/decision-maker/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const decisionMaker = await decisionMakerExtractionService.extractDecisionMaker(sourceText, sourceType);
-    return res.status(200).json({ decisionMaker });
+    const decisionMaker = await leadIntelligenceService.extractDecisionMaker(sourceText, sourceType);
+    return sendExtraction(res, "decisionMaker", decisionMaker);
   } catch (err) {
     return next(err);
   }
@@ -206,8 +208,8 @@ aiExtractionRouter.post("/decision-maker/extract", async (req, res, next) => {
 aiExtractionRouter.post("/competitor/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const competitors = await competitorExtractionService.extractCompetitors(sourceText, sourceType);
-    return res.status(200).json({ competitors });
+    const competitors = await leadIntelligenceService.extractCompetitors(sourceText, sourceType);
+    return sendExtraction(res, "competitors", competitors);
   } catch (err) {
     return next(err);
   }
@@ -269,8 +271,8 @@ aiExtractionRouter.post("/competitor/extract", async (req, res, next) => {
 aiExtractionRouter.post("/requirements/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const requirements = await requirementsExtractionService.extractRequirements(sourceText, sourceType);
-    return res.status(200).json({ requirements });
+    const requirements = await leadIntelligenceService.extractRequirements(sourceText, sourceType);
+    return sendExtraction(res, "requirements", requirements);
   } catch (err) {
     return next(err);
   }
@@ -331,8 +333,8 @@ aiExtractionRouter.post("/requirements/extract", async (req, res, next) => {
 aiExtractionRouter.post("/nba/generate", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
-    const nextBestAction = await nbaGenerationService.generateNextBestAction(sourceText, sourceType);
-    return res.status(200).json({ nextBestAction });
+    const nextBestAction = await leadIntelligenceService.generateNBA(sourceText, sourceType);
+    return sendExtraction(res, "nextBestAction", nextBestAction);
   } catch (err) {
     return next(err);
   }
