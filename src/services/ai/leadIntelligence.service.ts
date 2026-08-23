@@ -4,7 +4,7 @@ import { decisionMakerExtractionService } from "./decisionMakerExtraction.servic
 import { competitorExtractionService } from "./competitorExtraction.service";
 import { requirementExtractionService } from "./requirementExtraction.service";
 import { nbaGenerationService } from "./nbaGeneration.service";
-import { logger } from "../../lib/logger";
+import { logger } from "../../shared/logger";
 
 export type AiFailureObject = {
   status: "ERROR";
@@ -13,6 +13,10 @@ export type AiFailureObject = {
   fallback: true;
   message?: string;
 };
+
+// Define standard sourceType to match extraction services
+type SourceType = "EMAIL" | "WHATSAPP" | "CALL" | "MEETING" | "OTHER";
+type StrictSourceType = "EMAIL" | "WHATSAPP" | "CALL" | "MEETING";
 
 export const withFailureIsolation = async <T>(
   operation: () => Promise<T>,
@@ -33,44 +37,46 @@ export const withFailureIsolation = async <T>(
 };
 
 export const leadIntelligenceService = {
-  async extractRisks(sourceText: string, sourceType: string) {
+  async extractRisks(sourceText: string, sourceType: SourceType) {
     return withFailureIsolation(
       () => riskExtractionService.extractRisks(sourceText, sourceType),
       "riskExtraction"
     );
   },
   
-  async extractTimeline(sourceText: string, sourceType: string) {
+  async extractTimeline(sourceText: string, sourceType: SourceType) {
     return withFailureIsolation(
       () => timelineExtractionService.extractTimeline(sourceText, sourceType),
       "timelineExtraction"
     );
   },
 
-  async extractDecisionMaker(sourceText: string, sourceType: string) {
+  async extractDecisionMaker(sourceText: string, sourceType: StrictSourceType) {
     return withFailureIsolation(
       () => decisionMakerExtractionService.extractDecisionMaker(sourceText, sourceType),
       "decisionMakerExtraction"
     );
   },
 
-  async extractCompetitors(sourceText: string, sourceType: string) {
+  async extractCompetitors(sourceText: string, sourceType: StrictSourceType) {
     return withFailureIsolation(
       () => competitorExtractionService.extractCompetitors(sourceText, sourceType),
       "competitorExtraction"
     );
   },
 
-  async extractRequirements(sourceText: string, sourceType: string) {
+  async extractRequirements(sourceText: string, sourceType: StrictSourceType) {
     return withFailureIsolation(
-      () => requirementExtractionService.extractRequirements(sourceText, sourceType),
+      // The dev branch might have requirementsExtractionService or requirementExtractionService
+      // Let's stick with the imported one.
+      () => requirementExtractionService.extractRequirements(sourceText, sourceType as "EMAIL" | "WHATSAPP" | "CALL" | "MEETING"),
       "requirementExtraction"
     );
   },
 
-  async generateNBA(sourceText: string, sourceType: string) {
+  async generateNBA(sourceText: string, sourceType: StrictSourceType) {
     return withFailureIsolation(
-      () => nbaGenerationService.generateNBA(sourceText, sourceType),
+      () => nbaGenerationService.generateNextBestAction(sourceText, sourceType),
       "nbaGeneration"
     );
   }
