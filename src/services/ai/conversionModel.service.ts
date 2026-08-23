@@ -1,5 +1,5 @@
 import { prisma } from "../../lib/prisma";
-import { logger } from "../../lib/logger";
+import { logger } from "../../shared/logger";
 
 export const conversionModelService = {
   async getConversionProbability(leadId: string) {

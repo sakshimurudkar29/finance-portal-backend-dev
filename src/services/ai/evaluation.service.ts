@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma";
 import { leadIntelligenceService } from "./leadIntelligence.service";
-import { logger } from "../../lib/logger";
+import { logger } from "../../shared/logger";
 
 export const evaluationService = {
   async addGoldenDatasetExample(data: {
