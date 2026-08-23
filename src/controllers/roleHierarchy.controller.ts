@@ -8,7 +8,16 @@ import {
 
 export const getRolesOverviewController = asyncHandler(
   async (req, res) => {
-    const roles = await getRolesOverview();
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const roles = await getRolesOverview(
+      req.user.organizationId
+    );
 
     res.status(200).json({
       success: true,
@@ -19,7 +28,17 @@ export const getRolesOverviewController = asyncHandler(
 
 export const getRoleOverviewController = asyncHandler(
   async (req, res) => {
-    const role = await getRoleOverview(req.params.roleId);
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const role = await getRoleOverview(
+      req.params.roleId,
+      req.user.organizationId
+    );
 
     if (!role) {
       return res.status(404).json({
@@ -37,7 +56,17 @@ export const getRoleOverviewController = asyncHandler(
 
 export const getRoleUsersController = asyncHandler(
   async (req, res) => {
-    const users = await getRoleUsers(req.params.roleId);
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const users = await getRoleUsers(
+      req.params.roleId,
+      req.user.organizationId
+    );
 
     if (!users) {
       return res.status(404).json({
@@ -55,7 +84,16 @@ export const getRoleUsersController = asyncHandler(
 
 export const getRoleStatisticsController = asyncHandler(
   async (req, res) => {
-    const statistics = await getRoleStatistics();
+    if (!req.user?.organizationId) {
+      return res.status(400).json({
+        success: false,
+        message: "Organization not found",
+      });
+    }
+
+    const statistics = await getRoleStatistics(
+      req.user.organizationId
+    );
 
     res.status(200).json({
       success: true,

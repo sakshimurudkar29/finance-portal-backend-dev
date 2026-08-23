@@ -1,30 +1,29 @@
 import { groq, GROQ_MODELS } from "../../lib/groq";
 import { competitorSchema, CompetitorExtraction } from "./validators/leadIntelligenceSchemas";
+import { z } from "zod";
 
 export class CompetitorExtractionService {
   public async extractCompetitors(
     sourceText: string,
-    sourceType: string
-  ): Promise<CompetitorExtraction[] | null> {
+    sourceType: "EMAIL" | "WHATSAPP" | "CALL" | "MEETING"
+  ): Promise<CompetitorExtraction[]> {
     const systemPrompt = `You are an expert sales intelligence AI.
-Your task is to analyze a sales communication transcript and identify any competitor mentions.
+Your task is to identify mentions of competitors in a sales communication transcript and classify their impact on the deal.
 The communication type is: ${sourceType}.
 
-You MUST output a raw JSON object with a single "competitors" array matching this structure:
-{
-  "competitors": [
-    {
-      "name": "Competitor name",
-      "impact": "POSITIVE", "NEUTRAL", "NEGATIVE", or "BLOCKING",
-      "context": "Context of how the competitor was mentioned",
-      "confidence": "Number between 0.0 and 1.0"
-    }
-  ]
-}
+You MUST output a raw JSON array (without markdown wrapping) containing objects that exactly match this schema:
+[
+  {
+    "name": "the competitor's name as mentioned in the text",
+    "impact": "one of: POSITIVE, NEUTRAL, NEGATIVE, BLOCKING",
+    "context": "a direct quote or summary of how the competitor was mentioned",
+    "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+  }
+]
 
-IMPORTANT RULES:
-1. If no competitor mentions are detected, return {"competitors": []}
-2. Ensure your response is ONLY valid JSON.`;
+If no competitors are mentioned, return an empty array: []
+
+Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other text.`;
 
     const response = await groq.chat.completions.create({
       model: GROQ_MODELS.REASONING,
@@ -37,25 +36,32 @@ IMPORTANT RULES:
     });
 
     const rawResponse = response.choices[0]?.message?.content;
-    
     if (!rawResponse) {
       throw new Error("Failed to get a response from Groq.");
     }
 
     try {
-      const parsedJson = JSON.parse(rawResponse);
-      
-      if (!parsedJson.competitors || parsedJson.competitors.length === 0) {
-        return null;
+      let parsedJson = JSON.parse(rawResponse);
+
+      if (typeof parsedJson === "object" && parsedJson !== null && !Array.isArray(parsedJson)) {
+        const keys = Object.keys(parsedJson);
+        if (keys.length === 1 && Array.isArray(parsedJson[keys[0]])) {
+          // Wrapped like {"competitors": [...]}
+          parsedJson = parsedJson[keys[0]];
+        } else if ("name" in parsedJson && "impact" in parsedJson) {
+          // A single bare competitor object — wrap it into an array
+          parsedJson = [parsedJson];
+        } else {
+          throw new Error("Expected an array but received an unrecognized object shape.");
+        }
       }
 
-      // Validate each competitor against our Zod schema
-      const validatedData = parsedJson.competitors.map((comp: any) => competitorSchema.parse(comp));
-      
-      return validatedData;
+      const arraySchema = z.array(competitorSchema);
+      return arraySchema.parse(parsedJson);
     } catch (error) {
       console.error("Failed to parse or validate Competitor Extraction JSON:", error);
-      return null;
+      console.error("Raw Output:", rawResponse);
+      throw new Error("Invalid output format from LLM for Competitor Extraction.");
     }
   }
 }

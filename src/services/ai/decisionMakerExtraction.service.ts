@@ -4,23 +4,22 @@ import { decisionMakerSchema, DecisionMakerExtraction } from "./validators/leadI
 export class DecisionMakerExtractionService {
   public async extractDecisionMaker(
     sourceText: string,
-    sourceType: string
-  ): Promise<DecisionMakerExtraction | null> {
+    sourceType: "EMAIL" | "WHATSAPP" | "CALL" | "MEETING"
+  ): Promise<DecisionMakerExtraction> {
     const systemPrompt = `You are an expert sales intelligence AI.
-Your task is to analyze a sales communication transcript and classify a participant's authority.
+Your task is to classify a participant's purchasing authority based on their job title and the conversational context.
 The communication type is: ${sourceType}.
 
-You MUST output a raw JSON object (without markdown wrapping) matching this schema:
+You MUST output a raw JSON object (without markdown wrapping) that exactly matches this schema:
 {
-  "authority": "INFLUENCER", "DECISION_MAKER", "BUDGET_HOLDER", or "UNKNOWN",
-  "evidence": "A direct quote or summary of the evidence from the text",
-  "confidence": "Number between 0.0 and 1.0 representing your confidence"
+  "authority": "one of: INFLUENCER, DECISION_MAKER, BUDGET_HOLDER, UNKNOWN",
+  "evidence": "a direct quote or summary of the evidence from the text",
+  "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
 }
 
-IMPORTANT RULES:
-1. Decision Maker can't be asserted below 0.65 confidence. If your confidence is lower, fallback to INFLUENCER or UNKNOWN.
-2. If no signals are detected, return an empty JSON object: {}
-3. Ensure your response is ONLY valid JSON.`;
+If no participant authority can be determined, use "UNKNOWN" for authority.
+
+Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other text.`;
 
     const response = await groq.chat.completions.create({
       model: GROQ_MODELS.REASONING,
@@ -33,28 +32,17 @@ IMPORTANT RULES:
     });
 
     const rawResponse = response.choices[0]?.message?.content;
-    
     if (!rawResponse) {
       throw new Error("Failed to get a response from Groq.");
     }
 
     try {
       const parsedJson = JSON.parse(rawResponse);
-      
-      if (Object.keys(parsedJson).length === 0 || !parsedJson.evidence) {
-        return null;
-      }
-
-      const validatedData = decisionMakerSchema.parse(parsedJson);
-      
-      if (validatedData.authority === "DECISION_MAKER" && validatedData.confidence < 0.65) {
-          validatedData.authority = "INFLUENCER";
-      }
-
-      return validatedData;
+      return decisionMakerSchema.parse(parsedJson);
     } catch (error) {
-      console.error("Failed to parse or validate Decision Maker JSON:", error);
-      return null;
+      console.error("Failed to parse or validate Decision Maker Extraction JSON:", error);
+      console.error("Raw Output:", rawResponse);
+      throw new Error("Invalid output format from LLM for Decision Maker Extraction.");
     }
   }
 }

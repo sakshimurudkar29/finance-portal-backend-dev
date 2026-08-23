@@ -1,6 +1,8 @@
 import { prisma } from "../../lib/prisma";
 
-export async function getRolesOverview() {
+export async function getRolesOverview(
+  organizationId: string
+) {
   const roles = await prisma.role.findMany({
     include: {
       rolePermissions: {
@@ -11,6 +13,7 @@ export async function getRolesOverview() {
       memberships: {
         where: {
           isActive: true,
+          organizationId,
         },
         include: {
           user: {
@@ -57,7 +60,10 @@ export async function getRolesOverview() {
   }));
 }
 
-export async function getRoleOverview(roleId: string) {
+export async function getRoleOverview(
+  roleId: string,
+  organizationId: string
+) {
   const role = await prisma.role.findUnique({
     where: {
       id: roleId,
@@ -71,6 +77,7 @@ export async function getRoleOverview(roleId: string) {
       memberships: {
         where: {
           isActive: true,
+          organizationId,
         },
         include: {
           user: {
@@ -118,7 +125,10 @@ export async function getRoleOverview(roleId: string) {
   };
 }
 
-export async function getRoleUsers(roleId: string) {
+export async function getRoleUsers(
+  roleId: string,
+  organizationId: string
+) {
   const role = await prisma.role.findUnique({
     where: {
       id: roleId,
@@ -127,6 +137,7 @@ export async function getRoleUsers(roleId: string) {
       memberships: {
         where: {
           isActive: true,
+          organizationId,
         },
         include: {
           user: {
@@ -160,13 +171,16 @@ export async function getRoleUsers(roleId: string) {
   }));
 }
 
-export async function getRoleStatistics() {
+export async function getRoleStatistics(
+  organizationId: string
+) {
   const roles = await prisma.role.findMany({
     include: {
       rolePermissions: true,
       memberships: {
         where: {
           isActive: true,
+          organizationId,
         },
       },
     },

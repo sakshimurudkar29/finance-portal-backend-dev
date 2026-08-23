@@ -7,8 +7,8 @@ export const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY || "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",
 });
 
-export const GROQ_REASONING_MODEL = "llama-3.3-70b-versatile";
-export const GROQ_FAST_MODEL = "llama-3.1-8b-instant";
+export const GROQ_REASONING_MODEL = "openai/gpt-oss-120b";
+export const GROQ_FAST_MODEL = "openai/gpt-oss-20b";
 
 export const GROQ_MODELS = {
   /**

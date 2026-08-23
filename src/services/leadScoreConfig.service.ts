@@ -8,6 +8,11 @@ const DEFAULT_SOURCE_WEIGHTS: Record<string, number> = {
 const DEFAULT_STATUS_WEIGHTS: Record<string, number> = {
   NEW: 10, WARM: 20, HOT: 30, WON: 40, LOST: 0, DEAD: 0,
 };
+const DEFAULT_PRIORITY_THRESHOLDS: Record<string, number> = {
+  HIGH: 75,
+  MEDIUM: 50,
+  LOW: 0,
+};
 
 export type OrgScoringConfigPayload = UpdateLeadScoreConfigInput;
 export type ScoringDimensionInput = {
@@ -35,6 +40,7 @@ const defaults = (): Required<Omit<UpdateLeadScoreConfigInput, "dimensions">> =>
   cadenceLambdas: {},
   cadenceThresholds: { daily: 3, weekly: 7, monthly: 30 },
   riskRules: {},
+  priorityThresholds: DEFAULT_PRIORITY_THRESHOLDS,
   aiConfidenceThreshold: 0.7,
 });
 
@@ -108,6 +114,7 @@ export async function createNewVersion(organizationId: string, payload: Versione
       cadenceLambdas: payload.cadenceLambdas ?? (previous?.cadenceLambdas as Prisma.InputJsonValue | null) ?? undefined,
       cadenceThresholds: payload.cadenceThresholds ?? (previous?.cadenceThresholds as Prisma.InputJsonValue | null) ?? undefined,
       riskRules: payload.riskRules ?? (previous?.riskRules as Prisma.InputJsonValue | null) ?? undefined,
+      priorityThresholds: (payload.priorityThresholds ?? previous?.priorityThresholds ?? base.priorityThresholds) as Prisma.InputJsonValue,
       aiConfidenceThreshold: payload.aiConfidenceThreshold ?? previous?.aiConfidenceThreshold ?? base.aiConfidenceThreshold,
     };
     await tx.orgScoringConfig.updateMany({ where: { organizationId, isActive: true }, data: { isActive: false } });
