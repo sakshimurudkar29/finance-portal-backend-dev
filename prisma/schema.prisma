@@ -2361,3 +2361,48 @@ model DatasetChatMessage {
 
   @@index([chatSessionId])
 }
+
+model GoldenDataset {
+  id             String   @id @default(cuid())
+  sourceText     String   @db.Text
+  sourceType     String
+  expectedIntent String?
+  expectedBudget String?
+  expectedTimeline String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model AiEvaluationRun {
+  id                    String   @id @default(cuid())
+  runDate               DateTime @default(now())
+  intentPrecision       Float?
+  intentRecall          Float?
+  timelineAccuracy      Float?
+  nbaUsefulness         Float?
+  unsupportedEvidenceRate Float?
+  confidenceCalibration Float?
+  metadata              Json?
+}
+
+model AiDriftMetric {
+  id                   String   @id @default(cuid())
+  periodStart          DateTime
+  periodEnd            DateTime
+  avgConfidence        Float
+  confidenceDrop       Float?
+  nbaExecutionRate     Float?
+  unsupportedEvidenceRate Float?
+  createdAt            DateTime @default(now())
+}
+
+model AiQualityAlert {
+  id             String   @id @default(cuid())
+  alertType      String
+  message        String   @db.Text
+  severity       String
+  isResolved     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  resolvedAt     DateTime?
+}

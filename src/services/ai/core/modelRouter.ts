@@ -55,6 +55,8 @@ export interface RouteCompletionOptions {
   maxTokens?: number;
   jsonFormat?: boolean;
   retries?: number;
+  promptVersion?: string;
+  analysisVersion?: string;
 }
 
 export interface RouteCompletionResult<T = any> {
@@ -63,6 +65,9 @@ export interface RouteCompletionResult<T = any> {
   rawText: string;
   metrics: TokenUsageMetrics;
   error?: string;
+  modelVersion?: string;
+  promptVersion?: string;
+  analysisVersion?: string;
 }
 
 /**
@@ -141,6 +146,9 @@ export class AIModelRouter {
                 rawText,
                 metrics,
                 error: `Failed to parse structured JSON: ${parseError.message}`,
+                modelVersion: model,
+                promptVersion: options.promptVersion,
+                analysisVersion: options.analysisVersion,
               };
             }
             attempt++;
@@ -156,6 +164,9 @@ export class AIModelRouter {
           data,
           rawText,
           metrics,
+          modelVersion: model,
+          promptVersion: options.promptVersion,
+          analysisVersion: options.analysisVersion,
         };
       } catch (apiError: any) {
         attempt++;
@@ -178,6 +189,9 @@ export class AIModelRouter {
             rawText: "",
             metrics: fallbackMetrics,
             error: apiError?.message || "Groq API completion failed after retries",
+            modelVersion: model,
+            promptVersion: options.promptVersion,
+            analysisVersion: options.analysisVersion,
           };
         }
 
@@ -199,6 +213,9 @@ export class AIModelRouter {
         timestamp: new Date().toISOString(),
       },
       error: "Max retries exceeded without successful response",
+      modelVersion: routeConfig.model,
+      promptVersion: options.promptVersion,
+      analysisVersion: options.analysisVersion,
     };
   }
 
