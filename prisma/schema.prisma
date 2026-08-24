@@ -258,8 +258,6 @@ model Organization {
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
   leadAssignmentHistory LeadAssignmentHistory[]
   AnalysisSession       AnalysisSession[]
-<<<<<<< HEAD
-=======
   integrations          Integration[]
   integrationCredentials IntegrationCredential[]
   integrationMappings   IntegrationMapping[]
@@ -267,7 +265,6 @@ model Organization {
   syncErrors            SyncError[]
   syncCursors           SyncCursor[]
   webhookEvents         WebhookEvent[]
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model Company {

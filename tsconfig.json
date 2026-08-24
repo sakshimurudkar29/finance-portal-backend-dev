@@ -2,10 +2,6 @@
   "compilerOptions": {
     "target": "ES2020",
     "module": "CommonJS",
-<<<<<<< HEAD
-    "moduleResolution": "node",
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
     "rootDir": "src",
     "outDir": "dist",
     "esModuleInterop": true,
