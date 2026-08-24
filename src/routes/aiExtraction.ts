@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { Response, Router } from "express";
 import { z } from "zod";
 import { AppError } from "../shared/error";
@@ -12,6 +13,20 @@ const sendExtraction = (res: Response, key: string, result: unknown) => {
   return res.status(200).json({ [key]: result });
 };
 
+=======
+import { Router } from "express";
+import { z } from "zod";
+import { AppError } from "../shared/error";
+import { riskExtractionService } from "../services/ai/riskExtraction.service";
+import { timelineExtractionService } from "../services/ai/timelineExtraction.service";
+import { decisionMakerExtractionService } from "../services/ai/decisionMakerExtraction.service";
+import { competitorExtractionService } from "../services/ai/competitorExtraction.service";
+import { requirementsExtractionService } from "../services/ai/requirementsExtraction.service";
+import { nbaGenerationService } from "../services/ai/nbaGeneration.service";
+
+export const aiExtractionRouter = Router();
+
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 const extractBodySchema = z.object({
   sourceText: z.string().min(1),
   sourceType: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"]),
@@ -48,8 +63,13 @@ const extractBodySchema = z.object({
 aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const risks = await leadIntelligenceService.extractRisks(sourceText, sourceType);
     return sendExtraction(res, "risks", risks);
+=======
+    const risks = await riskExtractionService.extractRisks(sourceText, sourceType);
+    return res.status(200).json({ risks });
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   } catch (err) {
     return next(err);
   }
@@ -86,8 +106,13 @@ aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
 aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const timeline = await leadIntelligenceService.extractTimeline(sourceText, sourceType);
     return sendExtraction(res, "timeline", timeline);
+=======
+    const timeline = await timelineExtractionService.extractTimeline(sourceText, sourceType);
+    return res.status(200).json({ timeline });
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   } catch (err) {
     return next(err);
   }
@@ -145,8 +170,13 @@ aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
 aiExtractionRouter.post("/decision-maker/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const decisionMaker = await leadIntelligenceService.extractDecisionMaker(sourceText, sourceType);
     return sendExtraction(res, "decisionMaker", decisionMaker);
+=======
+    const decisionMaker = await decisionMakerExtractionService.extractDecisionMaker(sourceText, sourceType);
+    return res.status(200).json({ decisionMaker });
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   } catch (err) {
     return next(err);
   }
@@ -208,8 +238,13 @@ aiExtractionRouter.post("/decision-maker/extract", async (req, res, next) => {
 aiExtractionRouter.post("/competitor/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const competitors = await leadIntelligenceService.extractCompetitors(sourceText, sourceType);
     return sendExtraction(res, "competitors", competitors);
+=======
+    const competitors = await competitorExtractionService.extractCompetitors(sourceText, sourceType);
+    return res.status(200).json({ competitors });
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   } catch (err) {
     return next(err);
   }
@@ -271,8 +306,13 @@ aiExtractionRouter.post("/competitor/extract", async (req, res, next) => {
 aiExtractionRouter.post("/requirements/extract", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const requirements = await leadIntelligenceService.extractRequirements(sourceText, sourceType);
     return sendExtraction(res, "requirements", requirements);
+=======
+    const requirements = await requirementsExtractionService.extractRequirements(sourceText, sourceType);
+    return res.status(200).json({ requirements });
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   } catch (err) {
     return next(err);
   }
@@ -333,9 +373,18 @@ aiExtractionRouter.post("/requirements/extract", async (req, res, next) => {
 aiExtractionRouter.post("/nba/generate", async (req, res, next) => {
   try {
     const { sourceText, sourceType } = extractBodySchema.parse(req.body);
+<<<<<<< HEAD
     const nextBestAction = await leadIntelligenceService.generateNBA(sourceText, sourceType);
     return sendExtraction(res, "nextBestAction", nextBestAction);
   } catch (err) {
     return next(err);
   }
 });
+=======
+    const nextBestAction = await nbaGenerationService.generateNextBestAction(sourceText, sourceType);
+    return res.status(200).json({ nextBestAction });
+  } catch (err) {
+    return next(err);
+  }
+});
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
