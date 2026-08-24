@@ -2,12 +2,13 @@ import { prisma } from "../../lib/prisma";
 import { logger } from "../../shared/logger";
 
 export const conversionModelService = {
-  async getConversionProbability(leadId: string) {
-    // Check if system has prerequisite 200 won/lost outcomes
+  async getConversionProbability(organizationId: string, leadId: string) {
+    // Check if system has prerequisite 200 won/lost outcomes for this org
     const wonLostCount = await prisma.lead.count({
       where: {
-        status: { in: ['WON', 'LOST'] }
-      }
+        organizationId,
+        status: { in: ["WON", "LOST"] },
+      },
     });
 
     if (wonLostCount < 200) {
@@ -16,14 +17,14 @@ export const conversionModelService = {
 
     // Passed threshold, return mock probability based on phase 6 ML logic
     // Normally this would query an external ML model or run heuristic logic
-    const mockProbability = 0.85; 
-    
+    const mockProbability = 0.85;
+
     return { conversionProbability: mockProbability, status: "READY" };
   },
 
-  async triggerRetraining() {
-    logger.info("Triggering ML model retraining job...");
+  async triggerRetraining(organizationId: string) {
+    logger.info({ organizationId }, "Triggering ML model retraining job...");
     // Mock retraining trigger
     return { success: true, message: "Model retraining triggered successfully." };
-  }
+  },
 };
