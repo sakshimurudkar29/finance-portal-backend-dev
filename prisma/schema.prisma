@@ -99,8 +99,6 @@ enum CampaignStatus {
   COMPLETED
 }
 
-<<<<<<< HEAD
-=======
 enum IntegrationProvider {
   HUBSPOT
   SALESFORCE
@@ -175,7 +173,6 @@ enum WebhookEventStatus {
   IGNORED
 }
 
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 model Organization {
   id                        String    @id @default(cuid())
   // `name` is the canonical My Company display name.
@@ -2448,10 +2445,7 @@ model DatasetChatMessage {
 
 model GoldenDataset {
   id             String   @id @default(cuid())
-<<<<<<< HEAD
   organizationId String
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
   sourceText     String   @db.Text
   sourceType     String
   expectedIntent String?
@@ -2460,22 +2454,16 @@ model GoldenDataset {
   metadata       Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-<<<<<<< HEAD
 
   @@index([organizationId, createdAt])
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiEvaluationRun {
   id                    String   @id @default(cuid())
-<<<<<<< HEAD
   organizationId        String
   status                String   @default("PENDING")
   completedAt           DateTime?
   sampleCount           Int      @default(0)
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
   runDate               DateTime @default(now())
   intentPrecision       Float?
   intentRecall          Float?
@@ -2484,19 +2472,13 @@ model AiEvaluationRun {
   unsupportedEvidenceRate Float?
   confidenceCalibration Float?
   metadata              Json?
-<<<<<<< HEAD
 
   @@index([organizationId, runDate])
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiDriftMetric {
   id                   String   @id @default(cuid())
-<<<<<<< HEAD
   organizationId       String
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
   periodStart          DateTime
   periodEnd            DateTime
   avgConfidence        Float
@@ -2504,26 +2486,19 @@ model AiDriftMetric {
   nbaExecutionRate     Float?
   unsupportedEvidenceRate Float?
   createdAt            DateTime @default(now())
-<<<<<<< HEAD
 
   @@index([organizationId, periodEnd])
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiQualityAlert {
   id             String   @id @default(cuid())
-<<<<<<< HEAD
   organizationId String
-=======
->>>>>>> ba2fe54 (add Integration domain schema foundation)
   alertType      String
   message        String   @db.Text
   severity       String
   isResolved     Boolean  @default(false)
   createdAt      DateTime @default(now())
   resolvedAt     DateTime?
-<<<<<<< HEAD
 
   @@index([organizationId, isResolved, createdAt])
 }
@@ -2541,8 +2516,6 @@ model ConversionModelTrainingJob {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, status])
-}
-=======
 }
 
 model Integration {
@@ -2721,5 +2694,3 @@ model WebhookEvent {
   @@index([source, eventType, receivedAt])
   @@index([organizationId, eventType])
 }
-
->>>>>>> ba2fe54 (add Integration domain schema foundation)

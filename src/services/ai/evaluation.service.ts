@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { leadIntelligenceService, AiFailureObject } from "./leadIntelligence.service";
@@ -31,54 +30,4 @@ export const evaluationService = {
   async addGoldenDatasetExample(organizationId: string, data: GoldenExampleInput) { return prisma.goldenDataset.create({ data: { organizationId, ...data, metadata: data.metadata as Prisma.InputJsonValue | undefined } }); },
   async runEvaluationPipeline(organizationId: string) { const sampleCount = await prisma.goldenDataset.count({ where: { organizationId } }); if (!sampleCount) throw new Error("No golden dataset examples found for this organization."); const run = await prisma.aiEvaluationRun.create({ data: { organizationId, sampleCount } }); setImmediate(() => void executeRun(run.id, organizationId)); return { reportId: run.id, status: run.status, sampleCount }; },
   async getLatestResults(organizationId: string) { return prisma.aiEvaluationRun.findFirst({ where: { organizationId }, orderBy: { runDate: "desc" } }); },
-=======
-import { prisma } from "../../lib/prisma";
-import { leadIntelligenceService } from "./leadIntelligence.service";
-import { logger } from "../../shared/logger";
-
-export const evaluationService = {
-  async addGoldenDatasetExample(data: {
-    sourceText: string;
-    sourceType: string;
-    expectedIntent?: string;
-    expectedBudget?: string;
-    expectedTimeline?: string;
-    metadata?: any;
-  }) {
-    return prisma.goldenDataset.create({
-      data,
-    });
-  },
-
-  async runEvaluationPipeline() {
-    logger.info("Starting AI evaluation pipeline...");
-    const examples = await prisma.goldenDataset.findMany();
-    
-    if (examples.length === 0) {
-      throw new Error("No golden dataset examples found.");
-    }
-
-    // Mock logic for evaluation process against golden dataset
-    const precision = 0.85; 
-
-    const run = await prisma.aiEvaluationRun.create({
-      data: {
-        intentPrecision: precision,
-        intentRecall: 0.90,
-        timelineAccuracy: 0.82,
-        nbaUsefulness: 0.88,
-        unsupportedEvidenceRate: 0.05,
-        confidenceCalibration: 0.92,
-      },
-    });
-
-    return run;
-  },
-
-  async getLatestResults() {
-    return prisma.aiEvaluationRun.findFirst({
-      orderBy: { runDate: "desc" },
-    });
-  }
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 };
