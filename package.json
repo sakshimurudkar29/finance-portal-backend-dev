@@ -15,7 +15,7 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "prepare": "husky install",
-    "test": "cross-env NODE_ENV=test jest"
+    "test": "cross-env NODE_ENV=test NODE_OPTIONS=--max-old-space-size=4096 jest"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1046.0",

@@ -4,7 +4,10 @@ import { decisionMakerExtractionService } from "./decisionMakerExtraction.servic
 import { competitorExtractionService } from "./competitorExtraction.service";
 import { requirementExtractionService } from "./requirementExtraction.service";
 import { nbaGenerationService } from "./nbaGeneration.service";
+<<<<<<< HEAD
 import { intentExtractionService } from "./intentExtraction.service";
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 import { logger } from "../../shared/logger";
 
 export type AiFailureObject = {
@@ -38,12 +41,15 @@ export const withFailureIsolation = async <T>(
 };
 
 export const leadIntelligenceService = {
+<<<<<<< HEAD
   async extractIntent(sourceText: string, sourceType: StrictSourceType) {
     return withFailureIsolation(
       () => intentExtractionService.extractIntent(sourceText, sourceType),
       "intentExtraction"
     );
   },
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   async extractRisks(sourceText: string, sourceType: SourceType) {
     return withFailureIsolation(
       () => riskExtractionService.extractRisks(sourceText, sourceType),

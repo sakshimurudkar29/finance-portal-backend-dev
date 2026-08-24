@@ -99,6 +99,83 @@ enum CampaignStatus {
   COMPLETED
 }
 
+<<<<<<< HEAD
+=======
+enum IntegrationProvider {
+  HUBSPOT
+  SALESFORCE
+  ZOHO
+  SHOPIFY
+  STRIPE
+  RAZORPAY
+  GOOGLE_WORKSPACE
+  META_WHATSAPP
+  SLACK
+  CUSTOM_WEBHOOK
+  CUSTOM_API
+}
+
+enum IntegrationCategory {
+  CRM
+  ERP
+  ACCOUNTING
+  MARKETING
+  COMMUNICATION
+  ECOMMERCE
+  PAYMENT
+  STORAGE
+  CUSTOM
+}
+
+enum IntegrationStatus {
+  ACTIVE
+  INACTIVE
+  PENDING_AUTH
+  ERROR
+  PAUSED
+  DISCONNECTED
+}
+
+enum IntegrationAuthType {
+  OAUTH2
+  API_KEY
+  BEARER_TOKEN
+  BASIC_AUTH
+  WEBHOOK_SECRET
+  CUSTOM
+}
+
+enum SyncDirection {
+  INBOUND
+  OUTBOUND
+  BIDIRECTIONAL
+}
+
+enum SyncTrigger {
+  MANUAL
+  SCHEDULED
+  WEBHOOK
+  SYSTEM
+}
+
+enum SyncStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum WebhookEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 model Organization {
   id                        String    @id @default(cuid())
   // `name` is the canonical My Company display name.
@@ -181,6 +258,16 @@ model Organization {
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
   leadAssignmentHistory LeadAssignmentHistory[]
   AnalysisSession       AnalysisSession[]
+<<<<<<< HEAD
+=======
+  integrations          Integration[]
+  integrationCredentials IntegrationCredential[]
+  integrationMappings   IntegrationMapping[]
+  syncRuns              SyncRun[]
+  syncErrors            SyncError[]
+  syncCursors           SyncCursor[]
+  webhookEvents         WebhookEvent[]
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model Company {
@@ -2364,7 +2451,10 @@ model DatasetChatMessage {
 
 model GoldenDataset {
   id             String   @id @default(cuid())
+<<<<<<< HEAD
   organizationId String
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   sourceText     String   @db.Text
   sourceType     String
   expectedIntent String?
@@ -2373,16 +2463,22 @@ model GoldenDataset {
   metadata       Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+<<<<<<< HEAD
 
   @@index([organizationId, createdAt])
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiEvaluationRun {
   id                    String   @id @default(cuid())
+<<<<<<< HEAD
   organizationId        String
   status                String   @default("PENDING")
   completedAt           DateTime?
   sampleCount           Int      @default(0)
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   runDate               DateTime @default(now())
   intentPrecision       Float?
   intentRecall          Float?
@@ -2391,13 +2487,19 @@ model AiEvaluationRun {
   unsupportedEvidenceRate Float?
   confidenceCalibration Float?
   metadata              Json?
+<<<<<<< HEAD
 
   @@index([organizationId, runDate])
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiDriftMetric {
   id                   String   @id @default(cuid())
+<<<<<<< HEAD
   organizationId       String
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   periodStart          DateTime
   periodEnd            DateTime
   avgConfidence        Float
@@ -2405,19 +2507,26 @@ model AiDriftMetric {
   nbaExecutionRate     Float?
   unsupportedEvidenceRate Float?
   createdAt            DateTime @default(now())
+<<<<<<< HEAD
 
   @@index([organizationId, periodEnd])
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
 }
 
 model AiQualityAlert {
   id             String   @id @default(cuid())
+<<<<<<< HEAD
   organizationId String
+=======
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
   alertType      String
   message        String   @db.Text
   severity       String
   isResolved     Boolean  @default(false)
   createdAt      DateTime @default(now())
   resolvedAt     DateTime?
+<<<<<<< HEAD
 
   @@index([organizationId, isResolved, createdAt])
 }
@@ -2436,3 +2545,184 @@ model ConversionModelTrainingJob {
   @@index([organizationId, createdAt])
   @@index([organizationId, status])
 }
+=======
+}
+
+model Integration {
+  id             String              @id @default(cuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  provider       IntegrationProvider
+  category       IntegrationCategory @default(CUSTOM)
+  status         IntegrationStatus   @default(ACTIVE)
+  description    String?             @db.Text
+  config         Json?
+  metadata       Json?
+  lastSyncedAt   DateTime?
+  errorMessage   String?             @db.Text
+  errorCount     Int                 @default(0)
+  enabled        Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  credentials    IntegrationCredential[]
+  mappings       IntegrationMapping[]
+  syncRuns       SyncRun[]
+  syncCursors    SyncCursor[]
+  webhookEvents  WebhookEvent[]
+
+  @@unique([organizationId, provider, name])
+  @@index([organizationId, status])
+  @@index([organizationId, provider])
+  @@index([organizationId, createdAt])
+}
+
+model IntegrationCredential {
+  id                    String              @id @default(cuid())
+  organizationId        String
+  organization          Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId         String
+  integration           Integration         @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  authType              IntegrationAuthType @default(API_KEY)
+  encryptedApiKey       String?             @db.Text
+  encryptedAccessToken  String?             @db.Text
+  encryptedRefreshToken String?             @db.Text
+  tokenExpiresAt        DateTime?
+  webhookSecret         String?             @db.Text
+  clientId              String?
+  clientSecret          String?             @db.Text
+  metadata              Json?
+  isActive              Boolean             @default(true)
+  lastUsedAt            DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  @@index([organizationId, integrationId])
+  @@index([integrationId, isActive])
+}
+
+model IntegrationMapping {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId  String
+  integration    Integration   @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  sourceEntity   String
+  targetEntity   String
+  direction      SyncDirection @default(INBOUND)
+  fieldMappings  Json
+  transformRules Json?
+  filterConfig   Json?
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, integrationId, sourceEntity, targetEntity, direction])
+  @@index([organizationId, integrationId])
+  @@index([integrationId, sourceEntity])
+  @@index([organizationId, targetEntity])
+}
+
+model SyncRun {
+  id                String        @id @default(cuid())
+  organizationId    String
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId     String
+  integration       Integration   @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  entityType        String
+  direction         SyncDirection @default(INBOUND)
+  trigger           SyncTrigger   @default(MANUAL)
+  status            SyncStatus    @default(PENDING)
+  startedAt         DateTime      @default(now())
+  completedAt       DateTime?
+  totalRecords      Int           @default(0)
+  processedRecords  Int           @default(0)
+  successfulRecords Int           @default(0)
+  failedRecords     Int           @default(0)
+  skippedRecords    Int           @default(0)
+  errorMessage      String?       @db.Text
+  metadata          Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  errors            SyncError[]
+
+  @@index([organizationId, integrationId, status])
+  @@index([organizationId, startedAt])
+  @@index([integrationId, status, startedAt])
+  @@index([organizationId, status])
+}
+
+model SyncError {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  syncRunId      String
+  syncRun        SyncRun      @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+  externalId     String?
+  internalId     String?
+  entityType     String?
+  errorCode      String?
+  errorMessage   String       @db.Text
+  errorStack     String?      @db.Text
+  rawPayload     Json?
+  retryable      Boolean      @default(true)
+  retryCount     Int          @default(0)
+  resolved       Boolean      @default(false)
+  resolvedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, syncRunId])
+  @@index([syncRunId, resolved])
+  @@index([organizationId, resolved, createdAt])
+  @@index([organizationId, errorCode])
+}
+
+model SyncCursor {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId  String
+  integration    Integration  @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  entityType     String
+  cursorKey      String
+  cursorValue    String       @db.Text
+  metadata       Json?
+  lastSyncedAt   DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, integrationId, entityType, cursorKey])
+  @@index([organizationId, integrationId])
+  @@index([integrationId, entityType])
+}
+
+model WebhookEvent {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId  String?
+  integration    Integration?       @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  eventId        String?
+  source         String
+  eventType      String
+  status         WebhookEventStatus @default(PENDING)
+  payload        Json
+  headers        Json?
+  errorMessage   String?            @db.Text
+  retryCount     Int                @default(0)
+  receivedAt     DateTime           @default(now())
+  processedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([organizationId, source, eventId])
+  @@index([organizationId, status, receivedAt])
+  @@index([organizationId, integrationId])
+  @@index([source, eventType, receivedAt])
+  @@index([organizationId, eventType])
+}
+
+>>>>>>> ba2fe54 (add Integration domain schema foundation)
