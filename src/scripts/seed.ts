@@ -9,10 +9,7 @@ import { seedClients } from "./seedClients";
 import { seedOrganization } from "./seedOrganization";
 import { seedDemoData } from "./seedDemoData";
 import { seedPermissions } from "../services/rbac/permissionSeed.service";
-<<<<<<< HEAD
-=======
 import { seedIntegrationEngine } from "./seedIntegrationEngine";
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 
 type SeedFunction = () => Promise<void>;
 
@@ -26,10 +23,7 @@ const seeds: Record<string, SeedFunction> = {
   hr: seedHR,
   finance: seedFinance,
   projects: seedProjects,
-<<<<<<< HEAD
-=======
   integration: seedIntegrationEngine,
->>>>>>> ba2fe54 (add Integration domain schema foundation)
 };
 
 async function main() {
