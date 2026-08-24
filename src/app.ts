@@ -62,6 +62,11 @@ import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { aiExtractionRouter } from "./routes/aiExtraction";
+import { aiDebugRouter } from "./routes/ai/debug";
+import { aiEvaluationsRouter } from "./routes/ai/evaluations";
+import { aiMonitoringRouter } from "./routes/ai/monitoring";
+import { aiConversionRouter } from "./routes/ai/conversionProbability";
+
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -293,6 +298,11 @@ app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
 app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
+app.use("/api/ai/debug", requireAuth, requireOrganization, aiDebugRouter);
+app.use("/api/ai/evaluations", requireAuth, requireOrganization, aiEvaluationsRouter);
+app.use("/api/ai/monitoring", requireAuth, requireOrganization, aiMonitoringRouter);
+app.use("/api/ai/conversion-probability", requireAuth, requireOrganization, aiConversionRouter);
+
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 

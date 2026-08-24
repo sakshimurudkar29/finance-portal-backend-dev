@@ -2364,6 +2364,7 @@ model DatasetChatMessage {
 
 model GoldenDataset {
   id             String   @id @default(cuid())
+  organizationId String
   sourceText     String   @db.Text
   sourceType     String
   expectedIntent String?
@@ -2372,10 +2373,16 @@ model GoldenDataset {
   metadata       Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, createdAt])
 }
 
 model AiEvaluationRun {
   id                    String   @id @default(cuid())
+  organizationId        String
+  status                String   @default("PENDING")
+  completedAt           DateTime?
+  sampleCount           Int      @default(0)
   runDate               DateTime @default(now())
   intentPrecision       Float?
   intentRecall          Float?
@@ -2384,10 +2391,13 @@ model AiEvaluationRun {
   unsupportedEvidenceRate Float?
   confidenceCalibration Float?
   metadata              Json?
+
+  @@index([organizationId, runDate])
 }
 
 model AiDriftMetric {
   id                   String   @id @default(cuid())
+  organizationId       String
   periodStart          DateTime
   periodEnd            DateTime
   avgConfidence        Float
@@ -2395,14 +2405,34 @@ model AiDriftMetric {
   nbaExecutionRate     Float?
   unsupportedEvidenceRate Float?
   createdAt            DateTime @default(now())
+
+  @@index([organizationId, periodEnd])
 }
 
 model AiQualityAlert {
   id             String   @id @default(cuid())
+  organizationId String
   alertType      String
   message        String   @db.Text
   severity       String
   isResolved     Boolean  @default(false)
   createdAt      DateTime @default(now())
   resolvedAt     DateTime?
+
+  @@index([organizationId, isResolved, createdAt])
+}
+
+model ConversionModelTrainingJob {
+  id             String   @id @default(cuid())
+  organizationId String
+  status         String   @default("PENDING")
+  outcomeCount   Int      @default(0)
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  errorMessage   String?
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
 }
