@@ -237,6 +237,66 @@ export async function reconnectIntegrationHandler(
 }
 
 /**
+ * POST /api/integrations/:id/rotate-credentials
+ * Atomically updates and rotates encrypted credentials in the vault.
+ */
+export async function rotateCredentialsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.rotateCredentials(
+      organizationId,
+      id,
+      req.body,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/integrations/:id/execute
+ * Executes connector action at the execution boundary using decrypted credentials.
+ */
+export async function executeConnectorHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.executeConnector(
+      organizationId,
+      id,
+      req.body,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
  * POST /api/integrations/:id/sync
  * Manually triggers a synchronization run for an integration.
  */

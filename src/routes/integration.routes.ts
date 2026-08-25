@@ -4,6 +4,7 @@ import {
   connectIntegrationHandler,
   createIntegrationHandler,
   disconnectIntegrationHandler,
+  executeConnectorHandler,
   getConnectorsHandler,
   getIntegrationByIdHandler,
   getIntegrationSchemaHandler,
@@ -12,6 +13,7 @@ import {
   pauseIntegrationHandler,
   reconnectIntegrationHandler,
   resumeIntegrationHandler,
+  rotateCredentialsHandler,
   syncIntegrationHandler,
   testIntegrationHandler,
   updateIntegrationHandler,
@@ -70,7 +72,7 @@ integrationRouter.get(
  * /api/integrations:
  *   post:
  *     tags: [Integrations]
- *     summary: Create / connect a new integration instance for current organization
+ *     summary: Create / connect a new integration instance for current organization with encrypted credentials
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -91,13 +93,17 @@ integrationRouter.get(
  *                 type: string
  *               webhookSecret:
  *                 type: string
+ *               password:
+ *                 type: string
+ *               customSecrets:
+ *                 type: object
  *               baseUrl:
  *                 type: string
  *               config:
  *                 type: object
  *     responses:
  *       201:
- *         description: Integration created
+ *         description: Integration created and credentials encrypted
  *       400:
  *         description: Bad request
  *       401:
@@ -117,7 +123,7 @@ integrationRouter.post(
  * /api/integrations/{id}:
  *   get:
  *     tags: [Integrations]
- *     summary: Get single integration details scoped to organization
+ *     summary: Get single integration details scoped to organization (credentials masked/omitted)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -169,6 +175,8 @@ integrationRouter.get(
  *               apiSecret:
  *                 type: string
  *               webhookSecret:
+ *                 type: string
+ *               password:
  *                 type: string
  *               baseUrl:
  *                 type: string
@@ -235,7 +243,7 @@ integrationRouter.get(
  * /api/integrations/{id}:
  *   patch:
  *     tags: [Integrations]
- *     summary: Update configuration, status, or display name of an integration
+ *     summary: Update configuration, status, display name, or credentials of an integration
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -260,6 +268,14 @@ integrationRouter.get(
  *                 enum: [ACTIVE, INACTIVE, PENDING_AUTH, ERROR, PAUSED, DISCONNECTED]
  *               config:
  *                 type: object
+ *               apiKey:
+ *                 type: string
+ *               apiSecret:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               password:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Integration updated
@@ -284,7 +300,7 @@ integrationRouter.patch(
  * /api/integrations/{id}/reconnect:
  *   post:
  *     tags: [Integrations]
- *     summary: Reconnect an integration and reset error counters
+ *     summary: Reconnect an integration and re-encrypt updated credentials in the vault
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -306,6 +322,8 @@ integrationRouter.patch(
  *                 type: string
  *               webhookSecret:
  *                 type: string
+ *               password:
+ *                 type: string
  *               config:
  *                 type: object
  *               redirectUri:
@@ -325,6 +343,103 @@ integrationRouter.post(
   requireAuth,
   requireOrganization,
   reconnectIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/rotate-credentials:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Rotate and encrypt credentials in the vault for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               apiKey:
+ *                 type: string
+ *               accessToken:
+ *                 type: string
+ *               refreshToken:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               clientSecret:
+ *                 type: string
+ *               password:
+ *                 type: string
+ *               customSecrets:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: Credentials rotated and encrypted successfully
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/rotate-credentials",
+  requireAuth,
+  requireOrganization,
+  rotateCredentialsHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/execute:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Execute connector action at execution boundary using decrypted credentials
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action]
+ *             properties:
+ *               action:
+ *                 type: string
+ *               payload:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: Action executed successfully
+ *       400:
+ *         description: Execution error
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/execute",
+  requireAuth,
+  requireOrganization,
+  executeConnectorHandler
 );
 
 /**

@@ -12,11 +12,14 @@ import {
   CONNECTOR_CATALOG_MAP,
 } from "../integrations/connectorCatalog";
 import { PROVIDER_SCHEMAS } from "../integrations/providerSchemas";
+import { CredentialVaultService } from "./credentialVault.service";
 import {
   ConnectedIntegrationDTO,
   ConnectorPermissions,
   ConnectIntegrationRequest,
   CreateIntegrationRequest,
+  ExecuteConnectorRequest,
+  ExecuteConnectorResponseDTO,
   IntegrationConnectorDTO,
   IntegrationDetailDTO,
   IntegrationListItemDTO,
@@ -24,6 +27,7 @@ import {
   MarketplaceConnectorsResponse,
   OrganizationIntegrationsResponse,
   ReconnectIntegrationRequest,
+  RotateCredentialsRequest,
   SyncIntegrationResponseDTO,
   TestIntegrationResponseDTO,
   UpdateIntegrationRequest,
@@ -302,6 +306,8 @@ export class IntegrationConnectorService {
         apiKey: body.apiKey,
         apiSecret: body.apiSecret,
         webhookSecret: body.webhookSecret,
+        password: body.password,
+        customSecrets: body.customSecrets,
         baseUrl: body.baseUrl,
         config: body.config,
         redirectUri: body.redirectUri,
@@ -313,7 +319,7 @@ export class IntegrationConnectorService {
   /**
    * Initiate Connector Connection: POST /api/integrations/:provider/connect
    * For OAuth2 connectors: generates and returns authorization URL.
-   * For API Key / Webhook connectors: securely stores credentials and initializes integration.
+   * For API Key / Webhook connectors: securely stores credentials via CredentialVaultService.
    */
   public static async initiateConnect(
     organizationId: string,
@@ -409,17 +415,17 @@ export class IntegrationConnectorService {
         },
       });
 
-      // Securely store credential record (never exposed to frontend)
-      await tx.integrationCredential.create({
-        data: {
-          organizationId,
-          integrationId: intRecord.id,
-          authType: connector.authType,
-          encryptedApiKey: body.apiKey ? `enc_${body.apiKey}` : null,
-          webhookSecret: body.webhookSecret ? `enc_${body.webhookSecret}` : null,
-          metadata: body.apiSecret ? { encryptedSecret: `enc_${body.apiSecret}` } : undefined,
-          isActive: true,
-        },
+      // Securely encrypt & store credential record via CredentialVaultService
+      await CredentialVaultService.storeCredentials({
+        organizationId,
+        integrationId: intRecord.id,
+        authType: connector.authType,
+        apiKey: body.apiKey,
+        clientSecret: body.apiSecret,
+        webhookSecret: body.webhookSecret,
+        password: body.password,
+        customSecrets: body.customSecrets,
+        tx,
       });
 
       return intRecord;
@@ -498,20 +504,18 @@ export class IntegrationConnectorService {
         },
       });
 
-      // Upsert/store simulated tokens safely using the encrypted fields
-      await tx.integrationCredential.create({
-        data: {
-          organizationId,
-          integrationId: intRecord.id,
-          authType: IntegrationAuthType.OAUTH2,
-          encryptedAccessToken: `token_${code.substring(0, 16)}`,
-          encryptedRefreshToken: `refresh_${crypto.randomBytes(16).toString("hex")}`,
-          tokenExpiresAt: new Date(Date.now() + 3600 * 1000),
-          metadata: {
-            scopes: connector.defaultScopes ?? [],
-          },
-          isActive: true,
+      // Securely store OAuth credentials encrypted via CredentialVaultService
+      await CredentialVaultService.storeCredentials({
+        organizationId,
+        integrationId: intRecord.id,
+        authType: IntegrationAuthType.OAUTH2,
+        accessToken: `token_${code.substring(0, 16)}`,
+        refreshToken: `refresh_${crypto.randomBytes(16).toString("hex")}`,
+        tokenExpiresAt: new Date(Date.now() + 3600 * 1000),
+        customSecrets: {
+          scopes: (connector.defaultScopes ?? []).join(" "),
         },
+        tx,
       });
 
       return intRecord;
@@ -568,22 +572,61 @@ export class IntegrationConnectorService {
       }
     }
 
-    const updated = await prisma.integration.update({
-      where: { id: integrationId },
-      data: {
-        name: data.name ?? undefined,
-        enabled: targetEnabled,
-        status: targetStatus as any,
-        config: data.config ? (data.config as any) : undefined,
-        updatedAt: new Date(),
-      },
-      select: {
-        id: true,
-        status: true,
-        enabled: true,
-        lastSyncedAt: true,
-      },
-    });
+    const hasCredentialsToUpdate = Boolean(
+      data.apiKey || data.apiSecret || data.webhookSecret || data.password || data.customSecrets
+    );
+
+    let updated;
+    if (hasCredentialsToUpdate) {
+      updated = await prisma.$transaction(async (tx) => {
+        const intRecord = await tx.integration.update({
+          where: { id: integrationId },
+          data: {
+            name: data.name ?? undefined,
+            enabled: targetEnabled,
+            status: targetStatus as any,
+            config: data.config ? (data.config as any) : undefined,
+            updatedAt: new Date(),
+          },
+          select: {
+            id: true,
+            status: true,
+            enabled: true,
+            lastSyncedAt: true,
+          },
+        });
+
+        await CredentialVaultService.storeCredentials({
+          organizationId,
+          integrationId,
+          apiKey: data.apiKey,
+          clientSecret: data.apiSecret,
+          webhookSecret: data.webhookSecret,
+          password: data.password,
+          customSecrets: data.customSecrets,
+          tx,
+        });
+
+        return intRecord;
+      });
+    } else {
+      updated = await prisma.integration.update({
+        where: { id: integrationId },
+        data: {
+          name: data.name ?? undefined,
+          enabled: targetEnabled,
+          status: targetStatus as any,
+          config: data.config ? (data.config as any) : undefined,
+          updatedAt: new Date(),
+        },
+        select: {
+          id: true,
+          status: true,
+          enabled: true,
+          lastSyncedAt: true,
+        },
+      });
+    }
 
     return {
       id: updated.id,
@@ -645,7 +688,7 @@ export class IntegrationConnectorService {
       };
     }
 
-    // Direct API Key / Secret / Webhook reconnection
+    // Direct API Key / Secret / Webhook reconnection via CredentialVaultService
     const updated = await prisma.$transaction(async (tx) => {
       const intRecord = await tx.integration.update({
         where: { id: integrationId },
@@ -659,17 +702,17 @@ export class IntegrationConnectorService {
         },
       });
 
-      if (body.apiKey || body.apiSecret || body.webhookSecret) {
-        await tx.integrationCredential.create({
-          data: {
-            organizationId,
-            integrationId: intRecord.id,
-            authType: connector.authType,
-            encryptedApiKey: body.apiKey ? `enc_${body.apiKey}` : null,
-            webhookSecret: body.webhookSecret ? `enc_${body.webhookSecret}` : null,
-            metadata: body.apiSecret ? { encryptedSecret: `enc_${body.apiSecret}` } : undefined,
-            isActive: true,
-          },
+      if (body.apiKey || body.apiSecret || body.webhookSecret || body.password || body.customSecrets) {
+        await CredentialVaultService.storeCredentials({
+          organizationId,
+          integrationId: intRecord.id,
+          authType: connector.authType,
+          apiKey: body.apiKey,
+          clientSecret: body.apiSecret,
+          webhookSecret: body.webhookSecret,
+          password: body.password,
+          customSecrets: body.customSecrets,
+          tx,
         });
       }
 
@@ -684,6 +727,85 @@ export class IntegrationConnectorService {
         lastSyncedAt: updated.lastSyncedAt ? updated.lastSyncedAt.toISOString() : null,
       },
       message: `${connector.name} reconnected successfully.`,
+    };
+  }
+
+  /**
+   * Rotate Credentials: POST /api/integrations/:id/rotate-credentials
+   * Dedicated endpoint for securely updating and rotating encrypted credentials in the vault.
+   */
+  public static async rotateCredentials(
+    organizationId: string,
+    integrationId: string,
+    body: RotateCredentialsRequest,
+    userRole?: string | null
+  ): Promise<{ success: boolean; integrationId: string; message: string; rotatedAt: string }> {
+    this.checkPermission(userRole, "configure");
+
+    return CredentialVaultService.rotateCredentials({
+      organizationId,
+      integrationId,
+      newApiKey: body.apiKey,
+      newAccessToken: body.accessToken,
+      newRefreshToken: body.refreshToken,
+      newWebhookSecret: body.webhookSecret,
+      newClientSecret: body.clientSecret,
+      newPassword: body.password,
+      newCustomSecrets: body.customSecrets,
+      tokenExpiresAt: body.tokenExpiresAt ? new Date(body.tokenExpiresAt) : undefined,
+    });
+  }
+
+  /**
+   * Execute Connector Boundary: POST /api/integrations/:id/execute
+   * The ONLY code path that decrypts credentials for external API communication.
+   * Decrypted secrets are scoped strictly to the execution boundary and never returned.
+   */
+  public static async executeConnector(
+    organizationId: string,
+    integrationId: string,
+    body: ExecuteConnectorRequest,
+    userRole?: string | null
+  ): Promise<ExecuteConnectorResponseDTO> {
+    if (!organizationId || !integrationId) {
+      throw new AppError(ErrorCode.BAD_REQUEST, "Organization context and integrationId are required", 400);
+    }
+
+    this.checkPermission(userRole, "configure");
+
+    const integration = await prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+    });
+
+    if (!integration) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Integration not found for this organization", 404);
+    }
+
+    if (integration.status === IntegrationStatus.ERROR || integration.status === IntegrationStatus.DISCONNECTED) {
+      throw AppError.badRequest(`Cannot execute connector in ${integration.status} state`);
+    }
+
+    // Decrypt credentials strictly at this execution boundary
+    const decrypted = await CredentialVaultService.retrieveDecryptedCredentials(
+      organizationId,
+      integrationId
+    );
+
+    // Mock execution result using decrypted credentials
+    const executionResult = {
+      action: body.action || "ping",
+      authTypeUsed: decrypted.authType,
+      credentialAvailable: Boolean(decrypted.apiKey || decrypted.accessToken || decrypted.webhookSecret),
+      timestamp: new Date().toISOString(),
+    };
+
+    return {
+      success: true,
+      integrationId: integration.id,
+      provider: integration.provider,
+      action: body.action || "ping",
+      executedAt: new Date().toISOString(),
+      result: executionResult,
     };
   }
 
