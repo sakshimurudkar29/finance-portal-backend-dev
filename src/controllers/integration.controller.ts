@@ -5,7 +5,7 @@ import { AppError } from "../shared/error";
 /**
  * GET /api/integrations/connectors
  * Primary endpoint for the Integration Marketplace.
- * Merges catalog metadata with organization's live connection state and computed permissions.
+ * Merges catalog metadata with organization's live connection state and dynamic configuration schema.
  */
 export async function getConnectorsHandler(
   req: Request,
@@ -56,6 +56,33 @@ export async function getIntegrationsHandler(
 }
 
 /**
+ * GET /api/integrations/:id
+ * Returns single integration details scoped to the authenticated organization.
+ */
+export async function getIntegrationByIdHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.getIntegrationById(
+      organizationId,
+      id
+    );
+
+    return res.status(200).json({ integration: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
  * POST /api/integrations/:provider/connect
  * Initiates connection for a connector (returns OAuth authorizationUrl or creates record).
  */
@@ -70,11 +97,13 @@ export async function connectIntegrationHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const { provider } = req.params;
     const result = await IntegrationConnectorService.initiateConnect(
       organizationId,
       provider,
-      req.body
+      req.body,
+      userRole
     );
 
     return res.status(200).json(result);
@@ -127,11 +156,13 @@ export async function updateIntegrationHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const { id } = req.params;
     const result = await IntegrationConnectorService.updateIntegration(
       organizationId,
       id,
-      req.body
+      req.body,
+      userRole
     );
 
     return res.status(200).json({
@@ -158,8 +189,37 @@ export async function disconnectIntegrationHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const { id } = req.params;
     const result = await IntegrationConnectorService.disconnectIntegration(
+      organizationId,
+      id,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/integrations/:id/schema
+ * Discovers available entities and fields from the connected integration.
+ */
+export async function getIntegrationSchemaHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.getIntegrationSchema(
       organizationId,
       id
     );
@@ -170,3 +230,95 @@ export async function disconnectIntegrationHandler(
   }
 }
 
+/**
+ * POST /api/integrations/:id/test
+ * Performs dedicated live connection testing for an integration.
+ */
+export async function testIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.testIntegrationConnection(
+      organizationId,
+      id,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/integrations/:id/pause
+ * Pauses sync for an integration.
+ */
+export async function pauseIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.pauseIntegration(
+      organizationId,
+      id,
+      userRole
+    );
+
+    return res.status(200).json({
+      integration: result,
+      message: "Integration paused successfully",
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/integrations/:id/resume
+ * Resumes sync for an integration.
+ */
+export async function resumeIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.resumeIntegration(
+      organizationId,
+      id,
+      userRole
+    );
+
+    return res.status(200).json({
+      integration: result,
+      message: "Integration resumed successfully",
+    });
+  } catch (error) {
+    next(error);
+  }
+}

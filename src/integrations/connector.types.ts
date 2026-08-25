@@ -18,6 +18,32 @@ export type ConnectorMarketplaceCategory =
   | "CUSTOM";
 
 /**
+ * Configuration Field Types for Dynamic Connector Forms
+ */
+export type ConfigFieldType =
+  | "text"
+  | "password"
+  | "secret"
+  | "url"
+  | "select"
+  | "number"
+  | "boolean";
+
+/**
+ * Single Configuration Field Definition for Dynamic UI Rendering
+ */
+export interface ConnectorConfigField {
+  name: string;
+  label: string;
+  type: ConfigFieldType;
+  required: boolean;
+  placeholder?: string;
+  description?: string;
+  options?: Array<{ label: string; value: string }>;
+  defaultValue?: string | number | boolean;
+}
+
+/**
  * Static Connector definition in the catalog.
  */
 export interface ConnectorMetadata {
@@ -35,6 +61,7 @@ export interface ConnectorMetadata {
     tokenEndpoint: string;
     scopes: string[];
   };
+  configFields?: ConnectorConfigField[];
 }
 
 /**
@@ -70,6 +97,7 @@ export interface IntegrationConnectorDTO {
   available: boolean;
   integration: ConnectedIntegrationDTO | null;
   permissions: ConnectorPermissions;
+  configFields?: ConnectorConfigField[];
 }
 
 /**
@@ -85,6 +113,16 @@ export interface IntegrationListItemDTO {
   lastSyncedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Detailed DTO for GET /api/integrations/:id
+ */
+export interface IntegrationDetailDTO extends IntegrationListItemDTO {
+  description?: string | null;
+  config?: Record<string, unknown> | null;
+  errorCount?: number;
+  errorMessage?: string | null;
 }
 
 /**
@@ -124,3 +162,54 @@ export interface UpdateIntegrationRequest {
   config?: Record<string, unknown>;
 }
 
+/**
+ * Supported Data Types for Integration Schema Discovery
+ */
+export type IntegrationSchemaFieldDataType =
+  | "string"
+  | "number"
+  | "date"
+  | "boolean"
+  | "lookup";
+
+/**
+ * Schema Field Descriptor for Schema Discovery
+ */
+export interface IntegrationSchemaFieldDTO {
+  name: string;
+  label: string;
+  dataType: IntegrationSchemaFieldDataType;
+  isRequired: boolean;
+  isReadOnly: boolean;
+  isCustom: boolean;
+  description?: string;
+}
+
+/**
+ * Schema Entity Descriptor (e.g., Contact, Deal, Invoice)
+ */
+export interface IntegrationSchemaEntityDTO {
+  name: string;
+  label: string;
+  fields: IntegrationSchemaFieldDTO[];
+}
+
+/**
+ * Response shape for GET /api/integrations/:id/schema
+ */
+export interface IntegrationSchemaResponseDTO {
+  integrationId: string;
+  provider: IntegrationProvider;
+  entities: IntegrationSchemaEntityDTO[];
+}
+
+/**
+ * Response shape for POST /api/integrations/:id/test
+ */
+export interface TestIntegrationResponseDTO {
+  integrationId: string;
+  healthy: boolean;
+  status: "connected" | "error" | "unsupported";
+  message: string;
+  latencyMs?: number;
+}
