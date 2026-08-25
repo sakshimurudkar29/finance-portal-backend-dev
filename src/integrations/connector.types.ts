@@ -1,5 +1,6 @@
 import {
   IntegrationAuthType,
+  IntegrationCategory,
   IntegrationProvider,
   IntegrationStatus,
 } from "../types/integration";
@@ -140,6 +141,21 @@ export interface OrganizationIntegrationsResponse {
 }
 
 /**
+ * Request payload for POST /api/integrations (Direct creation)
+ */
+export interface CreateIntegrationRequest {
+  provider: IntegrationProvider;
+  name?: string;
+  category?: IntegrationCategory;
+  apiKey?: string;
+  apiSecret?: string;
+  webhookSecret?: string;
+  baseUrl?: string;
+  config?: Record<string, unknown>;
+  redirectUri?: string;
+}
+
+/**
  * Request payload for POST /api/integrations/:provider/connect
  */
 export interface ConnectIntegrationRequest {
@@ -160,6 +176,30 @@ export interface UpdateIntegrationRequest {
   isEnabled?: boolean;
   status?: IntegrationStatus;
   config?: Record<string, unknown>;
+}
+
+/**
+ * Request payload for POST /api/integrations/:id/reconnect
+ */
+export interface ReconnectIntegrationRequest {
+  apiKey?: string;
+  apiSecret?: string;
+  webhookSecret?: string;
+  baseUrl?: string;
+  config?: Record<string, unknown>;
+  redirectUri?: string;
+}
+
+/**
+ * Response shape for POST /api/integrations/:id/sync
+ */
+export interface SyncIntegrationResponseDTO {
+  syncRunId: string;
+  integrationId: string;
+  provider: IntegrationProvider;
+  status: string;
+  startedAt: string;
+  message: string;
 }
 
 /**

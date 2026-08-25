@@ -45,8 +45,10 @@ export async function getIntegrationsHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const result = await IntegrationConnectorService.getOrganizationIntegrations(
-      organizationId
+      organizationId,
+      userRole
     );
 
     return res.status(200).json(result);
@@ -70,13 +72,43 @@ export async function getIntegrationByIdHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const { id } = req.params;
     const result = await IntegrationConnectorService.getIntegrationById(
       organizationId,
-      id
+      id,
+      userRole
     );
 
     return res.status(200).json({ integration: result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/integrations
+ * Direct integration creation endpoint scoped to the authenticated organization.
+ */
+export async function createIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const result = await IntegrationConnectorService.createIntegration(
+      organizationId,
+      req.body,
+      userRole
+    );
+
+    return res.status(201).json(result);
   } catch (error) {
     next(error);
   }
@@ -175,6 +207,65 @@ export async function updateIntegrationHandler(
 }
 
 /**
+ * POST /api/integrations/:id/reconnect
+ * Reconnects an integration and resets error state.
+ */
+export async function reconnectIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.reconnectIntegration(
+      organizationId,
+      id,
+      req.body,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/integrations/:id/sync
+ * Manually triggers a synchronization run for an integration.
+ */
+export async function syncIntegrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userRole = req.user?.role;
+    const { id } = req.params;
+    const result = await IntegrationConnectorService.syncIntegration(
+      organizationId,
+      id,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
  * DELETE /api/integrations/:id
  * Disconnects / deletes an integration scoped to organization.
  */
@@ -218,10 +309,12 @@ export async function getIntegrationSchemaHandler(
       return next(AppError.unauthorized("Organization context is required"));
     }
 
+    const userRole = req.user?.role;
     const { id } = req.params;
     const result = await IntegrationConnectorService.getIntegrationSchema(
       organizationId,
-      id
+      id,
+      userRole
     );
 
     return res.status(200).json(result);

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAuth, requireOrganization } from "../middleware/auth";
 import {
   connectIntegrationHandler,
+  createIntegrationHandler,
   disconnectIntegrationHandler,
   getConnectorsHandler,
   getIntegrationByIdHandler,
@@ -9,7 +10,9 @@ import {
   getIntegrationsHandler,
   oauthCallbackHandler,
   pauseIntegrationHandler,
+  reconnectIntegrationHandler,
   resumeIntegrationHandler,
+  syncIntegrationHandler,
   testIntegrationHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
@@ -60,6 +63,53 @@ integrationRouter.get(
   requireAuth,
   requireOrganization,
   getIntegrationsHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Create / connect a new integration instance for current organization
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [provider]
+ *             properties:
+ *               provider:
+ *                 type: string
+ *               name:
+ *                 type: string
+ *               apiKey:
+ *                 type: string
+ *               apiSecret:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               baseUrl:
+ *                 type: string
+ *               config:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Integration created
+ *       400:
+ *         description: Bad request
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ */
+integrationRouter.post(
+  "/",
+  requireAuth,
+  requireOrganization,
+  createIntegrationHandler
 );
 
 /**
@@ -227,6 +277,87 @@ integrationRouter.patch(
   requireAuth,
   requireOrganization,
   updateIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/reconnect:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Reconnect an integration and reset error counters
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               apiKey:
+ *                 type: string
+ *               apiSecret:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               config:
+ *                 type: object
+ *               redirectUri:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Integration reconnected or authorization URL returned
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/reconnect",
+  requireAuth,
+  requireOrganization,
+  reconnectIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/sync:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Trigger manual synchronization run for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sync triggered successfully
+ *       400:
+ *         description: Cannot sync integration in error or disconnected state
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/sync",
+  requireAuth,
+  requireOrganization,
+  syncIntegrationHandler
 );
 
 /**
