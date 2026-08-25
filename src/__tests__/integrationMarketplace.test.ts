@@ -75,10 +75,25 @@ describe("Integration Marketplace API Layer", () => {
       const webhook = CONNECTOR_CATALOG.find((c) => c.provider === IntegrationProvider.CUSTOM_WEBHOOK);
       expect(webhook?.category).toBe("CUSTOM");
     });
+
+    it("should provide dynamic configuration schema metadata for connectors", () => {
+      const stripe = CONNECTOR_CATALOG.find((c) => c.provider === IntegrationProvider.STRIPE);
+      expect(stripe?.configFields).toBeDefined();
+      const apiKeyField = stripe?.configFields?.find((f) => f.name === "apiKey");
+      expect(apiKeyField).toBeDefined();
+      expect(apiKeyField?.type).toBe("secret");
+      expect(apiKeyField?.required).toBe(true);
+
+      const customApi = CONNECTOR_CATALOG.find((c) => c.provider === IntegrationProvider.CUSTOM_API);
+      const baseUrlField = customApi?.configFields?.find((f) => f.name === "baseUrl");
+      expect(baseUrlField).toBeDefined();
+      expect(baseUrlField?.type).toBe("url");
+      expect(baseUrlField?.required).toBe(true);
+    });
   });
 
   describe("2. GET /api/integrations/connectors (Marketplace Feed)", () => {
-    it("should return every supported connector whether connected or not", async () => {
+    it("should return every supported connector whether connected or not with config schema", async () => {
       // Mock Org A has only HubSpot connected
       mockPrisma.integration.findMany.mockResolvedValue([
         {
@@ -105,6 +120,7 @@ describe("Integration Marketplace API Layer", () => {
       expect(hubspot?.integration?.status).toBe(IntegrationStatus.ACTIVE);
       expect(hubspot?.integration?.isEnabled).toBe(true);
       expect(hubspot?.integration?.lastSyncedAt).toBe("2026-08-24T10:00:00.000Z");
+      expect(hubspot?.configFields).toBeDefined();
 
       // Unconnected connector
       const slack = result.connectors.find((c) => c.provider === "SLACK");
@@ -197,12 +213,14 @@ describe("Integration Marketplace API Layer", () => {
       const result = await IntegrationConnectorService.getMarketplaceConnectors(orgA, "ADMIN");
       const jsonString = JSON.stringify(result);
 
-      expect(jsonString).not.toContain("accessToken");
-      expect(jsonString).not.toContain("refreshToken");
-      expect(jsonString).not.toContain("encryptedKey");
-      expect(jsonString).not.toContain("encryptedSecret");
-      expect(jsonString).not.toContain("apiKey");
-      expect(jsonString).not.toContain("apiSecret");
+      expect(jsonString).not.toContain("encryptedApiKey");
+      expect(jsonString).not.toContain("encryptedAccessToken");
+      expect(jsonString).not.toContain("encryptedRefreshToken");
+      expect(jsonString).not.toContain("clientSecret");
+      const stripeConnector = result.connectors.find((c) => c.provider === "STRIPE");
+      expect(stripeConnector?.integration).not.toHaveProperty("encryptedApiKey");
+      expect(stripeConnector?.integration).not.toHaveProperty("apiKey");
+      expect(stripeConnector?.integration).not.toHaveProperty("encryptedAccessToken");
     });
   });
 
@@ -240,7 +258,7 @@ describe("Integration Marketplace API Layer", () => {
     });
   });
 
-  describe("4. GET /api/integrations (Connected List)", () => {
+  describe("4. GET /api/integrations (Connected List) and GET /api/integrations/:id", () => {
     it("should return only actual configured integrations for the organization", async () => {
       mockPrisma.integration.findMany.mockResolvedValue([
         {
@@ -270,6 +288,42 @@ describe("Integration Marketplace API Layer", () => {
         createdAt: "2026-08-20T00:00:00.000Z",
         updatedAt: "2026-08-24T12:00:00.000Z",
       });
+    });
+
+    it("should return single integration detail by ID scoped to tenant", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        name: "HubSpot CRM",
+        category: "CRM",
+        status: "ACTIVE",
+        description: "Production sync",
+        config: { customField: "val" },
+        enabled: true,
+        errorCount: 0,
+        errorMessage: null,
+        lastSyncedAt: new Date("2026-08-24T12:00:00.000Z"),
+        createdAt: new Date("2026-08-20T00:00:00.000Z"),
+        updatedAt: new Date("2026-08-24T12:00:00.000Z"),
+      });
+
+      const detail = await IntegrationConnectorService.getIntegrationById(orgA, "int_1");
+      expect(detail.id).toBe("int_1");
+      expect(detail.provider).toBe("HUBSPOT");
+      expect(detail.description).toBe("Production sync");
+      expect(mockPrisma.integration.findFirst).toHaveBeenCalledWith({
+        where: { id: "int_1", organizationId: orgA },
+        select: expect.any(Object),
+      });
+    });
+
+    it("should throw 404 when getting non-existent integration or wrong tenant", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue(null);
+
+      await expect(
+        IntegrationConnectorService.getIntegrationById(orgA, "non_existent")
+      ).rejects.toThrow(AppError);
     });
   });
 
@@ -309,7 +363,7 @@ describe("Integration Marketplace API Layer", () => {
 
       const result = await IntegrationConnectorService.initiateConnect(orgA, "STRIPE", {
         apiKey: "sk_test_1234567890",
-      });
+      }, "ADMIN");
 
       expect(result.integration).toBeDefined();
       expect(result.integration?.id).toBe("int_stripe_1");
@@ -322,6 +376,8 @@ describe("Integration Marketplace API Layer", () => {
         id: "int_1",
         organizationId: orgA,
         name: "Old Name",
+        enabled: true,
+        status: "ACTIVE",
       });
 
       mockPrisma.integration.update.mockResolvedValue({
@@ -334,13 +390,59 @@ describe("Integration Marketplace API Layer", () => {
       const result = await IntegrationConnectorService.updateIntegration(orgA, "int_1", {
         isEnabled: false,
         status: IntegrationStatus.PAUSED,
-      });
+      }, "ADMIN");
 
       expect(result.status).toBe("PAUSED");
       expect(result.isEnabled).toBe(false);
       expect(mockPrisma.integration.findFirst).toHaveBeenCalledWith({
         where: { id: "int_1", organizationId: orgA },
       });
+    });
+
+    it("should reject update with invalid status string", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_1",
+        organizationId: orgA,
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      await expect(
+        IntegrationConnectorService.updateIntegration(orgA, "int_1", {
+          status: "INVALID_STATUS_VALUE" as any,
+        }, "ADMIN")
+      ).rejects.toThrow("Invalid integration status");
+    });
+
+    it("should pause and resume integration cleanly", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_1",
+        organizationId: orgA,
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integration.update.mockResolvedValue({
+        id: "int_1",
+        status: "PAUSED",
+        enabled: false,
+        lastSyncedAt: null,
+      });
+
+      const paused = await IntegrationConnectorService.pauseIntegration(orgA, "int_1", "ADMIN");
+      expect(paused.status).toBe("PAUSED");
+      expect(paused.isEnabled).toBe(false);
+
+      mockPrisma.integration.update.mockResolvedValue({
+        id: "int_1",
+        status: "ACTIVE",
+        enabled: true,
+        lastSyncedAt: null,
+      });
+
+      const resumed = await IntegrationConnectorService.resumeIntegration(orgA, "int_1", "ADMIN");
+      expect(resumed.status).toBe("ACTIVE");
+      expect(resumed.isEnabled).toBe(true);
     });
 
     it("should disconnect integration with organization scoping", async () => {
@@ -352,7 +454,7 @@ describe("Integration Marketplace API Layer", () => {
 
       mockPrisma.integration.delete.mockResolvedValue({ id: "int_1" });
 
-      const result = await IntegrationConnectorService.disconnectIntegration(orgA, "int_1");
+      const result = await IntegrationConnectorService.disconnectIntegration(orgA, "int_1", "ADMIN");
 
       expect(result.success).toBe(true);
       expect(mockPrisma.integration.findFirst).toHaveBeenCalledWith({
@@ -367,9 +469,192 @@ describe("Integration Marketplace API Layer", () => {
       mockPrisma.integration.findFirst.mockResolvedValue(null);
 
       await expect(
-        IntegrationConnectorService.updateIntegration(orgA, "foreign_int_id", { isEnabled: false })
+        IntegrationConnectorService.updateIntegration(orgA, "foreign_int_id", { isEnabled: false }, "ADMIN")
       ).rejects.toThrow(AppError);
     });
   });
-});
 
+  describe("6. Schema Discovery API: GET /api/integrations/:id/schema", () => {
+    it("should return typed entity and field schema for connected HubSpot integration", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_hubspot_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        name: "HubSpot CRM",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_1",
+        integrationId: "int_hubspot_1",
+        organizationId: orgA,
+        isActive: true,
+      });
+
+      const schema = await IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1");
+
+      expect(schema.integrationId).toBe("int_hubspot_1");
+      expect(schema.provider).toBe("HUBSPOT");
+      expect(schema.entities.length).toBeGreaterThan(0);
+
+      const contactEntity = schema.entities.find((e) => e.name === "Contact");
+      expect(contactEntity).toBeDefined();
+      expect(contactEntity?.fields).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "email", dataType: "string", isRequired: true }),
+          expect.objectContaining({ name: "firstname", dataType: "string" }),
+        ])
+      );
+    });
+
+    it("should throw 404 if integration is not found or belongs to another organization", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue(null);
+
+      await expect(
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_foreign")
+      ).rejects.toThrow(AppError);
+    });
+
+    it("should throw 400 if integration credentials are missing or inactive", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_hubspot_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue(null);
+
+      await expect(
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1")
+      ).rejects.toThrow("Integration credentials are missing, inactive, or revoked");
+    });
+
+    it("should throw 400 if integration is in ERROR status", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_hubspot_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        status: "ERROR",
+        enabled: false,
+      });
+
+      await expect(
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1")
+      ).rejects.toThrow("Cannot discover schema");
+    });
+  });
+
+  describe("7. Connection Test API: POST /api/integrations/:id/test", () => {
+    it("should return healthy connection test result for active OAuth integration", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_hubspot_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_1",
+        integrationId: "int_hubspot_1",
+        organizationId: orgA,
+        authType: "OAUTH2",
+        encryptedAccessToken: "enc_token",
+        tokenExpiresAt: new Date(Date.now() + 3600 * 1000),
+        isActive: true,
+      });
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_hubspot_1",
+        "ADMIN"
+      );
+
+      expect(testResult.healthy).toBe(true);
+      expect(testResult.status).toBe("connected");
+      expect(testResult.message).toContain("healthy");
+    });
+
+    it("should return error test result if OAuth token is expired and no refresh token", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_hubspot_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_1",
+        integrationId: "int_hubspot_1",
+        organizationId: orgA,
+        authType: "OAUTH2",
+        encryptedAccessToken: "enc_token",
+        encryptedRefreshToken: null,
+        tokenExpiresAt: new Date(Date.now() - 3600 * 1000), // Expired
+        isActive: true,
+      });
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_hubspot_1",
+        "ADMIN"
+      );
+
+      expect(testResult.healthy).toBe(false);
+      expect(testResult.status).toBe("error");
+      expect(testResult.message).toContain("expired");
+    });
+
+    it("should return error test result if credentials are missing", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue(null);
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.healthy).toBe(false);
+      expect(testResult.status).toBe("error");
+      expect(testResult.message).toContain("missing");
+    });
+
+    it("should reject connection test for non-privileged user (403)", async () => {
+      await expect(
+        IntegrationConnectorService.testIntegrationConnection(orgA, "int_hubspot_1", "USER")
+      ).rejects.toThrow("You do not have permission to test integrations");
+    });
+  });
+
+  describe("8. RBAC and Permissions", () => {
+    it("should reject connect initiation for non-privileged user", async () => {
+      await expect(
+        IntegrationConnectorService.initiateConnect(orgA, "STRIPE", { apiKey: "key" }, "USER")
+      ).rejects.toThrow("You do not have permission to connect integrations");
+    });
+
+    it("should reject update for non-privileged user", async () => {
+      await expect(
+        IntegrationConnectorService.updateIntegration(orgA, "int_1", { isEnabled: true }, "USER")
+      ).rejects.toThrow("You do not have permission to configure integrations");
+    });
+
+    it("should reject disconnect for non-privileged user", async () => {
+      await expect(
+        IntegrationConnectorService.disconnectIntegration(orgA, "int_1", "USER")
+      ).rejects.toThrow("You do not have permission to disconnect integrations");
+    });
+  });
+});

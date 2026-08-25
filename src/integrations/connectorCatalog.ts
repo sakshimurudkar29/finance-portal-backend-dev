@@ -22,6 +22,16 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://api.hubapi.com/oauth/v1/token",
       scopes: ["crm.objects.contacts.read", "crm.objects.contacts.write", "crm.objects.deals.read"],
     },
+    configFields: [
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+        placeholder: "https://api.zyoris.com/api/integrations/hubspot/callback",
+        description: "Custom OAuth callback redirect URI if overriding default",
+      },
+    ],
   },
   {
     provider: IntegrationProvider.SALESFORCE,
@@ -38,6 +48,22 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://login.salesforce.com/services/oauth2/token",
       scopes: ["api", "refresh_token", "offline_access"],
     },
+    configFields: [
+      {
+        name: "instanceUrl",
+        label: "Salesforce Instance / Custom Domain URL",
+        type: "url",
+        required: false,
+        placeholder: "https://yourcompany.my.salesforce.com",
+        description: "Custom domain for your Salesforce organization",
+      },
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+      },
+    ],
   },
   {
     provider: IntegrationProvider.ZOHO,
@@ -54,6 +80,27 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://accounts.zoho.com/oauth/v2/token",
       scopes: ["ZohoCRM.modules.ALL"],
     },
+    configFields: [
+      {
+        name: "dataCenter",
+        label: "Data Center Region",
+        type: "select",
+        required: true,
+        defaultValue: "com",
+        options: [
+          { label: "United States (.com)", value: "com" },
+          { label: "Europe (.eu)", value: "eu" },
+          { label: "India (.in)", value: "in" },
+          { label: "Australia (.com.au)", value: "com.au" },
+        ],
+      },
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+      },
+    ],
   },
   {
     provider: IntegrationProvider.STRIPE,
@@ -64,6 +111,24 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
     logo: "/integrations/stripe.svg",
     available: true,
     documentationUrl: "https://stripe.com/docs/api",
+    configFields: [
+      {
+        name: "apiKey",
+        label: "Stripe Secret Key",
+        type: "secret",
+        required: true,
+        placeholder: "sk_live_... or sk_test_...",
+        description: "Secret API key found in Stripe Developer Dashboard",
+      },
+      {
+        name: "webhookSecret",
+        label: "Webhook Signing Secret",
+        type: "secret",
+        required: false,
+        placeholder: "whsec_...",
+        description: "Signing secret for verifying inbound webhook payloads",
+      },
+    ],
   },
   {
     provider: IntegrationProvider.RAZORPAY,
@@ -74,6 +139,31 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
     logo: "/integrations/razorpay.svg",
     available: true,
     documentationUrl: "https://razorpay.com/docs/api",
+    configFields: [
+      {
+        name: "apiKey",
+        label: "Razorpay Key ID",
+        type: "secret",
+        required: true,
+        placeholder: "rzp_live_... or rzp_test_...",
+        description: "Your Razorpay API Key ID",
+      },
+      {
+        name: "apiSecret",
+        label: "Razorpay Key Secret",
+        type: "secret",
+        required: true,
+        placeholder: "Key Secret",
+        description: "Your Razorpay API Key Secret",
+      },
+      {
+        name: "webhookSecret",
+        label: "Webhook Secret",
+        type: "secret",
+        required: false,
+        placeholder: "Webhook Secret",
+      },
+    ],
   },
   {
     provider: IntegrationProvider.SHOPIFY,
@@ -90,6 +180,22 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://{shop}.myshopify.com/admin/oauth/access_token",
       scopes: ["read_orders", "read_customers", "read_products"],
     },
+    configFields: [
+      {
+        name: "shopDomain",
+        label: "Shopify Store Domain",
+        type: "text",
+        required: true,
+        placeholder: "your-store.myshopify.com",
+        description: "The .myshopify.com domain of your store",
+      },
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+      },
+    ],
   },
   {
     provider: IntegrationProvider.GOOGLE_WORKSPACE,
@@ -106,6 +212,14 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://oauth2.googleapis.com/token",
       scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar"],
     },
+    configFields: [
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+      },
+    ],
   },
   {
     provider: IntegrationProvider.META_WHATSAPP,
@@ -116,6 +230,31 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
     logo: "/integrations/whatsapp.svg",
     available: true,
     documentationUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
+    configFields: [
+      {
+        name: "phoneNumberId",
+        label: "Phone Number ID",
+        type: "text",
+        required: true,
+        placeholder: "105948392019",
+        description: "WhatsApp Business Phone Number ID from Meta Developer Portal",
+      },
+      {
+        name: "apiKey",
+        label: "Permanent Access Token",
+        type: "secret",
+        required: true,
+        placeholder: "EAAG...",
+        description: "Meta System User Access Token with whatsapp_business_messaging permissions",
+      },
+      {
+        name: "webhookSecret",
+        label: "Webhook Verify Token",
+        type: "secret",
+        required: false,
+        placeholder: "Custom verify token string",
+      },
+    ],
   },
   {
     provider: IntegrationProvider.SLACK,
@@ -132,6 +271,14 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
       tokenEndpoint: "https://slack.com/api/oauth.v2.access",
       scopes: ["chat:write", "channels:read"],
     },
+    configFields: [
+      {
+        name: "redirectUri",
+        label: "Redirect URI",
+        type: "url",
+        required: false,
+      },
+    ],
   },
   {
     provider: IntegrationProvider.CUSTOM_WEBHOOK,
@@ -141,6 +288,24 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
     authType: IntegrationAuthType.WEBHOOK_SECRET,
     logo: "/integrations/webhook.svg",
     available: true,
+    configFields: [
+      {
+        name: "webhookSecret",
+        label: "HMAC Secret Key",
+        type: "secret",
+        required: true,
+        placeholder: "Shared secret key",
+        description: "Secret key used to compute and verify HMAC signatures for incoming requests",
+      },
+      {
+        name: "signatureHeader",
+        label: "Signature Header Name",
+        type: "text",
+        required: false,
+        defaultValue: "x-webhook-signature",
+        description: "HTTP header containing payload signature (default: x-webhook-signature)",
+      },
+    ],
   },
   {
     provider: IntegrationProvider.CUSTOM_API,
@@ -150,6 +315,32 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
     authType: IntegrationAuthType.API_KEY,
     logo: "/integrations/custom-api.svg",
     available: true,
+    configFields: [
+      {
+        name: "baseUrl",
+        label: "API Base URL",
+        type: "url",
+        required: true,
+        placeholder: "https://api.example.com/v1",
+        description: "The base URL for all API requests",
+      },
+      {
+        name: "apiKey",
+        label: "API Key / Bearer Token",
+        type: "secret",
+        required: true,
+        placeholder: "API Key or Token",
+        description: "Authentication credential",
+      },
+      {
+        name: "authHeaderName",
+        label: "Authorization Header Name",
+        type: "text",
+        required: false,
+        defaultValue: "Authorization",
+        description: "Header used for authentication (default: Authorization)",
+      },
+    ],
   },
 ] as const;
 
@@ -159,4 +350,3 @@ export const CONNECTOR_CATALOG: readonly ConnectorMetadata[] = [
 export const CONNECTOR_CATALOG_MAP = new Map<string, ConnectorMetadata>(
   CONNECTOR_CATALOG.map((c) => [c.provider, c])
 );
-

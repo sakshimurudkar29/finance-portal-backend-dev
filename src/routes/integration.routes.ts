@@ -4,8 +4,13 @@ import {
   connectIntegrationHandler,
   disconnectIntegrationHandler,
   getConnectorsHandler,
+  getIntegrationByIdHandler,
+  getIntegrationSchemaHandler,
   getIntegrationsHandler,
   oauthCallbackHandler,
+  pauseIntegrationHandler,
+  resumeIntegrationHandler,
+  testIntegrationHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
 
@@ -16,7 +21,16 @@ export const integrationRouter = Router();
  * /api/integrations/connectors:
  *   get:
  *     tags: [Integrations]
- *     summary: Retrieve Integration Marketplace connector catalog with live organization connection state
+ *     summary: Retrieve Integration Marketplace connector catalog with live organization connection state and configuration schemas
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Marketplace connectors list
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
  */
 integrationRouter.get(
   "/connectors",
@@ -31,6 +45,15 @@ integrationRouter.get(
  *   get:
  *     tags: [Integrations]
  *     summary: Retrieve list of connected integration instances for current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of connected integrations
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
  */
 integrationRouter.get(
   "/",
@@ -41,10 +64,79 @@ integrationRouter.get(
 
 /**
  * @openapi
+ * /api/integrations/{id}:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Get single integration details scoped to organization
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Integration details
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.get(
+  "/:id",
+  requireAuth,
+  requireOrganization,
+  getIntegrationByIdHandler
+);
+
+/**
+ * @openapi
  * /api/integrations/{provider}/connect:
  *   post:
  *     tags: [Integrations]
  *     summary: Initiate connection or generate OAuth authorization URL for a connector
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               apiKey:
+ *                 type: string
+ *               apiSecret:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               baseUrl:
+ *                 type: string
+ *               config:
+ *                 type: object
+ *               redirectUri:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Connection initialized or OAuth URL returned
+ *       400:
+ *         description: Bad request
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Provider not found
  */
 integrationRouter.post(
   "/:provider/connect",
@@ -59,6 +151,29 @@ integrationRouter.post(
  *   get:
  *     tags: [Integrations]
  *     summary: Complete OAuth 2.0 authorization callback
+ *     parameters:
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: code
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: state
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OAuth authorization completed
+ *       400:
+ *         description: Invalid state or parameters
+ *       404:
+ *         description: Provider not found
  */
 integrationRouter.get(
   "/:provider/callback",
@@ -71,6 +186,41 @@ integrationRouter.get(
  *   patch:
  *     tags: [Integrations]
  *     summary: Update configuration, status, or display name of an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               isEnabled:
+ *                 type: boolean
+ *               status:
+ *                 type: string
+ *                 enum: [ACTIVE, INACTIVE, PENDING_AUTH, ERROR, PAUSED, DISCONNECTED]
+ *               config:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: Integration updated
+ *       400:
+ *         description: Invalid status or configuration
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
  */
 integrationRouter.patch(
   "/:id",
@@ -85,6 +235,23 @@ integrationRouter.patch(
  *   delete:
  *     tags: [Integrations]
  *     summary: Disconnect and remove an integration instance
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Integration disconnected
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
  */
 integrationRouter.delete(
   "/:id",
@@ -93,3 +260,128 @@ integrationRouter.delete(
   disconnectIntegrationHandler
 );
 
+/**
+ * @openapi
+ * /api/integrations/{id}/schema:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Discover schema, entities, and fields available from a connected integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Schema entities and fields
+ *       400:
+ *         description: Provider credentials invalid, revoked, or unsupported
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.get(
+  "/:id/schema",
+  requireAuth,
+  requireOrganization,
+  getIntegrationSchemaHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/test:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Test live connectivity and credentials for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Connectivity test result (healthy/error/unsupported)
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/test",
+  requireAuth,
+  requireOrganization,
+  testIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/pause:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Pause synchronization for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Integration paused
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/pause",
+  requireAuth,
+  requireOrganization,
+  pauseIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}/resume:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Resume synchronization for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Integration resumed
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.post(
+  "/:id/resume",
+  requireAuth,
+  requireOrganization,
+  resumeIntegrationHandler
+);

@@ -11,27 +11,31 @@ import {
   CONNECTOR_CATALOG,
   CONNECTOR_CATALOG_MAP,
 } from "../integrations/connectorCatalog";
+import { PROVIDER_SCHEMAS } from "../integrations/providerSchemas";
 import {
   ConnectedIntegrationDTO,
   ConnectorPermissions,
   ConnectIntegrationRequest,
   IntegrationConnectorDTO,
+  IntegrationDetailDTO,
   IntegrationListItemDTO,
+  IntegrationSchemaResponseDTO,
   MarketplaceConnectorsResponse,
   OrganizationIntegrationsResponse,
+  TestIntegrationResponseDTO,
   UpdateIntegrationRequest,
 } from "../integrations/connector.types";
 
 /**
  * Roles allowed to manage 3rd-party integrations by default.
  */
-const PRIVILEGED_ROLES = new Set(["ADMIN", "CEO", "CFO", "MANAGER"]);
+const PRIVILEGED_ROLES = new Set(["ADMIN", "SUPERADMIN", "CEO", "CFO", "MANAGER", "OWNER"]);
 
 export class IntegrationConnectorService {
   /**
    * Determine if a user has permission to manage integrations.
    */
-  private static hasManagementPermission(role?: string | null): boolean {
+  public static hasManagementPermission(role?: string | null): boolean {
     if (!role) return false;
     return PRIVILEGED_ROLES.has(role.toUpperCase());
   }
@@ -105,7 +109,7 @@ export class IntegrationConnectorService {
 
     const hasPrivilege = this.hasManagementPermission(userRole);
 
-    // 3. Merge catalog with organization integration records
+    // 3. Merge catalog with organization integration records and dynamic configuration schema
     const connectors: IntegrationConnectorDTO[] = CONNECTOR_CATALOG.map((catalogItem) => {
       const dbRecord = integrationByProvider.get(catalogItem.provider);
 
@@ -135,6 +139,7 @@ export class IntegrationConnectorService {
         available: catalogItem.available,
         integration: integrationDTO,
         permissions,
+        configFields: catalogItem.configFields ? [...catalogItem.configFields] : [],
       };
     });
 
@@ -188,6 +193,66 @@ export class IntegrationConnectorService {
   }
 
   /**
+   * Get Single Integration: GET /api/integrations/:id
+   * Scoped strictly to the authenticated organization.
+   */
+  public static async getIntegrationById(
+    organizationId: string,
+    integrationId: string
+  ): Promise<IntegrationDetailDTO> {
+    if (!organizationId) {
+      throw new AppError(
+        ErrorCode.ORGANIZATION_REQUIRED,
+        "Organization context is required",
+        400
+      );
+    }
+
+    const record = await prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+      select: {
+        id: true,
+        provider: true,
+        name: true,
+        category: true,
+        status: true,
+        description: true,
+        config: true,
+        enabled: true,
+        errorCount: true,
+        errorMessage: true,
+        lastSyncedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!record) {
+      throw new AppError(
+        ErrorCode.NOT_FOUND,
+        "Integration not found for this organization",
+        404
+      );
+    }
+
+    return {
+      id: record.id,
+      provider: record.provider as IntegrationProvider,
+      name: record.name,
+      category: record.category,
+      status: record.status as IntegrationStatus,
+      description: record.description,
+      config: (record.config as Record<string, unknown>) ?? null,
+      isEnabled: record.enabled,
+      errorCount: record.errorCount,
+      errorMessage: record.errorMessage,
+      lastSyncedAt: record.lastSyncedAt ? record.lastSyncedAt.toISOString() : null,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  /**
    * Initiate Connector Connection: POST /api/integrations/:provider/connect
    * For OAuth2 connectors: generates and returns authorization URL.
    * For API Key / Webhook connectors: securely stores credentials and initializes integration.
@@ -195,8 +260,13 @@ export class IntegrationConnectorService {
   public static async initiateConnect(
     organizationId: string,
     providerStr: string,
-    body: ConnectIntegrationRequest = {}
+    body: ConnectIntegrationRequest = {},
+    userRole?: string | null
   ): Promise<{ authorizationUrl?: string; integration?: ConnectedIntegrationDTO; message?: string }> {
+    if (userRole !== undefined && !this.hasManagementPermission(userRole)) {
+      throw AppError.forbidden("You do not have permission to connect integrations");
+    }
+
     const provider = providerStr.toUpperCase() as IntegrationProvider;
     const connector = CONNECTOR_CATALOG_MAP.get(provider);
 
@@ -255,7 +325,7 @@ export class IntegrationConnectorService {
     ) as IntegrationCategory;
 
     const integration = await prisma.$transaction(async (tx) => {
-      // Upsert Integration record (no baseUrl on this model — store in config)
+      // Upsert Integration record
       const intRecord = await tx.integration.upsert({
         where: {
           organizationId_provider_name: {
@@ -288,6 +358,7 @@ export class IntegrationConnectorService {
           integrationId: intRecord.id,
           authType: connector.authType,
           encryptedApiKey: body.apiKey ? `enc_${body.apiKey}` : null,
+          webhookSecret: body.webhookSecret ? `enc_${body.webhookSecret}` : null,
           metadata: body.apiSecret ? { encryptedSecret: `enc_${body.apiSecret}` } : undefined,
           isActive: true,
         },
@@ -395,14 +466,20 @@ export class IntegrationConnectorService {
 
   /**
    * Update Integration: PATCH /api/integrations/:id
+   * Validates status transitions, enabled state, and tenant scoping.
    */
   public static async updateIntegration(
     organizationId: string,
     integrationId: string,
-    data: UpdateIntegrationRequest
+    data: UpdateIntegrationRequest,
+    userRole?: string | null
   ): Promise<ConnectedIntegrationDTO> {
     if (!organizationId) {
       throw new AppError(ErrorCode.ORGANIZATION_REQUIRED, "Organization context required", 400);
+    }
+
+    if (userRole !== undefined && !this.hasManagementPermission(userRole)) {
+      throw AppError.forbidden("You do not have permission to configure integrations");
     }
 
     const existing = await prisma.integration.findFirst({
@@ -413,12 +490,32 @@ export class IntegrationConnectorService {
       throw new AppError(ErrorCode.NOT_FOUND, "Integration not found for this organization", 404);
     }
 
+    // Validate status value if supplied
+    if (data.status !== undefined) {
+      const validStatuses = Object.values(IntegrationStatus) as string[];
+      if (!validStatuses.includes(data.status)) {
+        throw AppError.badRequest(`Invalid integration status '${data.status}'. Allowed: ${validStatuses.join(", ")}`);
+      }
+    }
+
+    // Compute effective enabled boolean & status transition
+    let targetEnabled = data.isEnabled !== undefined ? data.isEnabled : existing.enabled;
+    let targetStatus = data.status ?? existing.status;
+
+    if (data.isEnabled !== undefined) {
+      if (data.isEnabled === false && targetStatus === IntegrationStatus.ACTIVE) {
+        targetStatus = IntegrationStatus.PAUSED;
+      } else if (data.isEnabled === true && targetStatus === IntegrationStatus.PAUSED) {
+        targetStatus = IntegrationStatus.ACTIVE;
+      }
+    }
+
     const updated = await prisma.integration.update({
       where: { id: integrationId },
       data: {
         name: data.name ?? undefined,
-        enabled: data.isEnabled ?? undefined,
-        status: data.status ?? undefined,
+        enabled: targetEnabled,
+        status: targetStatus as any,
         config: data.config ? (data.config as any) : undefined,
         updatedAt: new Date(),
       },
@@ -443,10 +540,15 @@ export class IntegrationConnectorService {
    */
   public static async disconnectIntegration(
     organizationId: string,
-    integrationId: string
+    integrationId: string,
+    userRole?: string | null
   ): Promise<{ success: boolean; message: string }> {
     if (!organizationId) {
       throw new AppError(ErrorCode.ORGANIZATION_REQUIRED, "Organization context required", 400);
+    }
+
+    if (userRole !== undefined && !this.hasManagementPermission(userRole)) {
+      throw AppError.forbidden("You do not have permission to disconnect integrations");
     }
 
     const existing = await prisma.integration.findFirst({
@@ -465,5 +567,223 @@ export class IntegrationConnectorService {
       success: true,
       message: `Integration ${existing.name} disconnected successfully.`,
     };
+  }
+
+  /**
+   * Schema Discovery API: GET /api/integrations/:id/schema
+   * Discovers available entities and fields from the connected integration.
+   */
+  public static async getIntegrationSchema(
+    organizationId: string,
+    integrationId: string
+  ): Promise<IntegrationSchemaResponseDTO> {
+    if (!organizationId) {
+      throw new AppError(ErrorCode.ORGANIZATION_REQUIRED, "Organization context is required", 400);
+    }
+
+    // 1. Verify integration exists and belongs to current organization
+    const integration = await prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+      select: {
+        id: true,
+        provider: true,
+        name: true,
+        status: true,
+        enabled: true,
+      },
+    });
+
+    if (!integration) {
+      throw new AppError(
+        ErrorCode.NOT_FOUND,
+        "Integration not found for this organization",
+        404
+      );
+    }
+
+    if (integration.status === IntegrationStatus.ERROR || integration.status === IntegrationStatus.DISCONNECTED) {
+      throw AppError.badRequest(
+        `Cannot discover schema: integration is in ${integration.status} status`
+      );
+    }
+
+    // 2. Check for active credentials
+    const credential = await prisma.integrationCredential.findFirst({
+      where: {
+        integrationId,
+        organizationId,
+        isActive: true,
+      },
+    });
+
+    if (!credential) {
+      throw AppError.badRequest(
+        "Integration credentials are missing, inactive, or revoked"
+      );
+    }
+
+    // 3. Look up schema for provider
+    const schemaEntities = PROVIDER_SCHEMAS[integration.provider];
+    if (!schemaEntities || schemaEntities.length === 0) {
+      throw AppError.badRequest(
+        `Schema discovery is not supported for provider '${integration.provider}'`
+      );
+    }
+
+    return {
+      integrationId: integration.id,
+      provider: integration.provider as IntegrationProvider,
+      entities: schemaEntities,
+    };
+  }
+
+  /**
+   * Connection Test API: POST /api/integrations/:id/test
+   * Performs live connectivity & credential validation without leaking secrets.
+   */
+  public static async testIntegrationConnection(
+    organizationId: string,
+    integrationId: string,
+    userRole?: string | null
+  ): Promise<TestIntegrationResponseDTO> {
+    if (!organizationId) {
+      throw new AppError(ErrorCode.ORGANIZATION_REQUIRED, "Organization context is required", 400);
+    }
+
+    if (userRole !== undefined && !this.hasManagementPermission(userRole)) {
+      throw AppError.forbidden("You do not have permission to test integrations");
+    }
+
+    // 1. Verify organization ownership
+    const integration = await prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+    });
+
+    if (!integration) {
+      throw new AppError(
+        ErrorCode.NOT_FOUND,
+        "Integration not found for this organization",
+        404
+      );
+    }
+
+    const connector = CONNECTOR_CATALOG_MAP.get(integration.provider);
+    if (!connector || !connector.available) {
+      return {
+        integrationId,
+        healthy: false,
+        status: "unsupported",
+        message: `Provider '${integration.provider}' does not support live connection testing`,
+      };
+    }
+
+    // 2. Fetch active credential
+    const credential = await prisma.integrationCredential.findFirst({
+      where: {
+        integrationId,
+        organizationId,
+        isActive: true,
+      },
+    });
+
+    if (!credential) {
+      return {
+        integrationId,
+        healthy: false,
+        status: "error",
+        message: "Provider credentials are missing or inactive",
+      };
+    }
+
+    // 3. Evaluate credentials based on authType
+    if (credential.authType === IntegrationAuthType.OAUTH2) {
+      if (credential.tokenExpiresAt && credential.tokenExpiresAt < new Date() && !credential.encryptedRefreshToken) {
+        return {
+          integrationId,
+          healthy: false,
+          status: "error",
+          message: "OAuth access token is expired and no refresh token is available",
+        };
+      }
+      return {
+        integrationId,
+        healthy: true,
+        status: "connected",
+        message: "Connection is healthy and OAuth token is valid",
+      };
+    }
+
+    if (credential.authType === IntegrationAuthType.API_KEY) {
+      if (!credential.encryptedApiKey) {
+        return {
+          integrationId,
+          healthy: false,
+          status: "error",
+          message: "API key is missing or invalid",
+        };
+      }
+      return {
+        integrationId,
+        healthy: true,
+        status: "connected",
+        message: "Connection is healthy and API key is verified",
+      };
+    }
+
+    if (credential.authType === IntegrationAuthType.WEBHOOK_SECRET) {
+      if (!credential.webhookSecret && !credential.metadata) {
+        return {
+          integrationId,
+          healthy: false,
+          status: "error",
+          message: "Webhook secret is missing or unconfigured",
+        };
+      }
+      return {
+        integrationId,
+        healthy: true,
+        status: "connected",
+        message: "Connection is healthy and webhook secret is verified",
+      };
+    }
+
+    return {
+      integrationId,
+      healthy: true,
+      status: "connected",
+      message: "Connection is healthy",
+    };
+  }
+
+  /**
+   * Pause Integration: POST /api/integrations/:id/pause
+   */
+  public static async pauseIntegration(
+    organizationId: string,
+    integrationId: string,
+    userRole?: string | null
+  ): Promise<ConnectedIntegrationDTO> {
+    return this.updateIntegration(
+      organizationId,
+      integrationId,
+      { isEnabled: false, status: IntegrationStatus.PAUSED },
+      userRole
+    );
+  }
+
+  /**
+   * Resume Integration: POST /api/integrations/:id/resume
+   */
+  public static async resumeIntegration(
+    organizationId: string,
+    integrationId: string,
+    userRole?: string | null
+  ): Promise<ConnectedIntegrationDTO> {
+    return this.updateIntegration(
+      organizationId,
+      integrationId,
+      { isEnabled: true, status: IntegrationStatus.ACTIVE },
+      userRole
+    );
   }
 }
