@@ -150,6 +150,8 @@ export interface CreateIntegrationRequest {
   apiKey?: string;
   apiSecret?: string;
   webhookSecret?: string;
+  password?: string;
+  customSecrets?: Record<string, string>;
   baseUrl?: string;
   config?: Record<string, unknown>;
   redirectUri?: string;
@@ -163,6 +165,8 @@ export interface ConnectIntegrationRequest {
   apiKey?: string;
   apiSecret?: string;
   webhookSecret?: string;
+  password?: string;
+  customSecrets?: Record<string, string>;
   baseUrl?: string;
   config?: Record<string, unknown>;
   redirectUri?: string;
@@ -176,6 +180,11 @@ export interface UpdateIntegrationRequest {
   isEnabled?: boolean;
   status?: IntegrationStatus;
   config?: Record<string, unknown>;
+  apiKey?: string;
+  apiSecret?: string;
+  webhookSecret?: string;
+  password?: string;
+  customSecrets?: Record<string, string>;
 }
 
 /**
@@ -185,9 +194,45 @@ export interface ReconnectIntegrationRequest {
   apiKey?: string;
   apiSecret?: string;
   webhookSecret?: string;
+  password?: string;
+  customSecrets?: Record<string, string>;
   baseUrl?: string;
   config?: Record<string, unknown>;
   redirectUri?: string;
+}
+
+/**
+ * Request payload for POST /api/integrations/:id/rotate-credentials
+ */
+export interface RotateCredentialsRequest {
+  apiKey?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  webhookSecret?: string;
+  clientSecret?: string;
+  password?: string;
+  customSecrets?: Record<string, string>;
+  tokenExpiresAt?: string;
+}
+
+/**
+ * Request payload for POST /api/integrations/:id/execute
+ */
+export interface ExecuteConnectorRequest {
+  action: string;
+  payload?: unknown;
+}
+
+/**
+ * Response shape for POST /api/integrations/:id/execute
+ */
+export interface ExecuteConnectorResponseDTO {
+  success: boolean;
+  integrationId: string;
+  provider: string;
+  action: string;
+  executedAt: string;
+  result?: unknown;
 }
 
 /**
