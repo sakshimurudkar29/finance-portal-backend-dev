@@ -33,6 +33,12 @@ import type {
 } from "./IConnector";
 import { HttpErrorCategory as HttpErrorCat } from "./IConnector";
 import { resolveAuthAdapter } from "./AuthAdapters";
+import {
+  ResilienceService,
+  resilienceService,
+  type RetryPolicy,
+  type CircuitBreakerPolicy,
+} from "./ResilienceService";
 
 // ────────────────────────────────────────────────────────────────────────────
 // 1. Constants
@@ -251,6 +257,13 @@ function resolveTimeout(
 // ────────────────────────────────────────────────────────────────────────────
 
 export class HttpExecutionService {
+  /** Injected resiliency layer for retry + circuit breaker logic */
+  private readonly resilience: ResilienceService;
+
+  constructor(resilience?: ResilienceService) {
+    this.resilience = resilience ?? resilienceService;
+  }
+
   /**
    * Execute an HTTP request through the authenticated connector pipeline.
    *
@@ -417,6 +430,61 @@ export class HttpExecutionService {
       data:       response.data,
       durationMs,
     };
+  }
+
+  // ── Resilient Execution ───────────────────────────────────────────────
+
+  /**
+   * Execute an HTTP request with full resiliency wrapping:
+   *   • Exponential backoff with jitter on retryable failures
+   *   • 429 Retry-After header awareness
+   *   • Per-connector circuit breaker (trips after consecutive failures)
+   *
+   * This method wraps `execute()` inside the ResilienceService retry loop.
+   * The raw `execute()` method remains available for callers that want
+   * unretried, single-shot execution.
+   *
+   * @param connectorConfig       - The connector's runtime configuration
+   * @param request               - The transport-agnostic request descriptor
+   * @param retryPolicy           - Optional partial overrides for retry behavior
+   * @param circuitBreakerPolicy  - Optional partial overrides for circuit breaker
+   * @returns A normalized ConnectorResponse envelope
+   * @throws AppError with EXTERNAL_API_ERROR if all retries exhausted
+   * @throws AppError with RATE_LIMIT_EXCEEDED if circuit breaker is OPEN
+   */
+  async executeWithResilience<T = unknown>(
+    connectorConfig:      ConnectorConfig,
+    request:              ConnectorRequestConfig,
+    retryPolicy?:         Partial<RetryPolicy>,
+    circuitBreakerPolicy?: Partial<CircuitBreakerPolicy>,
+  ): Promise<ConnectorResponse<T>> {
+    const { connectorId } = connectorConfig;
+
+    logger.debug(
+      {
+        connectorId,
+        method: request.method,
+        url:    request.url,
+      },
+      `Executing resilient request for ${connectorId}`,
+    );
+
+    return this.resilience.executeWithRetry<ConnectorResponse<T>>(
+      connectorId,
+      () => this.execute<T>(connectorConfig, request),
+      retryPolicy,
+      circuitBreakerPolicy,
+    );
+  }
+
+  // ── Circuit Breaker Diagnostics ───────────────────────────────────────
+
+  /**
+   * Expose the underlying ResilienceService for circuit breaker
+   * diagnostics and admin overrides (e.g., manual reset).
+   */
+  getResilienceService(): ResilienceService {
+    return this.resilience;
   }
 }
 
