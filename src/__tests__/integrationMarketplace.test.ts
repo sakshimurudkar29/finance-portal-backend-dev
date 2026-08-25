@@ -12,6 +12,10 @@ jest.mock("../lib/prisma", () => ({
       create: jest.fn(),
       findFirst: jest.fn(),
     },
+    syncRun: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+    },
     $transaction: jest.fn(),
   },
 }));
@@ -34,6 +38,10 @@ const mockPrisma = prisma as unknown as {
   integrationCredential: {
     create: jest.Mock;
     findFirst: jest.Mock;
+  };
+  syncRun: {
+    create: jest.Mock;
+    findMany: jest.Mock;
   };
   $transaction: jest.Mock;
 };
@@ -327,9 +335,45 @@ describe("Integration Marketplace API Layer", () => {
     });
   });
 
-  describe("5. Connection Lifecycle & OAuth Actions", () => {
+  describe("5. Connection Lifecycle & CRUD Actions", () => {
+    it("should create direct API key integration via createIntegration", async () => {
+      const mockIntRecord = {
+        id: "int_custom_1",
+        organizationId: orgA,
+        provider: "CUSTOM_API",
+        name: "Custom REST Integration",
+        category: "CUSTOM",
+        status: "ACTIVE",
+        enabled: true,
+        lastSyncedAt: null,
+      };
+
+      mockPrisma.$transaction.mockImplementation(async (callback: any) => {
+        const tx = {
+          integration: {
+            upsert: jest.fn().mockResolvedValue(mockIntRecord),
+          },
+          integrationCredential: {
+            create: jest.fn().mockResolvedValue({ id: "cred_custom" }),
+          },
+        };
+        return callback(tx);
+      });
+
+      const result = await IntegrationConnectorService.createIntegration(orgA, {
+        provider: IntegrationProvider.CUSTOM_API,
+        name: "Custom REST Integration",
+        apiKey: "bearer_token_123",
+        baseUrl: "https://api.example.com",
+      }, "ADMIN");
+
+      expect(result.integration).toBeDefined();
+      expect(result.integration?.id).toBe("int_custom_1");
+      expect(result.integration?.status).toBe("ACTIVE");
+    });
+
     it("should generate OAuth authorizationUrl for OAuth connectors", async () => {
-      const result = await IntegrationConnectorService.initiateConnect(orgA, "HUBSPOT");
+      const result = await IntegrationConnectorService.initiateConnect(orgA, "HUBSPOT", {}, "ADMIN");
 
       expect(result.authorizationUrl).toBeDefined();
       expect(result.authorizationUrl).toContain("https://app.hubspot.com/oauth/authorize");
@@ -445,6 +489,78 @@ describe("Integration Marketplace API Layer", () => {
       expect(resumed.isEnabled).toBe(true);
     });
 
+    it("should reconnect integration and reset error states", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ERROR",
+        enabled: false,
+      });
+
+      mockPrisma.$transaction.mockImplementation(async (callback: any) => {
+        const tx = {
+          integration: {
+            update: jest.fn().mockResolvedValue({
+              id: "int_stripe_1",
+              status: "ACTIVE",
+              enabled: true,
+              lastSyncedAt: null,
+            }),
+          },
+          integrationCredential: {
+            create: jest.fn().mockResolvedValue({ id: "cred_new" }),
+          },
+        };
+        return callback(tx);
+      });
+
+      const reconnected = await IntegrationConnectorService.reconnectIntegration(
+        orgA,
+        "int_stripe_1",
+        { apiKey: "sk_live_new_key" },
+        "ADMIN"
+      );
+
+      expect(reconnected.integration?.status).toBe("ACTIVE");
+      expect(reconnected.integration?.isEnabled).toBe(true);
+      expect(reconnected.message).toContain("reconnected");
+    });
+
+    it("should trigger manual sync run and record SyncRun", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_1",
+        organizationId: orgA,
+        provider: "HUBSPOT",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.syncRun.create.mockResolvedValue({
+        id: "sync_run_101",
+        organizationId: orgA,
+        integrationId: "int_1",
+        status: "SUCCESS",
+        startedAt: new Date("2026-08-25T10:00:00.000Z"),
+      });
+
+      mockPrisma.integration.update.mockResolvedValue({ id: "int_1" });
+
+      const syncResult = await IntegrationConnectorService.syncIntegration(orgA, "int_1", "ADMIN");
+
+      expect(syncResult.syncRunId).toBe("sync_run_101");
+      expect(syncResult.integrationId).toBe("int_1");
+      expect(syncResult.status).toBe("SUCCESS");
+      expect(mockPrisma.syncRun.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: orgA,
+          integrationId: "int_1",
+          trigger: "MANUAL",
+          status: "SUCCESS",
+        }),
+      });
+    });
+
     it("should disconnect integration with organization scoping", async () => {
       mockPrisma.integration.findFirst.mockResolvedValue({
         id: "int_1",
@@ -492,7 +608,7 @@ describe("Integration Marketplace API Layer", () => {
         isActive: true,
       });
 
-      const schema = await IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1");
+      const schema = await IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1", "ADMIN");
 
       expect(schema.integrationId).toBe("int_hubspot_1");
       expect(schema.provider).toBe("HUBSPOT");
@@ -512,7 +628,7 @@ describe("Integration Marketplace API Layer", () => {
       mockPrisma.integration.findFirst.mockResolvedValue(null);
 
       await expect(
-        IntegrationConnectorService.getIntegrationSchema(orgA, "int_foreign")
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_foreign", "ADMIN")
       ).rejects.toThrow(AppError);
     });
 
@@ -528,7 +644,7 @@ describe("Integration Marketplace API Layer", () => {
       mockPrisma.integrationCredential.findFirst.mockResolvedValue(null);
 
       await expect(
-        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1")
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1", "ADMIN")
       ).rejects.toThrow("Integration credentials are missing, inactive, or revoked");
     });
 
@@ -542,7 +658,7 @@ describe("Integration Marketplace API Layer", () => {
       });
 
       await expect(
-        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1")
+        IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1", "ADMIN")
       ).rejects.toThrow("Cannot discover schema");
     });
   });
@@ -634,15 +750,26 @@ describe("Integration Marketplace API Layer", () => {
     it("should reject connection test for non-privileged user (403)", async () => {
       await expect(
         IntegrationConnectorService.testIntegrationConnection(orgA, "int_hubspot_1", "USER")
-      ).rejects.toThrow("You do not have permission to test integrations");
+      ).rejects.toThrow("You do not have permission to configure integrations");
     });
   });
 
   describe("8. RBAC and Permissions", () => {
+    it("should allow view actions for non-privileged tenant users", async () => {
+      mockPrisma.integration.findMany.mockResolvedValue([]);
+      await expect(
+        IntegrationConnectorService.getMarketplaceConnectors(orgA, "USER")
+      ).resolves.toBeDefined();
+
+      await expect(
+        IntegrationConnectorService.getOrganizationIntegrations(orgA, "USER")
+      ).resolves.toBeDefined();
+    });
+
     it("should reject connect initiation for non-privileged user", async () => {
       await expect(
         IntegrationConnectorService.initiateConnect(orgA, "STRIPE", { apiKey: "key" }, "USER")
-      ).rejects.toThrow("You do not have permission to connect integrations");
+      ).rejects.toThrow("You do not have permission to configure integrations");
     });
 
     it("should reject update for non-privileged user", async () => {
@@ -654,7 +781,13 @@ describe("Integration Marketplace API Layer", () => {
     it("should reject disconnect for non-privileged user", async () => {
       await expect(
         IntegrationConnectorService.disconnectIntegration(orgA, "int_1", "USER")
-      ).rejects.toThrow("You do not have permission to disconnect integrations");
+      ).rejects.toThrow("You do not have permission to delete integrations");
+    });
+
+    it("should reject sync for non-privileged user", async () => {
+      await expect(
+        IntegrationConnectorService.syncIntegration(orgA, "int_1", "USER")
+      ).rejects.toThrow("You do not have permission to sync integrations");
     });
   });
 });
