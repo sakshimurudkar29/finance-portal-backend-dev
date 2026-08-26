@@ -154,10 +154,10 @@ model Organization {
   financeExpenses       FinanceExpense[]
   invoices              Invoice[]
   leads                 Lead[]
-  leadSignals          LeadSignal[]
-  scoringConfigs       OrgScoringConfig[]
-  scoreDimensions      ScoreDimension[]
-  leadScoreSnapshots   LeadScoreSnapshot[]
+  leadSignals           LeadSignal[]
+  scoringConfigs        OrgScoringConfig[]
+  scoreDimensions       ScoreDimension[]
+  leadScoreSnapshots    LeadScoreSnapshot[]
   notifications         Notification[]
   notes                 Note[]
   userSettings          UserSetting[]
@@ -180,6 +180,12 @@ model Organization {
   assignmentRules       LeadAssignmentRule[]
   leadImportJobs        LeadImportJob[]          @relation("OrganizationLeadImports")
   leadAssignmentHistory LeadAssignmentHistory[]
+  customerGraphNodes    CustomerGraphNode[]
+  customerGraphEdges    CustomerGraphEdge[]
+  products              Product[]
+  subscriptions         Subscription[]
+  interactions          Interaction[]
+  aiActions             AIAction[]
   AnalysisSession       AnalysisSession[]
 }
 
@@ -1294,6 +1300,8 @@ model Contact {
   updatedAt             DateTime               @updatedAt
   emails                Email[]
   Deal                  Deal[]
+  subscriptions         Subscription[]
+  interactions          Interaction[]
   whatsappConversations WhatsAppConversation[]
   calls                 Call[]
   meetings              Meeting[]
@@ -1502,16 +1510,16 @@ model WhatsAppTemplate {
 }
 
 model CampaignTemplate {
-  id             String                   @id @default(cuid())
+  id             String         @id @default(cuid())
   organizationId String
-  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
   description    String?
   channel        String
-  budget         Float                    @default(0)
-  status         CampaignStatus           @default(DRAFT)
-  createdAt      DateTime                 @default(now())
-  updatedAt      DateTime                 @updatedAt
+  budget         Float          @default(0)
+  status         CampaignStatus @default(DRAFT)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   @@index([organizationId])
 }
@@ -1915,17 +1923,17 @@ enum LeadSignalSource {
 }
 
 model LeadSignal {
-  id             String           @id @default(cuid())
+  id             String                @id @default(cuid())
   organizationId String
   leadId         String
   source         LeadSignalSource
   eventType      String
   occurredAt     DateTime
-  idempotencyKey String           @unique
+  idempotencyKey String                @unique
   payload        Json
-  createdAt      DateTime         @default(now())
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  lead           Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdAt      DateTime              @default(now())
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead                  @relation(fields: [leadId], references: [id], onDelete: Cascade)
   evidence       ScoreFactorEvidence[]
   events         LeadSignalEvent[]
 
@@ -1934,41 +1942,41 @@ model LeadSignal {
 }
 
 model OrgScoringConfig {
-  id             String       @id @default(cuid())
-  organizationId String
-  version        Int
-  isActive       Boolean      @default(true)
-  sourceWeights  Json
-  statusWeights  Json
-  emailWeight    Int          @default(2)
-  callWeight     Int          @default(5)
-  meetingWeight  Int          @default(10)
-  assignedWeight Int          @default(5)
-  newLeadWeight      Int      @default(10)
-  agingPenaltyPerDay Int      @default(1)
+  id                 String              @id @default(cuid())
+  organizationId     String
+  version            Int
+  isActive           Boolean             @default(true)
+  sourceWeights      Json
+  statusWeights      Json
+  emailWeight        Int                 @default(2)
+  callWeight         Int                 @default(5)
+  meetingWeight      Int                 @default(10)
+  assignedWeight     Int                 @default(5)
+  newLeadWeight      Int                 @default(10)
+  agingPenaltyPerDay Int                 @default(1)
   icpCriteria        Json?
   engagementWeights  Json?
   cadenceLambdas     Json?
-  createdAt      DateTime     @default(now())
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  dimensions     ScoreDimension[]
-  snapshots      LeadScoreSnapshot[]
+  createdAt          DateTime            @default(now())
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dimensions         ScoreDimension[]
+  snapshots          LeadScoreSnapshot[]
 
   @@unique([organizationId, version])
   @@index([organizationId, isActive])
 }
 
 model ScoreDimension {
-  id             String           @id @default(cuid())
+  id             String                @id @default(cuid())
   organizationId String
   configId       String
   key            String
   label          String
   description    String?
-  weight         Float            @default(1)
-  createdAt      DateTime         @default(now())
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  config         OrgScoringConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  weight         Float                 @default(1)
+  createdAt      DateTime              @default(now())
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  config         OrgScoringConfig      @relation(fields: [configId], references: [id], onDelete: Cascade)
   evidence       ScoreFactorEvidence[]
 
   @@unique([configId, key])
@@ -1976,16 +1984,16 @@ model ScoreDimension {
 }
 
 model LeadScoreSnapshot {
-  id             String           @id @default(cuid())
+  id             String                     @id @default(cuid())
   organizationId String
   leadId         String
   configId       String
   totalScore     Float
   maxScore       Float?
-  generatedAt    DateTime         @default(now())
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  lead           Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  config         OrgScoringConfig @relation(fields: [configId], references: [id], onDelete: Restrict)
+  generatedAt    DateTime                   @default(now())
+  organization   Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead                       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  config         OrgScoringConfig           @relation(fields: [configId], references: [id], onDelete: Restrict)
   suggestions    NextBestActionSuggestion[]
   evidence       ScoreFactorEvidence[]
 
@@ -2002,17 +2010,17 @@ enum LeadSignalEventStatus {
 
 // Transactional outbox for durable lead.signal.created delivery.
 model LeadSignalEvent {
-  id             String                 @id @default(cuid())
+  id             String                @id @default(cuid())
   signalId       String
   eventType      String
-  idempotencyKey String                 @unique
-  status         LeadSignalEventStatus  @default(PENDING)
-  attempts       Int                    @default(0)
-  availableAt    DateTime               @default(now())
+  idempotencyKey String                @unique
+  status         LeadSignalEventStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  availableAt    DateTime              @default(now())
   processedAt    DateTime?
   lastError      String?
-  createdAt      DateTime               @default(now())
-  signal         LeadSignal             @relation(fields: [signalId], references: [id], onDelete: Cascade)
+  createdAt      DateTime              @default(now())
+  signal         LeadSignal            @relation(fields: [signalId], references: [id], onDelete: Cascade)
   deadLetter     LeadSignalDeadLetter?
 
   @@unique([signalId, eventType])
@@ -2020,42 +2028,42 @@ model LeadSignalEvent {
 }
 
 model LeadSignalDeadLetter {
-  id          String          @id @default(cuid())
-  eventId     String          @unique
-  payload     Json
-  attempts    Int
-  lastError   String
-  failedAt    DateTime        @default(now())
-  event       LeadSignalEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  id        String          @id @default(cuid())
+  eventId   String          @unique
+  payload   Json
+  attempts  Int
+  lastError String
+  failedAt  DateTime        @default(now())
+  event     LeadSignalEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([failedAt])
 }
 
 model NextBestActionSuggestion {
-  id          String            @id @default(cuid())
-  snapshotId  String
-  action      String
-  rationale   String
-  priority    Int               @default(0)
-  metadata    Json?
-  createdAt   DateTime          @default(now())
-  snapshot    LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  id         String            @id @default(cuid())
+  snapshotId String
+  action     String
+  rationale  String
+  priority   Int               @default(0)
+  metadata   Json?
+  createdAt  DateTime          @default(now())
+  snapshot   LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
 
   @@index([snapshotId, priority])
 }
 
 model ScoreFactorEvidence {
-  id          String            @id @default(cuid())
-  snapshotId  String
-  dimensionId String?
-  signalId    String?
-  factorKey   String
+  id           String            @id @default(cuid())
+  snapshotId   String
+  dimensionId  String?
+  signalId     String?
+  factorKey    String
   contribution Float
-  evidence    Json
-  createdAt   DateTime          @default(now())
-  snapshot    LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
-  dimension   ScoreDimension?   @relation(fields: [dimensionId], references: [id], onDelete: SetNull)
-  signal      LeadSignal?       @relation(fields: [signalId], references: [id], onDelete: SetNull)
+  evidence     Json
+  createdAt    DateTime          @default(now())
+  snapshot     LeadScoreSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  dimension    ScoreDimension?   @relation(fields: [dimensionId], references: [id], onDelete: SetNull)
+  signal       LeadSignal?       @relation(fields: [signalId], references: [id], onDelete: SetNull)
 
   @@index([snapshotId])
   @@index([signalId])
@@ -2354,4 +2362,154 @@ model DatasetChatMessage {
   createdAt DateTime @default(now())
 
   @@index([chatSessionId])
+}
+
+// ---------------------------------------------------------------------------
+// CUSTOMER GRAPH PROJECTION
+// ---------------------------------------------------------------------------
+
+enum GraphNodeType {
+  PERSON
+  COMPANY
+  STAKEHOLDER
+  DEAL
+  PRODUCT
+  SUBSCRIPTION
+  INTERACTION
+  DOCUMENT
+  PAYMENT
+  AI_ACTION
+}
+
+enum GraphRelationshipType {
+  WORKS_AT
+  STAKEHOLDER_OF
+  HAS_DEAL
+  INVOLVES_PRODUCT
+  HAS_SUBSCRIPTION
+  HAD_INTERACTION
+  ATTACHED_DOCUMENT
+  GENERATED_PAYMENT
+  TRIGGERED_ACTION
+  RELATED_TO
+}
+
+model CustomerGraphNode {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  nodeType GraphNodeType
+  refId    String // ID of underlying entity: Contact.id, Deal.id, Product.id, FileUpload.id, etc.
+  label    String // display name shown in the graph
+  metadata Json?
+
+  source    String   @default("system") // system | import | manual | ai
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outgoingEdges CustomerGraphEdge[] @relation("FromNode")
+  incomingEdges CustomerGraphEdge[] @relation("ToNode")
+
+  @@unique([organizationId, nodeType, refId])
+  @@index([organizationId, nodeType])
+  @@index([organizationId, refId])
+}
+
+model CustomerGraphEdge {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  fromNodeId String
+  fromNode   CustomerGraphNode @relation("FromNode", fields: [fromNodeId], references: [id], onDelete: Cascade)
+
+  toNodeId String
+  toNode   CustomerGraphNode @relation("ToNode", fields: [toNodeId], references: [id], onDelete: Cascade)
+
+  relationshipType GraphRelationshipType
+  strength         Float                 @default(0.5)
+  source           String                @default("system")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, fromNodeId])
+  @@index([organizationId, toNodeId])
+  @@index([organizationId, relationshipType])
+}
+
+// ---------------------------------------------------------------------------
+// Lightweight supporting models (no pre-existing equivalent)
+// ---------------------------------------------------------------------------
+
+model Product {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@index([organizationId])
+}
+
+model Subscription {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  status    String    @default("active")
+  startDate DateTime?
+  endDate   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([contactId])
+}
+
+model Interaction {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  channel    String // EMAIL | CALL | MEETING | WHATSAPP
+  summary    String?
+  occurredAt DateTime @default(now())
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([contactId])
+}
+
+model AIAction {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  actionType       String // e.g. NBA_GENERATED, RISK_FLAGGED
+  targetEntityType String?
+  targetEntityId   String?
+  result           Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
 }
