@@ -1,3 +1,4 @@
+jest.mock("axios");
 jest.mock("../lib/prisma", () => ({
   prisma: {
     integration: {
@@ -11,6 +12,7 @@ jest.mock("../lib/prisma", () => ({
     integrationCredential: {
       create: jest.fn(),
       findFirst: jest.fn(),
+      update: jest.fn(),
     },
     syncRun: {
       create: jest.fn(),
@@ -20,6 +22,7 @@ jest.mock("../lib/prisma", () => ({
   },
 }));
 
+import axios from "axios";
 import { prisma } from "../lib/prisma";
 import { IntegrationAuthType, IntegrationProvider, IntegrationStatus } from "../types/integration";
 import { CONNECTOR_CATALOG } from "../integrations/connectorCatalog";
@@ -38,6 +41,7 @@ const mockPrisma = prisma as unknown as {
   integrationCredential: {
     create: jest.Mock;
     findFirst: jest.Mock;
+    update: jest.Mock;
   };
   syncRun: {
     create: jest.Mock;
@@ -46,12 +50,17 @@ const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
 };
 
+const mockedAxios = axios as jest.Mocked<typeof axios>;
+
 describe("Integration Marketplace API Layer", () => {
   const orgA = "org_aaaa_1111";
   const orgB = "org_bbbb_2222";
 
   beforeEach(() => {
     jest.clearAllMocks();
+    if (mockedAxios.isAxiosError) {
+      mockedAxios.isAxiosError.mockImplementation((err: any) => Boolean(err?.isAxiosError));
+    }
   });
 
   describe("1. Catalog and Marketplace Categories", () => {
@@ -664,7 +673,11 @@ describe("Integration Marketplace API Layer", () => {
   });
 
   describe("7. Connection Test API: POST /api/integrations/:id/test", () => {
-    it("should return healthy connection test result for active OAuth integration", async () => {
+    const secretApiKey = "test-api-key-123456";
+    const secretBearerToken = "test-bearer-token-abcdef";
+    const secretPassword = "test-password-secret";
+
+    it("should return healthy connection test result with live HTTP status, latency, and diagnostics for active OAuth integration", async () => {
       mockPrisma.integration.findFirst.mockResolvedValue({
         id: "int_hubspot_1",
         organizationId: orgA,
@@ -678,9 +691,15 @@ describe("Integration Marketplace API Layer", () => {
         integrationId: "int_hubspot_1",
         organizationId: orgA,
         authType: "OAUTH2",
-        encryptedAccessToken: "enc_token",
+        encryptedAccessToken: "enc_" + secretBearerToken,
         tokenExpiresAt: new Date(Date.now() + 3600 * 1000),
         isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      mockedAxios.get.mockResolvedValueOnce({
+        status: 200,
+        data: { total: 10, results: [{ id: "1" }] },
       });
 
       const testResult = await IntegrationConnectorService.testIntegrationConnection(
@@ -689,12 +708,104 @@ describe("Integration Marketplace API Layer", () => {
         "ADMIN"
       );
 
-      expect(testResult.healthy).toBe(true);
+      expect(testResult.success).toBe(true);
       expect(testResult.status).toBe("connected");
-      expect(testResult.message).toContain("healthy");
+      expect(testResult.httpStatus).toBe(200);
+      expect(typeof testResult.responseTimeMs).toBe("number");
+      expect(testResult.responseTimeMs).toBeGreaterThanOrEqual(0);
+      expect(testResult.recordCount).toBe(10);
+      expect(testResult.diagnostics).toEqual({
+        provider: "HUBSPOT",
+        connector: "HubSpot",
+        httpStatus: 200,
+        responseTimeMs: expect.any(Number),
+        recordCount: 10,
+      });
+      expect(testResult.testedAt).toBeDefined();
+      expect(testResult.error).toBeUndefined();
+
+      // Security check
+      const json = JSON.stringify(testResult);
+      expect(json).not.toContain(secretBearerToken);
     });
 
-    it("should return error test result if OAuth token is expired and no refresh token", async () => {
+    it("should return healthy result for API Key integration and capture external HTTP status", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      mockedAxios.get.mockResolvedValueOnce({
+        status: 200,
+        data: { object: "balance" },
+      });
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(true);
+      expect(testResult.status).toBe("connected");
+      expect(testResult.httpStatus).toBe(200);
+      expect(testResult.recordCount).toBeNull();
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
+    });
+
+    it("should return AUTHENTICATION category when provider returns HTTP 401", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      const authError = {
+        isAxiosError: true,
+        response: { status: 401, data: { error: "Invalid API key" } },
+      };
+      mockedAxios.get.mockRejectedValueOnce(authError);
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("AUTHENTICATION");
+      expect(testResult.error?.code).toBe("INVALID_CREDENTIALS");
+      expect(testResult.error?.retryable).toBe(false);
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
+    });
+
+    it("should return AUTHENTICATION category when OAuth token is expired and no refresh token is available", async () => {
       mockPrisma.integration.findFirst.mockResolvedValue({
         id: "int_hubspot_1",
         organizationId: orgA,
@@ -708,11 +819,12 @@ describe("Integration Marketplace API Layer", () => {
         integrationId: "int_hubspot_1",
         organizationId: orgA,
         authType: "OAUTH2",
-        encryptedAccessToken: "enc_token",
+        encryptedAccessToken: "enc_" + secretBearerToken,
         encryptedRefreshToken: null,
         tokenExpiresAt: new Date(Date.now() - 3600 * 1000), // Expired
         isActive: true,
       });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
 
       const testResult = await IntegrationConnectorService.testIntegrationConnection(
         orgA,
@@ -720,12 +832,139 @@ describe("Integration Marketplace API Layer", () => {
         "ADMIN"
       );
 
-      expect(testResult.healthy).toBe(false);
-      expect(testResult.status).toBe("error");
-      expect(testResult.message).toContain("expired");
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("AUTHENTICATION");
+      expect(testResult.error?.code).toBe("TOKEN_EXPIRED");
+      expect(testResult.error?.retryable).toBe(false);
+      expect(JSON.stringify(testResult)).not.toContain(secretBearerToken);
     });
 
-    it("should return error test result if credentials are missing", async () => {
+    it("should return TIMEOUT category with retryable=true when connector request times out", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      const timeoutError = {
+        isAxiosError: true,
+        code: "ECONNABORTED",
+        message: "timeout of 15000ms exceeded",
+      };
+      mockedAxios.get.mockRejectedValueOnce(timeoutError);
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("TIMEOUT");
+      expect(testResult.error?.code).toBe("CONNECTION_TIMEOUT");
+      expect(testResult.error?.retryable).toBe(true);
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
+    });
+
+    it("should return NETWORK category with retryable=true when provider host is unreachable", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      const networkError = {
+        isAxiosError: true,
+        code: "ECONNREFUSED",
+        message: "connect ECONNREFUSED",
+      };
+      mockedAxios.get.mockRejectedValueOnce(networkError);
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("NETWORK");
+      expect(testResult.error?.code).toBe("CONNECTION_FAILED");
+      expect(testResult.error?.retryable).toBe(true);
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
+    });
+
+    it("should return RATE_LIMIT category and capture retryAfterSeconds on HTTP 429", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      const rateLimitError = {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { error: "Rate limit exceeded" },
+          headers: { "retry-after": "60" },
+        },
+      };
+      mockedAxios.get.mockRejectedValueOnce(rateLimitError);
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("RATE_LIMIT");
+      expect(testResult.error?.code).toBe("RATE_LIMITED");
+      expect(testResult.error?.retryable).toBe(true);
+      expect(testResult.error?.retryAfterSeconds).toBe(60);
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
+    });
+
+    it("should return CONFIGURATION error when credentials are missing", async () => {
       mockPrisma.integration.findFirst.mockResolvedValue({
         id: "int_stripe_1",
         organizationId: orgA,
@@ -742,15 +981,58 @@ describe("Integration Marketplace API Layer", () => {
         "ADMIN"
       );
 
-      expect(testResult.healthy).toBe(false);
-      expect(testResult.status).toBe("error");
-      expect(testResult.message).toContain("missing");
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("CONFIGURATION");
+      expect(testResult.error?.code).toBe("MISSING_CREDENTIALS");
+    });
+
+    it("should return UNKNOWN error category on unexpected non-network errors", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_" + secretApiKey,
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      mockedAxios.get.mockRejectedValueOnce(new Error("Unexpected internal runtime failure"));
+
+      const testResult = await IntegrationConnectorService.testIntegrationConnection(
+        orgA,
+        "int_stripe_1",
+        "ADMIN"
+      );
+
+      expect(testResult.success).toBe(false);
+      expect(testResult.status).toBe("failed");
+      expect(testResult.error?.category).toBe("UNKNOWN");
+      expect(testResult.error?.code).toBe("UNEXPECTED_ERROR");
+      expect(JSON.stringify(testResult)).not.toContain(secretApiKey);
     });
 
     it("should reject connection test for non-privileged user (403)", async () => {
       await expect(
         IntegrationConnectorService.testIntegrationConnection(orgA, "int_hubspot_1", "USER")
       ).rejects.toThrow("You do not have permission to configure integrations");
+    });
+
+    it("should enforce tenant isolation and return 404 when testing another tenant's integration", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue(null);
+
+      await expect(
+        IntegrationConnectorService.testIntegrationConnection(orgA, "int_foreign_tenant", "ADMIN")
+      ).rejects.toThrow(AppError);
     });
   });
 

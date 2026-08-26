@@ -12,6 +12,7 @@ import {
   CONNECTOR_CATALOG_MAP,
 } from "../integrations/connectorCatalog";
 import { PROVIDER_SCHEMAS } from "../integrations/providerSchemas";
+import { runConnectorTest } from "../integrations/connectorTestAdapter";
 import { CredentialVaultService } from "./credentialVault.service";
 import {
   ConnectedIntegrationDTO,
@@ -1003,13 +1004,34 @@ export class IntegrationConnectorService {
       );
     }
 
-    const connector = CONNECTOR_CATALOG_MAP.get(integration.provider);
+    const testedAt = new Date().toISOString();
+    const provider = integration.provider;
+
+    const connector = CONNECTOR_CATALOG_MAP.get(provider);
     if (!connector || !connector.available) {
       return {
+        success: false,
         integrationId,
-        healthy: false,
+        provider,
         status: "unsupported",
-        message: `Provider '${integration.provider}' does not support live connection testing`,
+        httpStatus: null,
+        responseTimeMs: 0,
+        recordCount: null,
+        diagnostics: {
+          provider,
+          connector: connector?.name ?? provider,
+          httpStatus: null,
+          responseTimeMs: 0,
+          recordCount: null,
+        },
+        error: {
+          category: "CONFIGURATION",
+          code: "UNSUPPORTED_PROVIDER",
+          message: `Provider '${provider}' does not support live connection testing`,
+          retryable: false,
+          retryAfterSeconds: null,
+        },
+        testedAt,
       };
     }
 
@@ -1024,70 +1046,123 @@ export class IntegrationConnectorService {
 
     if (!credential) {
       return {
+        success: false,
         integrationId,
-        healthy: false,
-        status: "error",
-        message: "Provider credentials are missing or inactive",
+        provider,
+        status: "failed",
+        httpStatus: null,
+        responseTimeMs: 0,
+        recordCount: null,
+        diagnostics: {
+          provider,
+          connector: connector.name,
+          httpStatus: null,
+          responseTimeMs: 0,
+          recordCount: null,
+        },
+        error: {
+          category: "CONFIGURATION",
+          code: "MISSING_CREDENTIALS",
+          message: "Provider credentials are missing or inactive",
+          retryable: false,
+          retryAfterSeconds: null,
+        },
+        testedAt,
       };
     }
 
-    // 3. Evaluate credentials based on authType
-    if (credential.authType === IntegrationAuthType.OAUTH2) {
-      if (credential.tokenExpiresAt && credential.tokenExpiresAt < new Date() && !credential.encryptedRefreshToken) {
-        return {
-          integrationId,
-          healthy: false,
-          status: "error",
-          message: "OAuth access token is expired and no refresh token is available",
-        };
-      }
+    // 3. Decrypt credentials strictly at this execution boundary
+    let decrypted;
+    try {
+      decrypted = await CredentialVaultService.retrieveDecryptedCredentials(
+        organizationId,
+        integrationId
+      );
+    } catch {
       return {
+        success: false,
         integrationId,
-        healthy: true,
-        status: "connected",
-        message: "Connection is healthy and OAuth token is valid",
+        provider,
+        status: "failed",
+        httpStatus: null,
+        responseTimeMs: 0,
+        recordCount: null,
+        diagnostics: {
+          provider,
+          connector: connector.name,
+          httpStatus: null,
+          responseTimeMs: 0,
+          recordCount: null,
+        },
+        error: {
+          category: "AUTHENTICATION",
+          code: "DECRYPTION_FAILED",
+          message: "Failed to decrypt integration credentials",
+          retryable: false,
+          retryAfterSeconds: null,
+        },
+        testedAt,
       };
     }
 
-    if (credential.authType === IntegrationAuthType.API_KEY) {
-      if (!credential.encryptedApiKey) {
+    // Check OAuth token expiry before attempting live call
+    if (decrypted.authType === IntegrationAuthType.OAUTH2) {
+      if (decrypted.tokenExpiresAt && decrypted.tokenExpiresAt < new Date() && !decrypted.refreshToken) {
         return {
+          success: false,
           integrationId,
-          healthy: false,
-          status: "error",
-          message: "API key is missing or invalid",
+          provider,
+          status: "failed",
+          httpStatus: null,
+          responseTimeMs: 0,
+          recordCount: null,
+          diagnostics: {
+            provider,
+            connector: connector.name,
+            httpStatus: null,
+            responseTimeMs: 0,
+            recordCount: null,
+          },
+          error: {
+            category: "AUTHENTICATION",
+            code: "TOKEN_EXPIRED",
+            message: "OAuth access token is expired and no refresh token is available",
+            retryable: false,
+            retryAfterSeconds: null,
+          },
+          testedAt,
         };
       }
-      return {
-        integrationId,
-        healthy: true,
-        status: "connected",
-        message: "Connection is healthy and API key is verified",
-      };
     }
 
-    if (credential.authType === IntegrationAuthType.WEBHOOK_SECRET) {
-      if (!credential.webhookSecret && !credential.metadata) {
-        return {
-          integrationId,
-          healthy: false,
-          status: "error",
-          message: "Webhook secret is missing or unconfigured",
-        };
-      }
-      return {
-        integrationId,
-        healthy: true,
-        status: "connected",
-        message: "Connection is healthy and webhook secret is verified",
-      };
-    }
+    // 4. Perform live connector test operation
+    const config = (integration.config as Record<string, unknown>) || {};
+    const testResult = await runConnectorTest(provider, decrypted, config);
+
+    const isConnected = testResult.success;
+    const status = isConnected
+      ? "connected"
+      : testResult.error?.code === "UNSUPPORTED_PROVIDER"
+      ? "unsupported"
+      : "failed";
 
     return {
+      success: isConnected,
       integrationId,
-      healthy: true,
-      status: "connected",
-      message: "Connection is healthy",
+      provider,
+      status,
+      httpStatus: testResult.httpStatus,
+      responseTimeMs: testResult.responseTimeMs,
+      recordCount: testResult.recordCount,
+      diagnostics: {
+        provider,
+        connector: connector.name,
+        httpStatus: testResult.httpStatus,
+        responseTimeMs: testResult.responseTimeMs,
+        recordCount: testResult.recordCount,
+      },
+      error: testResult.error,
+      testedAt,
     };
   }
 
