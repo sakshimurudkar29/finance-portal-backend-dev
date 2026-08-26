@@ -16,10 +16,12 @@ The communication type is: ${sourceType}.
 
 You MUST output a raw JSON object (without markdown wrapping) that exactly matches this schema:
 {
-  "actionType": "a short category label for the action, e.g. 'call', 'email', 'send_proposal', 'schedule_demo'",
-  "specificMessage": "a single, concrete, actionable next step, e.g. 'call about pricing concern'",
-  "reason": "a grounded explanation citing evidence from the text for why this is the right next action",
-  "confidence": "number between 0.0 and 1.0 representing your confidence in this recommendation"
+  "nextBestAction": {
+    "actionType": "a short category label for the action, e.g. 'call', 'email', 'send_proposal', 'schedule_demo'",
+    "specificMessage": "a single, concrete, actionable next step, e.g. 'call about pricing concern'",
+    "reason": "a grounded explanation citing evidence from the text for why this is the right next action",
+    "confidence": "number between 0.0 and 1.0 representing your confidence in this recommendation"
+  }
 }
 
 Recommend exactly ONE action — the single highest-priority next step, not a list.
@@ -42,7 +44,12 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
     }
 
     try {
-      const parsedJson = JSON.parse(rawResponse);
+      let parsedJson = JSON.parse(rawResponse);
+      if (typeof parsedJson === "object" && parsedJson !== null && typeof parsedJson.nextBestAction === "object") {
+        parsedJson = parsedJson.nextBestAction;
+      } else {
+        throw new Error("Expected an object containing a 'nextBestAction' object.");
+      }
       return nbaSchema.parse(parsedJson);
     } catch (error) {
       console.error("Failed to parse or validate NBA Generation JSON:", String(error));

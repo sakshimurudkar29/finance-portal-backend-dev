@@ -11,17 +11,19 @@ export class CompetitorExtractionService {
 Your task is to identify mentions of competitors in a sales communication transcript and classify their impact on the deal.
 The communication type is: ${sourceType}.
 
-You MUST output a raw JSON array (without markdown wrapping) containing objects that exactly match this schema:
-[
-  {
-    "name": "the competitor's name as mentioned in the text",
-    "impact": "one of: POSITIVE, NEUTRAL, NEGATIVE, BLOCKING",
-    "context": "a direct quote or summary of how the competitor was mentioned",
-    "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
-  }
-]
+You MUST output a raw JSON object (without markdown wrapping) containing a "competitors" array that exactly matches this schema:
+{
+  "competitors": [
+    {
+      "name": "the competitor's name as mentioned in the text",
+      "impact": "one of: POSITIVE, NEUTRAL, NEGATIVE, BLOCKING",
+      "context": "a direct quote or summary of how the competitor was mentioned",
+      "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+    }
+  ]
+}
 
-If no competitors are mentioned, return an empty array: []
+If no competitors are mentioned, return an empty array: { "competitors": [] }
 
 Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other text.`;
 
@@ -43,17 +45,10 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
     try {
       let parsedJson = JSON.parse(rawResponse);
 
-      if (typeof parsedJson === "object" && parsedJson !== null && !Array.isArray(parsedJson)) {
-        const keys = Object.keys(parsedJson);
-        if (keys.length === 1 && Array.isArray(parsedJson[keys[0]])) {
-          // Wrapped like {"competitors": [...]}
-          parsedJson = parsedJson[keys[0]];
-        } else if ("name" in parsedJson && "impact" in parsedJson) {
-          // A single bare competitor object — wrap it into an array
-          parsedJson = [parsedJson];
-        } else {
-          throw new Error("Expected an array but received an unrecognized object shape.");
-        }
+      if (typeof parsedJson === "object" && parsedJson !== null && Array.isArray(parsedJson.competitors)) {
+        parsedJson = parsedJson.competitors;
+      } else {
+        throw new Error("Expected an object containing a 'competitors' array.");
       }
 
       const arraySchema = z.array(competitorSchema);
