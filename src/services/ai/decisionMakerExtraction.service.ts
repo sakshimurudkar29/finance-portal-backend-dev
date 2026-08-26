@@ -12,9 +12,11 @@ The communication type is: ${sourceType}.
 
 You MUST output a raw JSON object (without markdown wrapping) that exactly matches this schema:
 {
-  "authority": "one of: INFLUENCER, DECISION_MAKER, BUDGET_HOLDER, UNKNOWN",
-  "evidence": "a direct quote or summary of the evidence from the text",
-  "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+  "decisionMaker": {
+    "authority": "one of: INFLUENCER, DECISION_MAKER, BUDGET_HOLDER, UNKNOWN",
+    "evidence": "a direct quote or summary of the evidence from the text",
+    "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+  }
 }
 
 If no participant authority can be determined, use "UNKNOWN" for authority.
@@ -37,7 +39,12 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
     }
 
     try {
-      const parsedJson = JSON.parse(rawResponse);
+      let parsedJson = JSON.parse(rawResponse);
+      if (typeof parsedJson === "object" && parsedJson !== null && typeof parsedJson.decisionMaker === "object") {
+        parsedJson = parsedJson.decisionMaker;
+      } else {
+        throw new Error("Expected an object containing a 'decisionMaker' object.");
+      }
       return decisionMakerSchema.parse(parsedJson);
     } catch (error) {
       console.error("Failed to parse or validate Decision Maker Extraction JSON:", error);

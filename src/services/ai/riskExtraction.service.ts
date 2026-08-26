@@ -17,17 +17,19 @@ export class RiskExtractionService {
 Your task is to analyze a sales communication transcript and extract any business risks present.
 The communication type is: ${sourceType}.
 
-You MUST output a raw JSON array (without markdown wrapping) containing objects that exactly match this schema:
-[
-  {
-    "type": "one of: BUDGET_CONCERN, TIMELINE_RISK, COMPETITOR_THREAT, INACTIVITY, OTHER",
-    "severity": "one of: LOW, MEDIUM, HIGH, CRITICAL",
-    "evidence": "a direct quote or summary of the evidence from the text",
-    "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
-  }
-]
+You MUST output a raw JSON object (without markdown wrapping) containing a "risks" array that exactly matches this schema:
+{
+  "risks": [
+    {
+      "type": "one of: BUDGET_CONCERN, TIMELINE_RISK, COMPETITOR_THREAT, INACTIVITY, OTHER",
+      "severity": "one of: LOW, MEDIUM, HIGH, CRITICAL",
+      "evidence": "a direct quote or summary of the evidence from the text",
+      "confidence": "number between 0.0 and 1.0 representing your confidence in this extraction"
+    }
+  ]
+}
 
-If no risks are detected, return an empty array: []
+If no risks are detected, return an empty array: { "risks": [] }
 
 Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other text.`;
 
@@ -51,15 +53,11 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
       // Parse the JSON string
       let parsedJson = JSON.parse(rawResponse);
       
-      // Some LLMs might wrap the array in an object when json_object mode is on (e.g., {"risks": []})
-      if (typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
-        const keys = Object.keys(parsedJson);
-        if (keys.length === 1 && Array.isArray(parsedJson[keys[0]])) {
-           parsedJson = parsedJson[keys[0]];
-        } else {
-           // Fallback in case it returns an object instead of array directly
-           throw new Error("Expected an array but received an object.");
-        }
+      // Extract the array from the wrapper object
+      if (typeof parsedJson === 'object' && parsedJson !== null && Array.isArray(parsedJson.risks)) {
+        parsedJson = parsedJson.risks;
+      } else {
+        throw new Error("Expected an object containing a 'risks' array.");
       }
 
       // Validate against our Zod schema to ensure strict type safety
