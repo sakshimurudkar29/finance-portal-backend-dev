@@ -5,7 +5,13 @@ import { resolveCustomerId } from "./customerTimelineIdentity.service";
 
 export async function emitCustomerTimelineEvent(input: CustomerTimelineEventInput) {
   const idempotencyKey = `${input.producer}:${input.sourceEventId}:${input.eventType}`;
-  const existing = await prisma.customerTimelineEvent.findUnique({ where: { idempotencyKey } });
+  const idempotencyWhere = {
+    organizationId_idempotencyKey: {
+      organizationId: input.organizationId,
+      idempotencyKey,
+    },
+  };
+  const existing = await prisma.customerTimelineEvent.findUnique({ where: idempotencyWhere });
   if (existing) return existing;
 
   const customerId = await resolveCustomerId(input.producer, input.entityId, input.organizationId);
@@ -32,7 +38,7 @@ export async function emitCustomerTimelineEvent(input: CustomerTimelineEventInpu
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return prisma.customerTimelineEvent.findUniqueOrThrow({ where: { idempotencyKey } });
+      return prisma.customerTimelineEvent.findUniqueOrThrow({ where: idempotencyWhere });
     }
     throw error;
   }

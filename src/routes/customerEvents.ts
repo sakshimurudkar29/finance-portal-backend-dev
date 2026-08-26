@@ -5,10 +5,10 @@ import { emitCustomerTimelineEvent } from "../services/customerTimelineProducer.
 
 const router = Router();
 const producerInputSchema = z.object({
-  entityId: z.string().min(1),
-  sourceEventId: z.string().min(1),
-  eventType: z.string().min(1),
-  source: z.string().min(1),
+  entityId: z.string().trim().min(1),
+  sourceEventId: z.string().trim().min(1),
+  eventType: z.string().trim().min(1),
+  source: z.string().trim().min(1),
   occurredAt: z.string().datetime().optional(),
   channel: z.string().optional(),
   confidence: z.number().min(0).max(1).optional(),

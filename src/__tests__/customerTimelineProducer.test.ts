@@ -71,10 +71,20 @@ describe("customer timeline producers", () => {
     await expect(emitCustomerTimelineEvent(input)).resolves.toEqual(existingEvent);
     expect(mockPrisma.customerTimelineEvent.create).toHaveBeenCalledTimes(1);
     expect(mockPrisma.customerTimelineEvent.findUnique).toHaveBeenNthCalledWith(1, {
-      where: { idempotencyKey: "activity:activity-1:created" },
+      where: {
+        organizationId_idempotencyKey: {
+          organizationId: "org-1",
+          idempotencyKey: "activity:activity-1:created",
+        },
+      },
     });
     expect(mockPrisma.customerTimelineEvent.findUnique).toHaveBeenNthCalledWith(2, {
-      where: { idempotencyKey: "activity:activity-1:created" },
+      where: {
+        organizationId_idempotencyKey: {
+          organizationId: "org-1",
+          idempotencyKey: "activity:activity-1:created",
+        },
+      },
     });
   });
 });

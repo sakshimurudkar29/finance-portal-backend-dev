@@ -16,7 +16,7 @@ export class TimelineService {
 
     const timestamp = data.timestamp ?? new Date();
     const sourceEventId = data.sourceEventId ?? data.externalId ?? `${data.customerId}:${data.eventType}:${timestamp.toISOString()}`;
-    const idempotencyKey = data.idempotencyKey ?? `manual:${sourceEventId}:${data.eventType}`;
+    const idempotencyKey = data.idempotencyKey ?? `${organizationId}:manual:${sourceEventId}:${data.eventType}`;
 
     return await prisma.customerTimelineEvent.create({
       data: {

@@ -10,8 +10,8 @@ ALTER TABLE "CustomerTimelineEvent"
 ALTER COLUMN "sourceEventId" SET NOT NULL,
 ALTER COLUMN "idempotencyKey" SET NOT NULL;
 
-CREATE UNIQUE INDEX "CustomerTimelineEvent_idempotencyKey_key"
-ON "CustomerTimelineEvent"("idempotencyKey");
+CREATE UNIQUE INDEX "CustomerTimelineEvent_organizationId_idempotencyKey_key"
+ON "CustomerTimelineEvent"("organizationId", "idempotencyKey");
 
 CREATE INDEX "CustomerTimelineEvent_organizationId_sourceEventId_idx"
 ON "CustomerTimelineEvent"("organizationId", "sourceEventId");

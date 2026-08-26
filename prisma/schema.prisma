@@ -2704,7 +2704,7 @@ model CustomerTimelineEvent {
   organizationId   String
   customerId       String
   sourceEventId    String
-  idempotencyKey   String   @unique
+  idempotencyKey   String
   eventType        String
   source           String
   channel          String?
@@ -2723,6 +2723,7 @@ model CustomerTimelineEvent {
   organization Organization @relation("OrganizationCustomerTimelineEvents", fields: [organizationId], references: [id], onDelete: Cascade)
   client       Client       @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, customerId, timestamp(sort: Desc)])
   @@index([organizationId, sourceEventId])
   @@index([organizationId, source, externalId])
