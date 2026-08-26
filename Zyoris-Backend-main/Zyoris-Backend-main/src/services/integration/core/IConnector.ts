@@ -25,6 +25,7 @@ export const AuthType = {
   API_KEY: "api_key",
   BEARER: "bearer",
   BASIC:  "basic",
+  OAUTH2: "oauth2",
   NONE:   "none",
 } as const;
 
@@ -54,6 +55,24 @@ export const BasicCredentialSchema = z.object({
   password: z.string().min(1),
 });
 
+export const OAuth2CredentialSchema = z.object({
+  authType:     z.literal(AuthType.OAUTH2),
+  /** The current access token — may be expired, the adapter handles refresh */
+  accessToken:  z.string().min(1),
+  /** Long-lived refresh token used to obtain new access tokens */
+  refreshToken: z.string().min(1),
+  /** Provider's token endpoint (e.g. "https://oauth2.googleapis.com/token") */
+  tokenUrl:     z.string().url(),
+  /** OAuth2 application client ID */
+  clientId:     z.string().min(1),
+  /** OAuth2 application client secret */
+  clientSecret: z.string().min(1),
+  /** ISO 8601 timestamp when the current accessToken expires */
+  expiresAt:    z.string().datetime(),
+  /** Optional space-delimited scopes to include in the refresh request */
+  scopes:       z.string().optional(),
+});
+
 export const NoAuthCredentialSchema = z.object({
   authType: z.literal(AuthType.NONE),
 });
@@ -68,12 +87,14 @@ export const CredentialSchema = z.discriminatedUnion("authType", [
   ApiKeyCredentialSchema,
   BearerCredentialSchema,
   BasicCredentialSchema,
+  OAuth2CredentialSchema,
   NoAuthCredentialSchema,
 ]);
 
 export type ApiKeyCredential = z.infer<typeof ApiKeyCredentialSchema>;
 export type BearerCredential = z.infer<typeof BearerCredentialSchema>;
 export type BasicCredential  = z.infer<typeof BasicCredentialSchema>;
+export type OAuth2Credential = z.infer<typeof OAuth2CredentialSchema>;
 export type NoAuthCredential = z.infer<typeof NoAuthCredentialSchema>;
 export type Credential       = z.infer<typeof CredentialSchema>;
 

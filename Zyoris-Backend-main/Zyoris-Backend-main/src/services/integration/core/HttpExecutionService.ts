@@ -290,7 +290,7 @@ export class HttpExecutionService {
     const authAdapter = resolveAuthAdapter(credential);
 
     // ── Stage 2: Inject authentication (immutable) ────────────────────
-    const authedRequest = authAdapter.apply(request);
+    const authedRequest = await authAdapter.apply(request);
 
     // ── Stage 3: Build Axios config ───────────────────────────────────
     const effectiveTimeout = resolveTimeout(defaultTimeoutMs, authedRequest.timeoutMs);
