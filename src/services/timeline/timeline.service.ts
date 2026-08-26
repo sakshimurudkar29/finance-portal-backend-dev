@@ -14,10 +14,17 @@ export class TimelineService {
       throw new Error("Provenance is required for external events");
     }
 
+    const timestamp = data.timestamp ?? new Date();
+    const sourceEventId = data.sourceEventId ?? data.externalId ?? `${data.customerId}:${data.eventType}:${timestamp.toISOString()}`;
+    const idempotencyKey = data.idempotencyKey ?? `${organizationId}:manual:${sourceEventId}:${data.eventType}`;
+
     return await prisma.customerTimelineEvent.create({
       data: {
         organizationId,
         ...data,
+        sourceEventId,
+        idempotencyKey,
+        timestamp,
       },
     });
   }

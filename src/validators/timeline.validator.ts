@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const CreateTimelineEventSchema = z.object({
   customerId: z.string().cuid(),
+  sourceEventId: z.string().trim().min(1).optional(),
+  idempotencyKey: z.string().trim().min(1).optional(),
   eventType: z.string().min(1),
   source: z.string().min(1),
   channel: z.string().optional(),
