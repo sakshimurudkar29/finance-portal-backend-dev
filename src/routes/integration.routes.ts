@@ -544,7 +544,8 @@ integrationRouter.get(
  * /api/integrations/{id}/test:
  *   post:
  *     tags: [Integrations]
- *     summary: Test live connectivity and credentials for an integration
+ *     summary: Test live connectivity, authentication, and credentials against external provider
+ *     description: Decrypts credentials strictly at the connector boundary, executes a lightweight read-only test request, measures response latency, captures provider HTTP status, and normalizes failure categories without exposing secrets.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -555,13 +556,70 @@ integrationRouter.get(
  *           type: string
  *     responses:
  *       200:
- *         description: Connectivity test result (healthy/error/unsupported)
+ *         description: Normalized connection test result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 integrationId:
+ *                   type: string
+ *                 provider:
+ *                   type: string
+ *                 status:
+ *                   type: string
+ *                   enum: [connected, failed, unsupported]
+ *                 httpStatus:
+ *                   type: integer
+ *                   nullable: true
+ *                 responseTimeMs:
+ *                   type: number
+ *                 recordCount:
+ *                   type: integer
+ *                   nullable: true
+ *                 diagnostics:
+ *                   type: object
+ *                   properties:
+ *                     provider:
+ *                       type: string
+ *                     connector:
+ *                       type: string
+ *                     httpStatus:
+ *                       type: integer
+ *                       nullable: true
+ *                     responseTimeMs:
+ *                       type: number
+ *                     recordCount:
+ *                       type: integer
+ *                       nullable: true
+ *                 error:
+ *                   type: object
+ *                   properties:
+ *                     category:
+ *                       type: string
+ *                       enum: [AUTHENTICATION, TIMEOUT, NETWORK, RATE_LIMIT, CONFIGURATION, UNKNOWN]
+ *                     code:
+ *                       type: string
+ *                     message:
+ *                       type: string
+ *                     retryable:
+ *                       type: boolean
+ *                     retryAfterSeconds:
+ *                       type: integer
+ *                       nullable: true
+ *                 testedAt:
+ *                   type: string
+ *                   format: date-time
+ *       400:
+ *         description: Bad request (e.g. missing organization context)
  *       401:
  *         description: Unauthorized
  *       403:
- *         description: Forbidden
+ *         description: Forbidden (insufficient RBAC permissions)
  *       404:
- *         description: Integration not found
+ *         description: Integration not found for this organization
  */
 integrationRouter.post(
   "/:id/test",

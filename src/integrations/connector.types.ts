@@ -288,13 +288,80 @@ export interface IntegrationSchemaResponseDTO {
   entities: IntegrationSchemaEntityDTO[];
 }
 
+
+/**
+ * Structured error category for connection test failures.
+ * Allows clients to programmatically distinguish failure types.
+ */
+export type ConnectionTestErrorCategory =
+  | "AUTHENTICATION"
+  | "TIMEOUT"
+  | "NETWORK"
+  | "RATE_LIMIT"
+  | "CONFIGURATION"
+  | "UNKNOWN";
+
+/**
+ * Structured error payload for connection test failures.
+ */
+export interface ConnectionTestError {
+  /** Broad failure category. */
+  category: ConnectionTestErrorCategory;
+  /** Machine-readable error code. */
+  code: string;
+  /** Human-readable, secret-free explanation. */
+  message: string;
+  /** Whether retrying the test may succeed. */
+  retryable: boolean;
+  /** Seconds to wait before retrying, populated for RATE_LIMIT. */
+  retryAfterSeconds?: number | null;
+}
+
+/**
+ * Safe diagnostics payload — never contains credentials or authorization headers.
+ */
+export interface ConnectionTestDiagnostics {
+  provider: string;
+  connector: string;
+  httpStatus: number | null;
+  responseTimeMs: number;
+  recordCount: number | null;
+}
+
+/**
+ * Raw result returned by the connector test adapter.
+ * Internal use only — sanitized before returning to the caller.
+ */
+export interface ConnectorTestRawResult {
+  success: boolean;
+  httpStatus: number | null;
+  responseTimeMs: number;
+  recordCount: number | null;
+  error?: ConnectionTestError;
+}
+
 /**
  * Response shape for POST /api/integrations/:id/test
+ * Fully normalized — every attempt produces this shape.
  */
 export interface TestIntegrationResponseDTO {
+  /** Whether the connection test succeeded. */
+  success: boolean;
   integrationId: string;
-  healthy: boolean;
-  status: "connected" | "error" | "unsupported";
-  message: string;
-  latencyMs?: number;
+  provider: string;
+  /** "connected" | "failed" | "unsupported" */
+  status: "connected" | "failed" | "unsupported";
+  /** HTTP status returned by the external provider, or null if no HTTP response. */
+  httpStatus: number | null;
+  /** Measured time for the connector request in milliseconds. */
+  responseTimeMs: number;
+  /** Record count returned by provider where applicable, or null. */
+  recordCount: number | null;
+  /** Safe diagnostic metadata. Never contains credentials. */
+  diagnostics: ConnectionTestDiagnostics;
+  /** Present only when success is false. */
+  error?: ConnectionTestError;
+  /** ISO 8601 timestamp of when the test was executed. */
+  testedAt: string;
 }
+
