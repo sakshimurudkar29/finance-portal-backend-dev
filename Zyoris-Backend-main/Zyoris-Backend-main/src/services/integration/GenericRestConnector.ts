@@ -162,6 +162,16 @@ function redactConfig(config: ConnectorConfig): ConnectorConfig {
         ...rest,
         credential: { ...credential, username: REDACTED, password: REDACTED },
       };
+    case "oauth2":
+      return {
+        ...rest,
+        credential: {
+          ...credential,
+          accessToken:  REDACTED,
+          refreshToken: REDACTED,
+          clientSecret: REDACTED,
+        },
+      };
     case "none":
       return { ...rest, credential };
     default:
