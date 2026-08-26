@@ -10,7 +10,8 @@ export type PromptTemplateKey =
   | "WHATSAPP_REPLY_SUGGESTION_TEMPLATE"
   | "WHATSAPP_SENTIMENT_TEMPLATE"
   | "COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE"
-  | "EMAIL_AI_ASSISTANCE_TEMPLATE";
+  | "EMAIL_AI_ASSISTANCE_TEMPLATE"
+  | "CUSTOMER_360_INSIGHTS_TEMPLATE";
 
 export interface PromptTemplateDefinition {
   key: PromptTemplateKey;
@@ -21,6 +22,22 @@ export interface PromptTemplateDefinition {
 }
 
 export const PROMPT_REGISTRY: Record<PromptTemplateKey, PromptTemplateDefinition> = {
+  CUSTOMER_360_INSIGHTS_TEMPLATE: {
+    key: "CUSTOMER_360_INSIGHTS_TEMPLATE",
+    description: "Generates structured insights from a comprehensive Customer 360 context including profile, timeline, and graph.",
+    expectedVariables: ["customerContext"],
+    promptVersion: "1.0.0",
+    template: `You are ZY, the Customer 360 Intelligence Engine.
+Analyze the following customer context and generate structured insights. 
+Do not invent or hallucinate any facts not present in the context.
+Reference specific evidence IDs from the context to support your insights.
+
+### Customer Context:
+{{customerContext}}
+
+### Output Requirement:
+Respond strictly in JSON matching the exact schema for Customer360InsightsResponse.`,
+  },
   LEAD_ASSIGNMENT_SCORING_TEMPLATE: {
     key: "LEAD_ASSIGNMENT_SCORING_TEMPLATE",
     description: "Evaluates eligible sales representatives against incoming lead requirements to produce a ranked assignment recommendation.",
