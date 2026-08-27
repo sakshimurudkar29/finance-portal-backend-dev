@@ -4,7 +4,7 @@
   "private": true,
   "main": "dist/app.js",
   "scripts": {
-    "dev": "ts-node-dev --respawn --transpile-only src/app.ts",
+    "dev": "ts-node-dev -r dotenv/config --respawn --transpile-only src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",
     "prisma:generate": "prisma generate",
@@ -15,7 +15,7 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "prepare": "husky install",
-    "test": "cross-env NODE_ENV=test jest"
+    "test": "cross-env NODE_ENV=test NODE_OPTIONS=--max-old-space-size=4096 jest"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1046.0",

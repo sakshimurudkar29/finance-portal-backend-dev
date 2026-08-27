@@ -62,6 +62,7 @@ import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
+import { aiExtractionRouter } from "./routes/aiExtraction";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -81,8 +82,12 @@ import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
+import { integrationRouter } from "./routes/integration.routes";
+import customerEventsRouter from "./routes/customerEvents";
+import timelineRouter from "./routes/timeline/timeline.routes";
 import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
+import { integrationsRouter } from "./routes/integrations";
 
 const app = express();
 const selfOrigins = new Set([
@@ -293,6 +298,7 @@ app.use("/webhooks", webhookRouter);
 app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
+app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 
@@ -380,6 +386,11 @@ app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/api/integrations", integrationRouter);
+app.use("/integrations", integrationRouter);
+app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
+app.use("/", timelineRouter);
 
 
 app.use(errorHandler);

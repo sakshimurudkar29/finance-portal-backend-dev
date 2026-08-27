@@ -1,10 +1,9 @@
 import {
   Contact,
-  Prisma,
-  ActivityEntityType,
+    ActivityEntityType,
 } from "@prisma/client";
 
-import { prisma } from "../../lib/prisma";
+import { prisma, PrismaTransactionClient } from "../../lib/prisma";
 
 import { AppError } from "../../shared/error";
 
@@ -35,7 +34,7 @@ interface LoadedContacts {
 }
 
 async function loadContactOrThrow(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   organizationId: string,
   contactId: string
 ): Promise<Contact> {
@@ -58,7 +57,7 @@ async function loadContactOrThrow(
 }
 
 async function loadMergeContacts(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   input: MergeContactInput
 ): Promise<LoadedContacts> {
   const [
@@ -97,7 +96,7 @@ function validateMerge(
 }
 
 function buildMergeContext(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   input: MergeContactInput,
   contacts: LoadedContacts
 ): MergeContext {

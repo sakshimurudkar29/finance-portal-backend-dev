@@ -356,6 +356,12 @@ async function processImport(
       {
         totalRows,
 
+        processedRows,
+
+        successRows,
+
+        failedRows: failedCount,
+
         errorCsvPath,
       }
     );

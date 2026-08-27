@@ -4,6 +4,8 @@ import {
   Prisma,
 } from "@prisma/client";
 
+import { PrismaTransactionClient } from "../../lib/prisma";
+
 import {
   ImportContext,
   LeadImportData,
@@ -16,7 +18,7 @@ import {
  * -------------------------------------------------------
  */
 export type DB =
-  Prisma.TransactionClient;
+  PrismaTransactionClient;
 
 /**
  * -------------------------------------------------------

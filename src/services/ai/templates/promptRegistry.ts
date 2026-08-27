@@ -10,20 +10,39 @@ export type PromptTemplateKey =
   | "WHATSAPP_REPLY_SUGGESTION_TEMPLATE"
   | "WHATSAPP_SENTIMENT_TEMPLATE"
   | "COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE"
-  | "EMAIL_AI_ASSISTANCE_TEMPLATE";
+  | "EMAIL_AI_ASSISTANCE_TEMPLATE"
+  | "CUSTOMER_360_INSIGHTS_TEMPLATE";
 
 export interface PromptTemplateDefinition {
   key: PromptTemplateKey;
   description: string;
   template: string;
   expectedVariables: string[];
+  promptVersion: string;
 }
 
 export const PROMPT_REGISTRY: Record<PromptTemplateKey, PromptTemplateDefinition> = {
+  CUSTOMER_360_INSIGHTS_TEMPLATE: {
+    key: "CUSTOMER_360_INSIGHTS_TEMPLATE",
+    description: "Generates structured insights from a comprehensive Customer 360 context including profile, timeline, and graph.",
+    expectedVariables: ["customerContext"],
+    promptVersion: "1.0.0",
+    template: `You are ZY, the Customer 360 Intelligence Engine.
+Analyze the following customer context and generate structured insights. 
+Do not invent or hallucinate any facts not present in the context.
+Reference specific evidence IDs from the context to support your insights.
+
+### Customer Context:
+{{customerContext}}
+
+### Output Requirement:
+Respond strictly in JSON matching the exact schema for Customer360InsightsResponse.`,
+  },
   LEAD_ASSIGNMENT_SCORING_TEMPLATE: {
     key: "LEAD_ASSIGNMENT_SCORING_TEMPLATE",
     description: "Evaluates eligible sales representatives against incoming lead requirements to produce a ranked assignment recommendation.",
     expectedVariables: ["leadContext", "eligibleReps", "currentWorkloads"],
+    promptVersion: "1.0.0",
     template: `You are ZY, the autonomous AI revenue routing engine inside Zyoris Enterprise.
 Your task is to analyze an incoming sales lead and rank eligible sales representatives based on three core pillars:
 1. Conversion History: Historical performance and win rates with similar leads (industry, property budget, stage).
@@ -59,6 +78,7 @@ Respond strictly in valid JSON matching exactly this schema:
     key: "WHATSAPP_LEAD_DETECTION_TEMPLATE",
     description: "Extracts lead entities (name, phone, interest, budget, city, project, timeline) from unknown sender WhatsApp messages.",
     expectedVariables: ["messageText", "senderPhone"],
+    promptVersion: "1.0.0",
     template: `You are ZY, the NLP Extraction Engine for WhatsApp communication inside Zyoris.
 An incoming WhatsApp message has arrived from an unknown sender (Phone: {{senderPhone}}).
 Your job is to analyze the raw text text and extract key lead entities to auto-create a CRM lead.
@@ -102,6 +122,7 @@ Respond strictly in valid JSON matching exactly this schema:
       "conversationHistory",
       "clientName"
     ],
+    promptVersion: "1.0.0",
     template: `You are ZY, the Enterprise Communication Intelligence AI inside Zyoris CRM.
 
 Your task is to analyze the complete WhatsApp conversation with the customer and produce an executive summary that sales, CRM, support, and management teams can immediately understand.
@@ -168,6 +189,7 @@ Respond ONLY with valid JSON matching exactly this schema:
     key: "WHATSAPP_SENTIMENT_TEMPLATE",
     description: "Analyzes customer sentiment, confidence, risk level, intent, urgency, and key business reasons from WhatsApp conversations.",
     expectedVariables: ["conversationHistory"],
+    promptVersion: "1.0.0",
     template: `You are ZY, the Customer Sentiment Intelligence AI inside Zyoris CRM.
 
 Your task is to analyze the complete WhatsApp conversation and evaluate the customer's overall sentiment and business risk.
@@ -241,6 +263,7 @@ Respond ONLY with valid JSON matching exactly this schema:
       "lastMessage",
       "leadContext"
     ],
+    promptVersion: "1.0.0",
     template: `You are ZY, the Enterprise Sales Communication AI inside Zyoris CRM.
 
 Your objective is to generate high-quality WhatsApp reply suggestions that help sales representatives respond professionally and increase conversion probability.
@@ -338,6 +361,7 @@ Respond ONLY with valid JSON matching exactly this schema:
     key: "COMMUNICATION_INTELLIGENCE_AGGREGATION_TEMPLATE",
     description: "Synthesizes multi-channel logs (Calls, WhatsApp, Emails, Meetings) into cross-channel intent, mood, buying probability, urgency, risks, and next-best actions.",
     expectedVariables: ["leadProfile", "callTranscripts", "whatsappSignals", "emailThreads", "meetingNotes", "internalNotes", "tasks"],
+    promptVersion: "1.0.0",
     template: `You are ZY, the Cross-Channel AI Communication Intelligence Engine inside Zyoris.
 Your task is to aggregate and synthesize multi-channel interactions over the past 60 days for this client across Calls, WhatsApp, Emails, Meetings, internal notes, and tasks to compute comprehensive behavioral signals.
 
@@ -429,6 +453,7 @@ Respond strictly in valid JSON matching exactly this schema:
     key: "EMAIL_AI_ASSISTANCE_TEMPLATE",
     description: "Powers email thread summarization, reply suggestions, and subject line generation.",
     expectedVariables: ["actionType", "emailContent", "contextPayload"],
+    promptVersion: "1.0.0",
     template: `You are ZY, the Executive Email Intelligence Engine inside Zyoris.
 You are performing email assistance of type: {{actionType}}.
 

@@ -346,6 +346,19 @@ export const updateLeadScoreConfigSchema = z.object({
   }).optional(),
   engagementWeights: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
   cadenceLambdas: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
+  cadenceThresholds: z.record(z.string(), z.coerce.number().positive()).optional(),
+  riskRules: z.object({
+    inactivityWeight: z.coerce.number().nonnegative().max(100).optional(),
+    negativeSentimentWeight: z.coerce.number().nonnegative().max(100).optional(),
+    missedFollowUpWeight: z.coerce.number().nonnegative().max(100).optional(),
+  }).optional(),
+  priorityThresholds: z.record(
+    z.string().trim().min(1).max(64),
+    z.coerce.number().min(0).max(100)
+  ).refine((thresholds) => Object.keys(thresholds).length > 0, {
+    message: "At least one priority tier threshold is required.",
+  }).optional(),
+  aiConfidenceThreshold: z.coerce.number().min(0).max(1).optional(),
 
   dimensions: z.array(z.object({
     key: z.string().trim().min(1).max(64),

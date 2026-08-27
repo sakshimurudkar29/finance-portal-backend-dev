@@ -179,6 +179,9 @@ export async function completeImport(
   context: ImportContext,
   options: {
     totalRows: number;
+    processedRows: number;
+    successRows: number;
+    failedRows: number;
     errorCsvPath?: string | null;
   },
   db: DB = prisma
@@ -199,6 +202,15 @@ export async function completeImport(
 
         totalRows:
           options.totalRows,
+
+        processedRows:
+          options.processedRows,
+
+        successRows:
+          options.successRows,
+
+        failedRows:
+          options.failedRows,
 
         completedAt:
           new Date(),

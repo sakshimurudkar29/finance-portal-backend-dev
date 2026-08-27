@@ -8,7 +8,7 @@ export const intentSchema = z.object({
   level: z.enum(["LOW", "MEDIUM", "HIGH", "VERY_HIGH"]),
   signals: z.array(z.string()).describe("List of buying signals extracted from text"),
   evidence: z.string().optional().describe("Source text evidence"),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Risk Schema
@@ -16,15 +16,15 @@ export const riskSchema = z.object({
   type: z.enum(["BUDGET_CONCERN", "TIMELINE_RISK", "COMPETITOR_THREAT", "INACTIVITY", "OTHER"]),
   severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
   evidence: z.string().describe("Source text evidence of the risk"),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Timeline Schema
 export const timelineSchema = z.object({
-  isoDate: z.string().datetime().optional().describe("Explicit ISO date if mentioned"),
+  isoDate: z.string().optional().describe("Explicit ISO date if mentioned"),
   relativePeriod: z.string().optional().describe("Quarter or relative period like 'Next 3 months'"),
   evidence: z.string(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Budget Schema
@@ -34,14 +34,14 @@ export const budgetSchema = z.object({
   minRange: z.number().nullable(),
   maxRange: z.number().nullable(),
   evidence: z.string(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Decision Maker Schema
 export const decisionMakerSchema = z.object({
   authority: z.enum(["INFLUENCER", "DECISION_MAKER", "BUDGET_HOLDER", "UNKNOWN"]),
   evidence: z.string(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Competitor Schema
@@ -49,7 +49,7 @@ export const competitorSchema = z.object({
   name: z.string(),
   impact: z.enum(["POSITIVE", "NEUTRAL", "NEGATIVE", "BLOCKING"]),
   context: z.string(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Requirement Schema
@@ -57,7 +57,7 @@ export const requirementSchema = z.object({
   requirement: z.string(),
   status: z.enum(["MENTIONED", "CONFIRMED", "BLOCKER"]),
   evidence: z.string(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // NBA (Next Best Action) Schema
@@ -65,7 +65,7 @@ export const nbaSchema = z.object({
   actionType: z.string(),
   specificMessage: z.string().describe("Concrete message, e.g. 'call about pricing concern'"),
   reason: z.string().describe("Evidence grounded reason"),
-  confidence: z.number().min(0).max(1),
+  confidence: z.coerce.number().min(0).max(1),
 });
 
 // Full Intelligence Contract Schema

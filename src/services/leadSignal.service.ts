@@ -1,5 +1,5 @@
-import { Prisma, PrismaClient } from "@prisma/client";
-import { prisma } from "../lib/prisma";
+import { Prisma } from "@prisma/client";
+import { prisma, ExtendedPrismaClient, PrismaTransactionClient } from "../lib/prisma";
 import { CanonicalLeadSignal, LEAD_SIGNAL_EVENT_TYPES } from "../contracts/leadSignal.contract";
 
 export class DuplicateLeadSignalError extends Error {
@@ -22,7 +22,7 @@ function validateSignal(signal: CanonicalLeadSignal): void {
 
 export async function persistLeadSignal(
   signal: CanonicalLeadSignal,
-  client: PrismaClient | Prisma.TransactionClient = prisma
+  client: ExtendedPrismaClient | PrismaTransactionClient = prisma
 ) {
   validateSignal(signal);
 

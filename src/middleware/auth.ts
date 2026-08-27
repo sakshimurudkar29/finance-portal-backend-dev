@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "crypto";
 import * as jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import { AppError, ErrorCode } from "../shared/error";
+import { orgContextStorage } from "../lib/orgContext";
 
 export interface AuthPayload {
   userId: string;
@@ -129,7 +130,7 @@ export async function requireOrganization(req: Request, _res: Response, next: Ne
       }) || await prisma.organization.findFirst();
       if (defaultOrg) {
         req.user.organizationId = defaultOrg.id;
-        return next();
+        return orgContextStorage.run({ organizationId: defaultOrg.id }, () => next());
       }
     } catch (e) {
       // ignore and fall through to error
@@ -142,7 +143,7 @@ export async function requireOrganization(req: Request, _res: Response, next: Ne
       ),
     );
   }
-  return next();
+  return orgContextStorage.run({ organizationId: req.user.organizationId }, () => next());
 }
 
 export function requireRole(roles: string[]) {

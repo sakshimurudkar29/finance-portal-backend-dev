@@ -1,9 +1,8 @@
 import {
   Lead,
-  Prisma,
-} from "@prisma/client";
+  } from "@prisma/client";
 
-import { prisma } from "../../lib/prisma";
+import { prisma, PrismaTransactionClient } from "../../lib/prisma";
 
 import { AppError } from "../../shared/error";
 
@@ -36,7 +35,7 @@ interface LoadedLeads {
 }
 
 async function loadLeadOrThrow(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   organizationId: string,
   leadId: string
 ): Promise<Lead> {
@@ -58,7 +57,7 @@ async function loadLeadOrThrow(
 }
 
 async function loadMergeLeads(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   input: MergeLeadInput
 ): Promise<LoadedLeads> {
   const [
@@ -97,7 +96,7 @@ function validateMerge(
 }
 
 function buildMergeContext(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   input: MergeLeadInput,
   leads: LoadedLeads
 ): MergeContext {

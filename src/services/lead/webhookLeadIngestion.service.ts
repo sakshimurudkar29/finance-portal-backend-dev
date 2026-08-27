@@ -1,10 +1,9 @@
 import {
   LeadActivityType,
   LeadStatus,
-  Prisma,
-} from "@prisma/client";
+  } from "@prisma/client";
 import { AutomationTrigger } from "@prisma/client";
-import { prisma } from "../../lib/prisma";
+import { prisma, PrismaTransactionClient } from "../../lib/prisma";
 import { AppError } from "../../shared/error";
 import { assignLeadByRule } from "../assignmentEngine.service";
 import { runAutomation } from "../automation.service";
@@ -31,7 +30,7 @@ export interface ProcessWebhookLeadInput {
 }
 
 async function createLead(
-  tx: Prisma.TransactionClient,
+  tx: PrismaTransactionClient,
   organizationId: string,
   payload: NormalizedWebhookLeadPayload
 ) {
