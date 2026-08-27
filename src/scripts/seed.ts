@@ -9,6 +9,7 @@ import { seedClients } from "./seedClients";
 import { seedOrganization } from "./seedOrganization";
 import { seedDemoData } from "./seedDemoData";
 import { seedPermissions } from "../services/rbac/permissionSeed.service";
+import { seedIntegrationEngine } from "./seedIntegrationEngine";
 
 type SeedFunction = () => Promise<void>;
 
@@ -22,6 +23,7 @@ const seeds: Record<string, SeedFunction> = {
   hr: seedHR,
   finance: seedFinance,
   projects: seedProjects,
+  integration: seedIntegrationEngine,
 };
 
 async function main() {

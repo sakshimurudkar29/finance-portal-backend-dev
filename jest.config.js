@@ -12,7 +12,12 @@ module.exports = {
   testEnvironment: "node",
 
   transform: {
-    ...tsJestTransformCfg,
+    "^.+\\.tsx?$": [
+      "ts-jest",
+      {
+        isolatedModules: true,
+      },
+    ],
   },
 
   roots: ["<rootDir>/src"],

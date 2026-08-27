@@ -81,6 +81,9 @@ import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
+import { integrationRouter } from "./routes/integration.routes";
+import customerEventsRouter from "./routes/customerEvents";
+import timelineRouter from "./routes/timeline/timeline.routes";
 import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
@@ -382,6 +385,10 @@ app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/api/integrations", integrationRouter);
+app.use("/integrations", integrationRouter);
+app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
+app.use("/", timelineRouter);
 
 
 app.use(errorHandler);
