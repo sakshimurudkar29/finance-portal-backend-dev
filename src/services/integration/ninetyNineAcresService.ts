@@ -1,4 +1,4 @@
-import { LeadActivityType } from "@prisma/client";
+import { LeadActivityType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logger } from "../../shared/logger";
 import { AppError, ErrorCode } from "../../shared/error";
@@ -185,7 +185,7 @@ export async function ingestNinetyNineAcresLead(
         message: action === "created"
           ? `Lead ingested from 99acres (Lead ID: ${payload.lead_id})`
           : `Lead updated from 99acres (Lead ID: ${payload.lead_id})`,
-        metadata: buildActivityMetadata(payload),
+        metadata: buildActivityMetadata(payload) as Prisma.InputJsonValue,
       },
     });
   } catch (activityErr) {
