@@ -160,5 +160,44 @@ describe("Customer Preferences, Consent & Ownership Unit Tests", () => {
         })
       ).rejects.toThrow(/Specified owner does not belong to this organization/);
     });
+
+    it("should reject invalid language tag longer than 35 characters", async () => {
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_pref_1",
+        organizationId: org1,
+      });
+
+      await expect(
+        service.updateCustomerPreferences(org1, "cust_pref_1", {
+          language: "a".repeat(36),
+        })
+      ).rejects.toThrow(/Invalid language tag/);
+    });
+
+    it("should reject invalid timezone string longer than 64 characters", async () => {
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_pref_1",
+        organizationId: org1,
+      });
+
+      await expect(
+        service.updateCustomerPreferences(org1, "cust_pref_1", {
+          timezone: "t".repeat(65),
+        })
+      ).rejects.toThrow(/Invalid timezone string/);
+    });
+
+    it("should block outbound action by email/phone when matching customer has doNotContact true", async () => {
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_dnc_email",
+        organizationId: org1,
+        name: "Do Not Email Me",
+        doNotContact: true,
+      });
+
+      await expect(
+        service.assertCanContactCustomer(org1, { email: "dnc@example.com" })
+      ).rejects.toThrow(/Outbound communication blocked/);
+    });
   });
 });

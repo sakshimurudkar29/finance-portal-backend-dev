@@ -259,4 +259,82 @@ describe("Customer Merge & Survivorship Unit Tests", () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].survivorId).toBe("cust_survivor");
   });
+
+  it("should merge multiple losers into survivor and repoint all relationships", async () => {
+    const survivor = {
+      id: "cust_survivor",
+      organizationId: org1,
+      name: "Survivor Master",
+      email: "master@corp.com",
+      normalizedEmail: "master@corp.com",
+      isMerged: false,
+    };
+    const loser1 = {
+      id: "cust_loser_1",
+      organizationId: org1,
+      name: "Loser One",
+      email: "loser1@corp.com",
+      isMerged: false,
+    };
+    const loser2 = {
+      id: "cust_loser_2",
+      organizationId: org1,
+      name: "Loser Two",
+      email: "loser2@corp.com",
+      isMerged: false,
+    };
+
+    mockDb.customer.findFirst.mockResolvedValue(survivor);
+    mockDb.customer.findMany.mockResolvedValue([loser1, loser2]);
+    mockDb.customer.update.mockResolvedValue({ ...survivor });
+    mockDb.customerMergeAudit.create.mockResolvedValue({
+      id: "audit_multi",
+      organizationId: org1,
+      survivorId: "cust_survivor",
+      loserIds: ["cust_loser_1", "cust_loser_2"],
+      changes: [],
+      createdAt: new Date(),
+    });
+
+    const result = await service.mergeCustomers(org1, adminUser, {
+      survivorId: "cust_survivor",
+      loserIds: ["cust_loser_1", "cust_loser_2"],
+    });
+
+    expect(result.customer.id).toBe("cust_survivor");
+    expect(mockDb.deal.updateMany).toHaveBeenCalledWith({
+      where: { customerId: { in: ["cust_loser_1", "cust_loser_2"] }, organizationId: org1 },
+      data: { customerId: "cust_survivor" },
+    });
+    expect(mockDb.customer.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["cust_loser_1", "cust_loser_2"] } },
+      data: { isMerged: true, mergedIntoId: "cust_survivor" },
+    });
+  });
+
+  it("should roll back transaction if an error occurs mid-merge", async () => {
+    const survivor = {
+      id: "cust_survivor",
+      organizationId: org1,
+      name: "Survivor Master",
+      isMerged: false,
+    };
+    const loser = {
+      id: "cust_loser",
+      organizationId: org1,
+      name: "Loser One",
+      isMerged: false,
+    };
+
+    mockDb.customer.findFirst.mockResolvedValue(survivor);
+    mockDb.customer.findMany.mockResolvedValue([loser]);
+    mockDb.customer.update.mockRejectedValue(new Error("Database connection dropped"));
+
+    await expect(
+      service.mergeCustomers(org1, adminUser, {
+        survivorId: "cust_survivor",
+        loserIds: ["cust_loser"],
+      })
+    ).rejects.toThrow("Database connection dropped");
+  });
 });

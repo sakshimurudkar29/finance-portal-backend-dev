@@ -29,6 +29,15 @@ const createCustomerSchema = z.object({
   companyId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
   leadId: z.string().optional().nullable(),
+  doNotContact: z.boolean().optional(),
+  preferredChannel: z.string().optional().nullable(),
+  language: z.string().max(35).optional().nullable(),
+  timezone: z.string().max(64).optional().nullable(),
+  consentStatus: z.string().optional().nullable(),
+  importantDates: z.record(z.any()).optional().nullable(),
+  team: z.string().optional().nullable(),
+  accountPlan: z.string().optional().nullable(),
+  preferences: z.record(z.any()).optional().nullable(),
   metadata: z.record(z.any()).optional().nullable(),
 });
 
@@ -44,6 +53,15 @@ const updateCustomerSchema = z.object({
   companyId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
   leadId: z.string().optional().nullable(),
+  doNotContact: z.boolean().optional(),
+  preferredChannel: z.string().optional().nullable(),
+  language: z.string().max(35).optional().nullable(),
+  timezone: z.string().max(64).optional().nullable(),
+  consentStatus: z.string().optional().nullable(),
+  importantDates: z.record(z.any()).optional().nullable(),
+  team: z.string().optional().nullable(),
+  accountPlan: z.string().optional().nullable(),
+  preferences: z.record(z.any()).optional().nullable(),
   metadata: z.record(z.any()).optional().nullable(),
 });
 

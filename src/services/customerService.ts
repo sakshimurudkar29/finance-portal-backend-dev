@@ -141,6 +141,15 @@ export class CustomerService {
           companyId: input.companyId ?? null,
           contactId: input.contactId ?? null,
           leadId: input.leadId ?? null,
+          doNotContact: input.doNotContact ?? false,
+          preferredChannel: input.preferredChannel ?? null,
+          language: input.language ?? null,
+          timezone: input.timezone ?? null,
+          consentStatus: input.consentStatus ?? null,
+          importantDates: input.importantDates ? (input.importantDates as any) : undefined,
+          team: input.team ?? null,
+          accountPlan: input.accountPlan ?? null,
+          preferences: input.preferences ? (input.preferences as any) : undefined,
           metadata: input.metadata === null ? Prisma.JsonNull : (input.metadata ?? undefined),
         },
         include: {
@@ -374,6 +383,15 @@ export class CustomerService {
           companyId: input.companyId !== undefined ? input.companyId : existing.companyId,
           contactId: input.contactId !== undefined ? input.contactId : existing.contactId,
           leadId: input.leadId !== undefined ? input.leadId : existing.leadId,
+          doNotContact: input.doNotContact !== undefined ? input.doNotContact : existing.doNotContact,
+          preferredChannel: input.preferredChannel !== undefined ? input.preferredChannel : existing.preferredChannel,
+          language: input.language !== undefined ? input.language : existing.language,
+          timezone: input.timezone !== undefined ? input.timezone : existing.timezone,
+          consentStatus: input.consentStatus !== undefined ? input.consentStatus : existing.consentStatus,
+          importantDates: input.importantDates !== undefined ? (input.importantDates as any) : undefined,
+          team: input.team !== undefined ? input.team : existing.team,
+          accountPlan: input.accountPlan !== undefined ? input.accountPlan : existing.accountPlan,
+          preferences: input.preferences !== undefined ? (input.preferences as any) : undefined,
           metadata: input.metadata === null ? Prisma.JsonNull : (input.metadata !== undefined ? input.metadata : undefined),
         },
         include: {
@@ -1131,18 +1149,35 @@ export class CustomerService {
 
   /**
    * Server-side consent guard to block outbound actions if doNotContact is active.
+   * Accepts either customerId string or an object with { customerId?, email?, phone? }.
    */
-  async assertCanContactCustomer(organizationId: string, customerId: string): Promise<void> {
+  async assertCanContactCustomer(
+    organizationId: string,
+    target: { customerId?: string; email?: string; phone?: string } | string
+  ): Promise<void> {
+    const customerId = typeof target === "string" ? target : target.customerId;
+    const email = typeof target === "object" ? target.email : undefined;
+    const phone = typeof target === "object" ? target.phone : undefined;
+
+    const normEmail = normalizeEmail(email);
+    const normPhone = normalizePhone(phone);
+
+    const conditions: Prisma.CustomerWhereInput[] = [];
+    if (customerId) conditions.push({ id: customerId });
+    if (normEmail) conditions.push({ normalizedEmail: normEmail });
+    if (normPhone) conditions.push({ normalizedPhone: normPhone });
+
+    if (conditions.length === 0) return;
+
     const customer = await this.db.customer.findFirst({
-      where: { id: customerId, organizationId },
+      where: {
+        organizationId,
+        OR: conditions,
+      },
       select: { id: true, doNotContact: true, name: true },
     });
 
-    if (!customer) {
-      throw AppError.notFound("Customer not found.", ErrorCode.CUSTOMER_NOT_FOUND);
-    }
-
-    if (customer.doNotContact) {
+    if (customer && customer.doNotContact) {
       throw new AppError(
         ErrorCode.CUSTOMER_DO_NOT_CONTACT,
         `Outbound communication blocked: Customer '${customer.name}' (${customer.id}) has active doNotContact preference.`,
