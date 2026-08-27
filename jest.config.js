@@ -1,34 +1,24 @@
 /* eslint-env node */
 /* global module, require */
 
-const { createDefaultPreset } = require("ts-jest");
-
-const tsJestTransformCfg = createDefaultPreset().transform;
-
 /** @type {import("jest").Config} */
 module.exports = {
   preset: "ts-jest",
-
   testEnvironment: "node",
-
   transform: {
     "^.+\\.tsx?$": [
       "ts-jest",
       {
         isolatedModules: true,
+        tsconfig: { types: ["node", "jest"], rootDir: "." },
       },
     ],
   },
-
-  roots: ["<rootDir>/src"],
-
-  testMatch: ["**/__tests__/**/*.test.ts"],
-
-  moduleFileExtensions: ["ts", "js", "json"],
-
+  roots: ["<rootDir>/src", "<rootDir>/tests"],
+  testMatch: ["**/__tests__/**/*.test.ts", "**/tests/**/*.test.ts"],
+  moduleFileExtensions: ["ts", "js", "json", "node"],
   clearMocks: true,
-
   verbose: true,
-
-  testTimeout: 120000,
+  testTimeout: 60000,
+  forceExit: true,
 };
