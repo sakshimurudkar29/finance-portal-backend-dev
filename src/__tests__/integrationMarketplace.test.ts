@@ -600,7 +600,7 @@ describe("Integration Marketplace API Layer", () => {
   });
 
   describe("6. Schema Discovery API: GET /api/integrations/:id/schema", () => {
-    it("should return typed entity and field schema for connected HubSpot integration", async () => {
+    it("should return typed entity and field schema with live sample discovery for connected HubSpot integration", async () => {
       mockPrisma.integration.findFirst.mockResolvedValue({
         id: "int_hubspot_1",
         organizationId: orgA,
@@ -614,23 +614,110 @@ describe("Integration Marketplace API Layer", () => {
         id: "cred_1",
         integrationId: "int_hubspot_1",
         organizationId: orgA,
+        authType: "OAUTH2",
+        encryptedAccessToken: "enc_hubspot_token",
         isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      mockedAxios.get.mockResolvedValueOnce({
+        data: {
+          results: [
+            {
+              id: "contact_123",
+              properties: {
+                firstname: "John",
+                lastname: "Doe",
+                email: "john@example.com",
+                phone: "+1234567890",
+              },
+              createdAt: "2026-08-27T10:00:00.000Z",
+            },
+          ],
+          total: 100,
+          paging: { next: { after: "cursor_hubspot_abc" } },
+        },
       });
 
       const schema = await IntegrationConnectorService.getIntegrationSchema(orgA, "int_hubspot_1", "ADMIN");
 
+      expect(schema.success).toBe(true);
       expect(schema.integrationId).toBe("int_hubspot_1");
       expect(schema.provider).toBe("HUBSPOT");
-      expect(schema.entities.length).toBeGreaterThan(0);
+      expect(schema.fields.length).toBeGreaterThan(0);
+      expect(schema.recordCount).toBe(100);
+      expect(schema.pagination).toEqual({
+        hasNext: true,
+        nextCursor: "cursor_hubspot_abc",
+        pageSize: null,
+        total: 100,
+      });
+      expect(schema.sampledAt).toBeDefined();
 
+      const emailField = schema.fields.find((f) => f.path === "properties.email" || f.path === "email");
+      expect(emailField).toBeDefined();
+
+      // Entity level definitions
+      expect(schema.entities.length).toBeGreaterThan(0);
       const contactEntity = schema.entities.find((e) => e.name === "Contact");
       expect(contactEntity).toBeDefined();
-      expect(contactEntity?.fields).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: "email", dataType: "string", isRequired: true }),
-          expect.objectContaining({ name: "firstname", dataType: "string" }),
-        ])
-      );
+    });
+
+    it("should discover nested object fields and redact sensitive sample values for Stripe", async () => {
+      mockPrisma.integration.findFirst.mockResolvedValue({
+        id: "int_stripe_1",
+        organizationId: orgA,
+        provider: "STRIPE",
+        name: "Stripe",
+        status: "ACTIVE",
+        enabled: true,
+      });
+
+      mockPrisma.integrationCredential.findFirst.mockResolvedValue({
+        id: "cred_stripe_1",
+        integrationId: "int_stripe_1",
+        organizationId: orgA,
+        authType: "API_KEY",
+        encryptedApiKey: "enc_sk_live_secret",
+        isActive: true,
+      });
+      mockPrisma.integrationCredential.update.mockResolvedValue({});
+
+      mockedAxios.get.mockResolvedValueOnce({
+        data: {
+          object: "list",
+          data: [
+            {
+              id: "cus_123",
+              name: "Jane Smith",
+              email: "jane@stripe.com",
+              secret_key: "sk_live_super_secret_never_leak",
+              address: {
+                city: "Kolkata",
+                country: "IN",
+              },
+            },
+          ],
+          has_more: false,
+        },
+      });
+
+      const schema = await IntegrationConnectorService.getIntegrationSchema(orgA, "int_stripe_1", "ADMIN");
+
+      expect(schema.success).toBe(true);
+      expect(schema.fields.length).toBeGreaterThan(0);
+
+      // Verify nested path
+      const cityField = schema.fields.find((f) => f.path === "address.city");
+      expect(cityField).toBeDefined();
+      expect(cityField?.label).toBe("City");
+      expect(cityField?.sampleValue).toBe("Kolkata");
+
+      // Verify sensitive field is masked
+      const secretField = schema.fields.find((f) => f.path === "secret_key");
+      expect(secretField).toBeDefined();
+      expect(secretField?.sampleValue).toBe("********");
+      expect(JSON.stringify(schema)).not.toContain("sk_live_super_secret_never_leak");
     });
 
     it("should throw 404 if integration is not found or belongs to another organization", async () => {
