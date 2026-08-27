@@ -1,6 +1,8 @@
-﻿import { CustomerCanonicalType, CustomerLifecycleState, Prisma } from "@prisma/client";
+import { CustomerCanonicalType, CustomerLifecycleState, Prisma } from "@prisma/client";
 
 export { CustomerCanonicalType, CustomerLifecycleState };
+
+export type PreflightAction = "allow_create" | "link_existing" | "merge_required";
 
 export interface CustomerDTO {
   id: string;
@@ -20,6 +22,17 @@ export interface CustomerDTO {
   companyId: string | null;
   contactId: string | null;
   leadId: string | null;
+  doNotContact: boolean;
+  preferredChannel: string | null;
+  language: string | null;
+  timezone: string | null;
+  consentStatus: string | null;
+  importantDates: Prisma.JsonValue | null;
+  team: string | null;
+  accountPlan: string | null;
+  preferences: Prisma.JsonValue | null;
+  isMerged: boolean;
+  mergedIntoId: string | null;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
@@ -58,6 +71,15 @@ export interface CreateCustomerInput {
   companyId?: string | null;
   contactId?: string | null;
   leadId?: string | null;
+  doNotContact?: boolean;
+  preferredChannel?: string | null;
+  language?: string | null;
+  timezone?: string | null;
+  consentStatus?: string | null;
+  importantDates?: Record<string, any> | null;
+  team?: string | null;
+  accountPlan?: string | null;
+  preferences?: Record<string, any> | null;
   metadata?: Record<string, any> | null;
 }
 
@@ -73,6 +95,15 @@ export interface UpdateCustomerInput {
   companyId?: string | null;
   contactId?: string | null;
   leadId?: string | null;
+  doNotContact?: boolean;
+  preferredChannel?: string | null;
+  language?: string | null;
+  timezone?: string | null;
+  consentStatus?: string | null;
+  importantDates?: Record<string, any> | null;
+  team?: string | null;
+  accountPlan?: string | null;
+  preferences?: Record<string, any> | null;
   metadata?: Record<string, any> | null;
 }
 
@@ -87,6 +118,32 @@ export interface ResolveCustomerInput {
   name?: string | null;
 }
 
+export interface PreflightCandidateSummary {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  canonicalType: CustomerCanonicalType;
+  lifecycleState: CustomerLifecycleState;
+  confidence: number;
+  reasons: string[];
+}
+
+export interface PreflightCustomerInput extends ResolveCustomerInput {}
+
+export interface PreflightCustomerResult {
+  action: PreflightAction;
+  confidence: number;
+  matched: boolean;
+  matchReasons: string[];
+  candidateIds: string[];
+  candidates: PreflightCandidateSummary[];
+  conflictingSignals: string[];
+  isAmbiguous: boolean;
+  message: string;
+  recommendedCustomerId?: string | null;
+}
+
 export interface CustomerResolutionResult {
   matched: boolean;
   customerId: string | null;
@@ -98,6 +155,98 @@ export interface CustomerResolutionResult {
   isAmbiguous: boolean;
   candidateCustomerIds?: string[];
   customer?: CustomerDTO | null;
+}
+
+export interface CustomerFieldOverrides {
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+  externalId?: string | null;
+  externalSystem?: string | null;
+  canonicalType?: CustomerCanonicalType;
+  lifecycleState?: CustomerLifecycleState;
+  ownerId?: string | null;
+  companyId?: string | null;
+  contactId?: string | null;
+  leadId?: string | null;
+  doNotContact?: boolean;
+  preferredChannel?: string | null;
+  language?: string | null;
+  timezone?: string | null;
+  consentStatus?: string | null;
+  importantDates?: Record<string, any> | null;
+  team?: string | null;
+  accountPlan?: string | null;
+  preferences?: Record<string, any> | null;
+  metadata?: Record<string, any> | null;
+}
+
+export interface MergeCustomersInput {
+  survivorId?: string;
+  loserIds: string[];
+  fieldOverrides?: CustomerFieldOverrides;
+}
+
+export interface CustomerMergeChange {
+  field: string;
+  previousValue: any;
+  newValue: any;
+  winningRecord: string;
+  reason: string;
+}
+
+export interface RepointedEntityCounts {
+  deals: number;
+  contacts: number;
+  leads: number;
+  timelineEvents: number;
+  graphNodes: number;
+}
+
+export interface CustomerMergeAuditDTO {
+  id: string;
+  organizationId: string;
+  survivorId: string;
+  loserIds: string[];
+  fieldOverrides: Record<string, any> | null;
+  changes: CustomerMergeChange[];
+  repointedCounts: RepointedEntityCounts | null;
+  mergedById: string | null;
+  mergedBy?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+  createdAt: Date;
+}
+
+export interface CustomerPreferencesDTO {
+  customerId: string;
+  organizationId: string;
+  language: string | null;
+  timezone: string | null;
+  preferredChannel: string | null;
+  consentStatus: string | null;
+  doNotContact: boolean;
+  importantDates: Prisma.JsonValue | null;
+  preferences: Prisma.JsonValue | null;
+  updatedAt: Date;
+}
+
+export interface UpdateCustomerPreferencesInput {
+  language?: string | null;
+  timezone?: string | null;
+  preferredChannel?: string | null;
+  consentStatus?: string | null;
+  doNotContact?: boolean;
+  importantDates?: Record<string, any> | null;
+  preferences?: Record<string, any> | null;
+}
+
+export interface UpdateCustomerOwnershipInput {
+  ownerId?: string | null;
+  team?: string | null;
+  accountPlan?: string | null;
 }
 
 export interface ConvertLeadInput {
