@@ -23,6 +23,8 @@ export const ErrorCode = {
   DB_RECORD_NOT_FOUND:           "DB_RECORD_NOT_FOUND",
   DB_FOREIGN_KEY:                "DB_FOREIGN_KEY",
   RATE_LIMIT_EXCEEDED:           "RATE_LIMIT_EXCEEDED",
+  EXTERNAL_API_ERROR:            "EXTERNAL_API_ERROR",
+  INTEGRATION_AUTH_FAILED:       "INTEGRATION_AUTH_FAILED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -80,5 +82,13 @@ export class AppError extends Error {
       429,
       retryAfterSeconds ? { retryAfter: retryAfterSeconds } : undefined,
     );
+  }
+
+  static integrationAuthFailed(message = "Integration authentication failed") {
+    return new AppError(ErrorCode.INTEGRATION_AUTH_FAILED, message, 401);
+  }
+
+  static integrationDisabled(message = "Integration is disabled") {
+    return new AppError(ErrorCode.BAD_REQUEST, message, 400);
   }
 }
