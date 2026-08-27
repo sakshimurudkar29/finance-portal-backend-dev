@@ -49,7 +49,7 @@ import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
-import { whatsappRouter } from "./routes/whatsapp"
+import { whatsappRouter } from "./routes/whatsapp";
 import { whatsappTemplateRouter } from "./routes/whatsappTemplate";
 import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
@@ -88,6 +88,7 @@ import timelineRouter from "./routes/timeline/timeline.routes";
 import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
+import { customerRouter } from "./routes/customer";
 
 const app = express();
 const selfOrigins = new Set([
@@ -277,8 +278,8 @@ app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
-app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
+app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
@@ -468,5 +469,6 @@ if (process.env.NODE_ENV !== "test") {
       .catch((err) => logger.error({ err }, "Notification cleanup job failed"));
   });
 }
-export default app;
 
+export { app };
+export default app;
