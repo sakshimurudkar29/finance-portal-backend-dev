@@ -83,6 +83,7 @@ import { webhookRouter } from "./routes/webhook";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
 import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
+import { integrationsRouter } from "./routes/integrations";
 
 const app = express();
 const selfOrigins = new Set([
@@ -380,6 +381,7 @@ app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 
 
 app.use(errorHandler);
