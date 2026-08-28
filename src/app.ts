@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import cron from "node-cron"; 
+import cron from "node-cron";
 import path from "path";
 import fs from "fs";
 import swaggerUi from "swagger-ui-express";

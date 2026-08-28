@@ -39,6 +39,58 @@ export async function resolveCustomerId(
     if (!payment || payment.invoice.organizationId !== organizationId) throw AppError.badRequest("Payment does not belong to the supplied organization.");
     return resolveInvoiceCustomer(client, payment.invoiceId, organizationId);
   }
+  if (producer === "email") {
+    const email = await client.email.findFirst({
+      where: { id: entityId, organizationId },
+      select: { leadId: true },
+    });
+    if (!email) throw AppError.badRequest("Email not found.");
+    if (email.leadId) return resolveLeadCustomer(client, email.leadId, organizationId);
+    throw AppError.badRequest("Email has no linked customer.");
+  }
+  if (producer === "whatsapp") {
+    const message = await client.whatsAppMessage.findFirst({
+      where: { id: entityId, conversation: { organizationId } },
+      select: { conversation: { select: { leadId: true, contactId: true, dealId: true } } },
+    });
+    if (!message) throw AppError.badRequest("WhatsApp message not found.");
+    if (message.conversation.leadId) return resolveLeadCustomer(client, message.conversation.leadId, organizationId);
+    if (message.conversation.contactId) {
+      const contact = await client.contact.findFirst({ where: { id: message.conversation.contactId, organizationId }, select: { clientId: true } });
+      if (contact?.clientId) return contact.clientId;
+    }
+    if (message.conversation.dealId) return resolveDealCustomer(client, message.conversation.dealId, organizationId);
+    throw AppError.badRequest("WhatsApp message has no linked customer.");
+  }
+  if (producer === "call") {
+    const call = await client.call.findFirst({
+      where: { id: entityId, organizationId },
+      select: { contactId: true },
+    });
+    if (!call) throw AppError.badRequest("Call not found.");
+    if (call.contactId) {
+      const contact = await client.contact.findFirst({ where: { id: call.contactId, organizationId }, select: { clientId: true } });
+      if (contact?.clientId) return contact.clientId;
+    }
+    throw AppError.badRequest("Call has no linked customer.");
+  }
+  if (producer === "meeting") {
+    const meeting = await client.meeting.findFirst({
+      where: { id: entityId, organizationId },
+      select: { id: true },
+    });
+    const attendee = await client.meetingAttendee.findFirst({
+      where: { meetingId: entityId },
+      select: { email: true },
+    });
+    if (!attendee) throw AppError.badRequest("Meeting has no linked customer.");
+    const contact = await client.contact.findFirst({ where: { email: attendee.email, organizationId }, select: { clientId: true } });
+    if (contact?.clientId) return contact.clientId;
+    const lead = await client.lead.findFirst({ where: { email: attendee.email, organizationId }, select: { id: true } });
+    if (lead?.id) return resolveLeadCustomer(client, lead.id, organizationId);
+    throw AppError.badRequest("Meeting has no linked customer.");
+  }
+
   throw AppError.badRequest(`Unable to resolve a customer for ${producer} ${entityId}.`);
 }
 
