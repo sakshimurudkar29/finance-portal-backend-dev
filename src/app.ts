@@ -81,6 +81,7 @@ import roleHierarchyRouter from "./routes/roleHierarchy";
 import rbacMetricsRouter from "./routes/rbacMetrics";
 import assignmentRuleRouter from "./routes/assignmentRule";
 import { webhookRouter } from "./routes/webhook";
+import { webhooksRouter } from "./routes/webhooks";
 import { leadIntelligenceRouter } from "./routes/leadIntelligence";
 import { integrationRouter } from "./routes/integration.routes";
 import customerEventsRouter from "./routes/customerEvents";
@@ -195,6 +196,11 @@ app.use(
 );
 
 app.use(requestIdMiddleware);
+
+// D6: Provider-based webhook ingress — mounted before express.json() so the
+// router receives the raw body for HMAC-SHA256 signature verification.
+// Route pattern: POST /webhooks/ingress/:provider
+app.use("/webhooks/ingress", webhooksRouter);
 
 app.use(
   "/payments/webhook",
