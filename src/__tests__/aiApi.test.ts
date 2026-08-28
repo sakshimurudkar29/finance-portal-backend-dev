@@ -46,7 +46,11 @@ describe("AI-11 through AI-14 HTTP APIs", () => {
     const routes: Array<[string, keyof typeof mockLeadIntelligence]> = [["risks/extract", "extractRisks"], ["timeline/extract", "extractTimeline"], ["decision-maker/extract", "extractDecisionMaker"], ["competitor/extract", "extractCompetitors"], ["requirements/extract", "extractRequirements"], ["nba/generate", "generateNBA"]];
     for (const [path, method] of routes) {
       mockLeadIntelligence[method].mockResolvedValue(fallback);
-      await request(app).post(`/ai/${path}`).send({ sourceText: "Rate limited", sourceType: "EMAIL" }).expect(200).expect("Content-Type", /json/).then((response) => expect(response.body).toEqual(fallback));
+      const res = await request(app).post(`/ai/${path}`).send({ sourceText: "Rate limited", sourceType: "EMAIL" });
+      if (res.status !== 200) console.error(`Failed ${path}:`, res.body);
+      expect(res.status).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/json/);
+      expect(res.body).toEqual(fallback);
     }
   });
 

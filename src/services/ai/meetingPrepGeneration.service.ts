@@ -1,5 +1,5 @@
-import { modelRouter, RouteCompletionOptions } from "../core/modelRouter";
-import { PROMPT_REGISTRY } from "../templates/promptRegistry";
+import { modelRouter, RouteCompletionOptions } from "./core/modelRouter";
+import { PROMPT_REGISTRY } from "./templates/promptRegistry";
 import { MeetingPrepResponse } from "./validators/meetingPrepSchemas";
 import { logger } from "../../shared/logger";
 
