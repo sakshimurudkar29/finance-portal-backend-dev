@@ -269,6 +269,7 @@ model Organization {
   syncCursors            SyncCursor[]
   webhookEvents          WebhookEvent[]
   customerTimelineEvents CustomerTimelineEvent[]  @relation("OrganizationCustomerTimelineEvents")
+  customers              Customer[]
 }
 
 model Company {
@@ -310,6 +311,7 @@ model Company {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contacts       Contact[]
   Deal           Deal[]
+  customers      Customer[]
 
   @@index([organizationId])
 }
@@ -408,6 +410,7 @@ model User {
   notes                         Note[]
   settings                      UserSetting[]
   AnalysisSession               AnalysisSession[]
+  ownedCustomers                Customer[]               @relation("CustomerOwner")
 
   @@index([organizationId])
 }
@@ -544,6 +547,9 @@ model Deal {
   lead         Lead?   @relation(fields: [leadId], references: [id])
   createClient Boolean @default(false)
 
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   snapshots       DealSnapshot[]
@@ -557,6 +563,8 @@ model Deal {
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
   invoices              Invoice[]
+
+  @@index([customerId])
 }
 
 model Project {
@@ -1019,6 +1027,7 @@ model Lead {
   assignmentHistory     LeadAssignmentHistory[]
   signals               LeadSignal[]
   scoreSnapshots        LeadScoreSnapshot[]
+  customers             Customer[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -1390,6 +1399,7 @@ model Contact {
   whatsappConversations WhatsAppConversation[]
   calls                 Call[]
   meetings              Meeting[]
+  customers             Customer[]
 
   @@index([email]) //@@unique([email, organizationId])
   @@index([organizationId])
@@ -2888,4 +2898,69 @@ model CustomerTimelineEvent {
   @@index([organizationId, sourceEventId])
   @@index([organizationId, source, externalId])
   @@index([organizationId, customerId, eventType])
+}
+
+// CANONICAL CUSTOMER IDENTITY MODEL
+enum CustomerCanonicalType {
+  INDIVIDUAL
+  ORGANIZATION
+  ACCOUNT
+  CONTACT
+}
+
+enum CustomerLifecycleState {
+  PROSPECT
+  LEAD
+  QUALIFIED
+  ACTIVE
+  CHURNED
+  INACTIVE
+}
+
+model Customer {
+  id                 String                 @id @default(cuid())
+  organizationId     String
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  canonicalType      CustomerCanonicalType  @default(INDIVIDUAL)
+  name               String
+  email              String?
+  normalizedEmail    String?
+  phone              String?
+  normalizedPhone    String?
+
+  externalId         String?
+  externalSystem     String?
+
+  ownerId            String?
+  owner              User?                  @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  lifecycleState     CustomerLifecycleState @default(PROSPECT)
+  identityConfidence Float                  @default(1.0)
+
+  companyId          String?
+  company            Company?               @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  contactId          String?
+  contact            Contact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  leadId             String?
+  lead               Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  metadata           Json?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  deals              Deal[]
+
+  @@unique([organizationId, normalizedEmail])
+  @@unique([organizationId, normalizedPhone])
+  @@unique([organizationId, externalSystem, externalId])
+  @@index([organizationId])
+  @@index([organizationId, lifecycleState])
+  @@index([organizationId, canonicalType])
+  @@index([organizationId, ownerId])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([leadId])
 }

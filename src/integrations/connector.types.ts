@@ -280,13 +280,44 @@ export interface IntegrationSchemaEntityDTO {
 }
 
 /**
+ * Schema Discovered Field descriptor with complete metadata and sample values.
+ */
+export interface DiscoveredFieldDTO {
+  path: string;
+  label: string;
+  type: string;
+  nullable: boolean;
+  required: boolean;
+  sampleValue?: unknown;
+  nestedPath: string;
+  description?: string;
+}
+
+/**
+ * Discovered Pagination Metadata descriptor.
+ */
+export interface SchemaPaginationDTO {
+  hasNext: boolean;
+  nextCursor?: string | null;
+  pageSize?: number | null;
+  total?: number | null;
+}
+
+/**
  * Response shape for GET /api/integrations/:id/schema
  */
 export interface IntegrationSchemaResponseDTO {
+  success: boolean;
   integrationId: string;
   provider: IntegrationProvider;
+  fields: DiscoveredFieldDTO[];
   entities: IntegrationSchemaEntityDTO[];
+  recordCount: number | null;
+  pagination: SchemaPaginationDTO | null;
+  sampledAt: string;
+  error?: ConnectionTestError;
 }
+
 
 
 /**

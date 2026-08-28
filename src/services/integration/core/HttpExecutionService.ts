@@ -221,7 +221,7 @@ function classifyAxiosError(
  * Avoids dumping entire HTML pages or massive JSON blobs into logs.
  */
 function summarizeResponseData(data: unknown): string {
-  if (data == null) return "(empty response)";
+  if (data === null || data === undefined) return "(empty response)";
   if (typeof data === "string") return data.slice(0, 256);
 
   try {

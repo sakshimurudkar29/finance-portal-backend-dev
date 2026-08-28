@@ -512,6 +512,7 @@ integrationRouter.delete(
  *   get:
  *     tags: [Integrations]
  *     summary: Discover schema, entities, and fields available from a connected integration
+ *     description: Retrieves real sample JSON from the external provider connector using decrypted credentials, normalizes field paths, data types, nullability, sample values, and pagination metadata for frontend field mapping.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -522,9 +523,64 @@ integrationRouter.delete(
  *           type: string
  *     responses:
  *       200:
- *         description: Schema entities and fields
+ *         description: Discovered schema metadata and fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 integrationId:
+ *                   type: string
+ *                 provider:
+ *                   type: string
+ *                 fields:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       path:
+ *                         type: string
+ *                       label:
+ *                         type: string
+ *                       type:
+ *                         type: string
+ *                       nullable:
+ *                         type: boolean
+ *                       required:
+ *                         type: boolean
+ *                       sampleValue:
+ *                         nullable: true
+ *                       nestedPath:
+ *                         type: string
+ *                 entities:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 recordCount:
+ *                   type: integer
+ *                   nullable: true
+ *                 pagination:
+ *                   type: object
+ *                   nullable: true
+ *                   properties:
+ *                     hasNext:
+ *                       type: boolean
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                     pageSize:
+ *                       type: integer
+ *                       nullable: true
+ *                     total:
+ *                       type: integer
+ *                       nullable: true
+ *                 sampledAt:
+ *                   type: string
+ *                   format: date-time
  *       400:
- *         description: Provider credentials invalid, revoked, or unsupported
+ *         description: Provider credentials invalid, revoked, unsupported, or connector failure
  *       401:
  *         description: Unauthorized
  *       403:

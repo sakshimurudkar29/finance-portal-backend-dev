@@ -206,13 +206,13 @@ export type PaginationConfig       = z.infer<typeof PaginationConfigSchema>;
  *   getByPath({}, "a.b.c") → undefined
  */
 export function getByPath(obj: unknown, path: string): unknown {
-  if (obj == null || path.length === 0) return undefined;
+  if (obj === null || obj === undefined || path.length === 0) return undefined;
 
   const segments = path.split(".");
   let current: unknown = obj;
 
   for (const segment of segments) {
-    if (current == null || typeof current !== "object") return undefined;
+    if (current === null || current === undefined || typeof current !== "object") return undefined;
     current = (current as Record<string, unknown>)[segment];
   }
 
@@ -388,7 +388,7 @@ export class CursorPaginationStrategy implements IPaginationStrategy {
   ): ConnectorRequestConfig {
     // For the first request, don't send a cursor param at all —
     // many APIs treat an explicit empty cursor as an error.
-    if (state.cursor == null) {
+    if (state.cursor === null || state.cursor === undefined) {
       if (this.config.cursorPlacement === "body") {
         return {
           ...request,
@@ -445,7 +445,7 @@ export class CursorPaginationStrategy implements IPaginationStrategy {
 
     return {
       cursor:       cursorValue,
-      hasMore:      cursorValue != null && records.length > 0,
+      hasMore:      cursorValue !== null && cursorValue !== undefined && records.length > 0,
       totalFetched: newTotal,
     };
   }

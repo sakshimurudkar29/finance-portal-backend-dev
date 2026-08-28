@@ -491,7 +491,7 @@ export class GenericRestConnector implements IConnector {
     }
 
     // If the response is empty or the path resolved to nothing, treat as empty page
-    if (records == null) {
+    if (records === null || records === undefined) {
       return [];
     }
 

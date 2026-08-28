@@ -336,7 +336,7 @@ export class OAuth2AuthAdapter implements IAuthAdapter {
           tokenUrl:      this.tokenUrl,
           newExpiresAt:  this.expiresAt,
           expiresInSec:  data.expires_in,
-          tokenRotated:  data.refresh_token != null,
+          tokenRotated:  data.refresh_token !== undefined && data.refresh_token !== null,
         },
         "OAuth2 token refresh successful",
       );
