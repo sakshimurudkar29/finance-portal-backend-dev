@@ -89,6 +89,7 @@ import timelineRouter from "./routes/timeline/timeline.routes";
 import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
+import { integrationLogsRouter } from "./routes/integrationLogs";
 import { customerRouter } from "./routes/customer";
 
 const app = express();
@@ -394,6 +395,7 @@ app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
