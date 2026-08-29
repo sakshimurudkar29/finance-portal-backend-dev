@@ -19,6 +19,10 @@ export const ErrorCode = {
   LEAD_NOT_FOUND:                "LEAD_NOT_FOUND",
   LEAD_DUPLICATE:                "LEAD_DUPLICATE",
   ASSIGNEE_NOT_IN_ORG:           "ASSIGNEE_NOT_IN_ORG",
+  CUSTOMER_NOT_FOUND:            "CUSTOMER_NOT_FOUND",
+  CUSTOMER_DUPLICATE:            "CUSTOMER_DUPLICATE",
+  CUSTOMER_AMBIGUOUS_MATCH:      "CUSTOMER_AMBIGUOUS_MATCH",
+  CROSS_TENANT_FORBIDDEN:        "CROSS_TENANT_FORBIDDEN",
   DB_UNIQUE_CONSTRAINT:          "DB_UNIQUE_CONSTRAINT",
   DB_RECORD_NOT_FOUND:           "DB_RECORD_NOT_FOUND",
   DB_FOREIGN_KEY:                "DB_FOREIGN_KEY",
@@ -26,6 +30,8 @@ export const ErrorCode = {
   UNSUPPORTED_AUTH_METHOD:       "UNSUPPORTED_AUTH_METHOD",
   UNSUPPORTED_PROVIDER:          "UNSUPPORTED_PROVIDER",
   INTEGRATION_NOT_FOUND:         "INTEGRATION_NOT_FOUND",
+  EXTERNAL_API_ERROR:            "EXTERNAL_API_ERROR",
+  INTEGRATION_AUTH_FAILED:       "INTEGRATION_AUTH_FAILED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -83,5 +89,13 @@ export class AppError extends Error {
       429,
       retryAfterSeconds ? { retryAfter: retryAfterSeconds } : undefined,
     );
+  }
+
+  static integrationAuthFailed(message = "Integration authentication failed") {
+    return new AppError(ErrorCode.INTEGRATION_AUTH_FAILED, message, 401);
+  }
+
+  static integrationDisabled(message = "Integration is disabled") {
+    return new AppError(ErrorCode.BAD_REQUEST, message, 400);
   }
 }

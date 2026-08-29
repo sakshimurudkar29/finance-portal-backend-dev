@@ -43,4 +43,9 @@ export const config = {
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "",
     s3Bucket:        process.env.AWS_S3_BUCKET       ?? "zyoris",
   },
+  integrations: {
+    ninetyNineAcres: {
+      defaultOrgId: process.env.NINETYNINEACRES_DEFAULT_ORG_ID ?? "",
+    }
+  }
 };

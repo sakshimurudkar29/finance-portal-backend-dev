@@ -18,9 +18,13 @@ import type {
   ApiKeyCredential,
   BearerCredential,
   BasicCredential,
+  OAuth2Credential,
   ConnectorRequestConfig,
 } from "./IConnector";
 import { AuthType } from "./IConnector";
+import { AppError, ErrorCode } from "../../../shared/error";
+import { OAuth2AuthAdapter } from "./OAuth2AuthAdapter";
+import type { OAuth2RefreshedTokens, OAuth2AdapterOptions } from "./OAuth2AuthAdapter";
 
 // ────────────────────────────────────────────────────────────────────────────
 // 1. Auth Adapter Interface
@@ -40,8 +44,14 @@ export interface IAuthAdapter {
   /**
    * Inject authentication artifacts into the request config.
    * Returns a shallow-cloned config with auth headers/params applied.
+   *
+   * May return a Promise for adapters that require async operations
+   * (e.g., OAuth2 token refresh). Sync adapters return the config
+   * directly — both are valid since `await syncValue` is a no-op.
    */
-  apply(config: ConnectorRequestConfig): ConnectorRequestConfig;
+  apply(
+    config: ConnectorRequestConfig,
+  ): ConnectorRequestConfig | Promise<ConnectorRequestConfig>;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -171,11 +181,21 @@ export class NoAuthAdapter implements IAuthAdapter {
  * a build error on the `never` assignment — making it impossible to
  * forget an adapter implementation.
  *
- * @param credential - The validated credential (from encrypted store)
+ * NOTE: OAuth2 credentials require additional constructor parameters
+ * (`onTokenRefresh` callback). Use `resolveOAuth2AuthAdapter()` for
+ * OAuth2, or pass the full set of parameters to this function.
+ *
+ * @param credential       - The validated credential (from encrypted store)
+ * @param onTokenRefresh   - Required for OAuth2: callback to persist refreshed tokens
+ * @param oauth2Options    - Optional OAuth2 adapter configuration overrides
  * @returns An `IAuthAdapter` ready to inject auth into request configs
  * @throws Compile-time error if a new AuthType is unhandled
  */
-export function resolveAuthAdapter(credential: Credential): IAuthAdapter {
+export function resolveAuthAdapter(
+  credential: Credential,
+  onTokenRefresh?: (newTokens: OAuth2RefreshedTokens) => Promise<void>,
+  oauth2Options?: OAuth2AdapterOptions,
+): IAuthAdapter {
   switch (credential.authType) {
     case AuthType.API_KEY:
       return new ApiKeyAuthAdapter(credential);
@@ -185,6 +205,18 @@ export function resolveAuthAdapter(credential: Credential): IAuthAdapter {
 
     case AuthType.BASIC:
       return new BasicAuthAdapter(credential);
+
+    case AuthType.OAUTH2: {
+      if (!onTokenRefresh) {
+        throw new AppError(
+          ErrorCode.INTEGRATION_AUTH_FAILED,
+          "OAuth2 credentials require an onTokenRefresh callback for token persistence",
+          500,
+          { authType: credential.authType },
+        );
+      }
+      return new OAuth2AuthAdapter(credential, onTokenRefresh, oauth2Options);
+    }
 
     case AuthType.NONE:
       return new NoAuthAdapter();

@@ -162,6 +162,16 @@ function redactConfig(config: ConnectorConfig): ConnectorConfig {
         ...rest,
         credential: { ...credential, username: REDACTED, password: REDACTED },
       };
+    case "oauth2":
+      return {
+        ...rest,
+        credential: {
+          ...credential,
+          accessToken:  REDACTED,
+          refreshToken: REDACTED,
+          clientSecret: REDACTED,
+        },
+      };
     case "none":
       return { ...rest, credential };
     default:
@@ -481,7 +491,7 @@ export class GenericRestConnector implements IConnector {
     }
 
     // If the response is empty or the path resolved to nothing, treat as empty page
-    if (records == null) {
+    if (records === null || records === undefined) {
       return [];
     }
 

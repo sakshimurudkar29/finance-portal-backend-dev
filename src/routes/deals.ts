@@ -436,7 +436,7 @@ dealRouter.patch("/update-deal/:id",
           if (
             input.stage === "WON" &&
             existing.stage !== "WON" && // prevent duplicate trigger
-            updatedDeal.contactId != null
+            updatedDeal.contactId !== null
           ) {
             const contact = await tx.contact.findFirst({
               where: {

@@ -17,14 +17,16 @@ export class TimelineExtractionService {
 Your task is to analyze a sales communication transcript and extract the purchase or decision timeline.
 The communication type is: ${sourceType}.
 
-You MUST output a single raw JSON object (without markdown wrapping) matching this schema exactly. If no timeline is detected, return an empty object: {}.
+You MUST output a single raw JSON object (without markdown wrapping) matching this schema exactly. If no timeline is detected, return an empty object: { "timeline": {} }.
 
 Schema structure:
 {
-  "isoDate": "Explicit ISO date string (e.g. '2024-12-31T00:00:00Z') if a specific date is mentioned. Omit if not applicable.",
-  "relativePeriod": "Quarter (e.g., 'Q3 2024') or relative period (e.g., 'Next 3 months') when implied. Omit if not applicable.",
-  "evidence": "A direct, verbatim quote from the source text that proves the timeline.",
-  "confidence": "A number between 0.0 and 1.0 representing your confidence based on the clarity of the timeline mentioned."
+  "timeline": {
+    "isoDate": "Explicit ISO date string (e.g. '2024-12-31T00:00:00Z') if a specific date is mentioned. Omit if not applicable.",
+    "relativePeriod": "Quarter (e.g., 'Q3 2024') or relative period (e.g., 'Next 3 months') when implied. Omit if not applicable.",
+    "evidence": "A direct, verbatim quote from the source text that proves the timeline.",
+    "confidence": "A number between 0.0 and 1.0 representing your confidence based on the clarity of the timeline mentioned."
+  }
 }
 
 Rules:
@@ -54,27 +56,13 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
     try {
       const parsedJson = JSON.parse(rawResponse);
       
-      // If the LLM returns an empty object (no timeline detected), return null
-      if (parsedJson === null || Object.keys(parsedJson).length === 0 || (!parsedJson.isoDate && !parsedJson.relativePeriod)) {
-        return null;
-      }
-
-      // Some LLMs wrap the object under a key (e.g. {"timeline": {...}}) even
-      // in json_object mode — unwrap if the top-level doesn't match our shape.
+      // Extract the object from the wrapper key
       let candidate = parsedJson;
-      if (
-        typeof parsedJson === "object" &&
-        parsedJson !== null &&
-        !("evidence" in parsedJson) &&
-        !("confidence" in parsedJson)
-      ) {
-        const keys = Object.keys(parsedJson);
-        if (keys.length === 1 && typeof parsedJson[keys[0]] === "object") {
-          candidate = parsedJson[keys[0]];
-        }
+      if (typeof parsedJson === "object" && parsedJson !== null && "timeline" in parsedJson) {
+        candidate = parsedJson.timeline;
       }
-
-      if (candidate === null || (Object.keys(candidate).length === 0)) {
+      
+      if (candidate === null || typeof candidate !== "object" || Object.keys(candidate).length === 0) {
         return null;
       }
 
