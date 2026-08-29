@@ -15,8 +15,8 @@ import {
   resumeIntegrationHandler,
   rotateCredentialsHandler,
   syncIntegrationHandler,
-  testConnectionPreflightHandler,
   testIntegrationHandler,
+  testConnectionPreflightHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
 
@@ -161,47 +161,6 @@ integrationRouter.post(
  *     responses:
  *       200:
  *         description: Connection test result (success or failure with diagnostics)
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                 provider:
- *                   type: string
- *                 status:
- *                   type: string
- *                   enum: [connected, failed, unsupported]
- *                 httpStatus:
- *                   type: integer
- *                   nullable: true
- *                 responseTimeMs:
- *                   type: number
- *                 recordCount:
- *                   type: integer
- *                   nullable: true
- *                 diagnostics:
- *                   type: object
- *                 error:
- *                   type: object
- *                   nullable: true
- *                   properties:
- *                     category:
- *                       type: string
- *                       enum: [AUTHENTICATION, TIMEOUT, NETWORK, RATE_LIMIT, CONFIGURATION, UNKNOWN]
- *                     code:
- *                       type: string
- *                     message:
- *                       type: string
- *                     retryable:
- *                       type: boolean
- *                     retryAfterSeconds:
- *                       type: integer
- *                       nullable: true
- *                 testedAt:
- *                   type: string
- *                   format: date-time
  *       400:
  *         description: Missing provider or required credentials
  *       401:
