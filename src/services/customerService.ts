@@ -19,6 +19,7 @@ import {
   resolveCustomerIdentity,
   formatCustomerDTO,
 } from "./customerResolutionService";
+import { lifecycleTimelineProducer } from "./timeline/producers/lifecycle.producer";
 
 export class CustomerService {
   constructor(private db: PrismaClient = defaultPrisma) {}
@@ -383,6 +384,16 @@ export class CustomerService {
           lead: { select: { id: true, name: true, status: true } },
         },
       });
+
+      if (input.lifecycleState && input.lifecycleState !== existing.lifecycleState) {
+        lifecycleTimelineProducer.emitStageChange(
+          organizationId,
+          customerId,
+          existing.lifecycleState,
+          input.lifecycleState,
+          new Date()
+        ).catch(e => console.error("Lifecycle timeline event failed:", e));
+      }
 
       return formatCustomerDTO(updated);
     } catch (err: any) {
