@@ -2824,7 +2824,7 @@ leadsRouter.get(
  *                 additionalProperties: { type: number, minimum: 0 }
  *               cadenceThresholds:
  *                 type: object
- *                 description: Inactivity thresholds in days, keyed by cadence (for example weekly: 7).
+ *                 description: "Inactivity thresholds in days, keyed by cadence (for example weekly: 7)."
  *                 additionalProperties: { type: number, minimum: 1 }
  *               riskRules:
  *                 type: object

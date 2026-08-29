@@ -381,6 +381,7 @@ app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
+app.use("/api/v1/integrations", integrationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
 

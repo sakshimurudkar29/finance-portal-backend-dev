@@ -23,6 +23,9 @@ export const ErrorCode = {
   DB_RECORD_NOT_FOUND:           "DB_RECORD_NOT_FOUND",
   DB_FOREIGN_KEY:                "DB_FOREIGN_KEY",
   RATE_LIMIT_EXCEEDED:           "RATE_LIMIT_EXCEEDED",
+  UNSUPPORTED_AUTH_METHOD:       "UNSUPPORTED_AUTH_METHOD",
+  UNSUPPORTED_PROVIDER:          "UNSUPPORTED_PROVIDER",
+  INTEGRATION_NOT_FOUND:         "INTEGRATION_NOT_FOUND",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
