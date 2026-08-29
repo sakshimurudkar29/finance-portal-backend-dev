@@ -12,7 +12,7 @@ export const aiExtractionRouter = Router();
 
 const extractBodySchema = z.object({
   sourceText: z.string().min(1),
-  sourceType: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING"]),
+  sourceType: z.enum(["EMAIL", "WHATSAPP", "CALL", "MEETING", "NOTE", "CHAT"]),
 });
 
 /**
@@ -36,7 +36,7 @@ const extractBodySchema = z.object({
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Extracted risks
@@ -74,7 +74,7 @@ aiExtractionRouter.post("/risks/extract", async (req, res, next) => {
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Extracted timeline (or null if none found)
@@ -112,7 +112,7 @@ aiExtractionRouter.post("/timeline/extract", async (req, res, next) => {
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Classified decision-maker authority
@@ -171,7 +171,7 @@ aiExtractionRouter.post("/decision-maker/extract", async (req, res, next) => {
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Extracted competitor mentions
@@ -234,7 +234,7 @@ aiExtractionRouter.post("/competitor/extract", async (req, res, next) => {
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Extracted requirements
@@ -297,7 +297,7 @@ aiExtractionRouter.post("/requirements/extract", async (req, res, next) => {
  *                 type: string
  *               sourceType:
  *                 type: string
- *                 enum: [EMAIL, WHATSAPP, CALL, MEETING]
+ *                 enum: [EMAIL, WHATSAPP, CALL, MEETING, NOTE, CHAT]
  *     responses:
  *       200:
  *         description: Recommended next best action
