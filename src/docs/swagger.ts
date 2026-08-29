@@ -27,10 +27,101 @@ const swaggerDefinition = {
       },
     },
     schemas: {
+      SuccessResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          message: { type: "string", example: "Operation completed successfully" },
+          data: { type: "object" },
+        },
+      },
       ErrorResponse: {
         type: "object",
         properties: {
-          error: { type: "string" },
+          success: { type: "boolean", example: false },
+          error: { type: "string", example: "VALIDATION_ERROR" },
+          message: { type: "string", example: "Request validation failed. Please check the fields below." },
+          requestId: { type: "string", example: "req_cmabc123" },
+          details: {
+            type: "array",
+            items: {
+              $ref: "#/components/schemas/ValidationError",
+            },
+          },
+        },
+      },
+      ValidationError: {
+        type: "object",
+        properties: {
+          field: { type: "string", example: "baseUrl" },
+          message: { type: "string", example: "Invalid URL. Must be a valid HTTP or HTTPS URL." },
+          code: { type: "string", example: "custom" },
+        },
+      },
+      Integration: {
+        type: "object",
+        properties: {
+          id: { type: "string", example: "int_cm123" },
+          provider: {
+            type: "string",
+            enum: [
+              "HUBSPOT",
+              "SALESFORCE",
+              "ZOHO",
+              "SHOPIFY",
+              "STRIPE",
+              "RAZORPAY",
+              "GOOGLE_WORKSPACE",
+              "META_WHATSAPP",
+              "SLACK",
+              "CUSTOM_WEBHOOK",
+              "CUSTOM_API",
+            ],
+            example: "HUBSPOT",
+          },
+          name: { type: "string", example: "HubSpot CRM Integration" },
+          category: { type: "string", example: "CRM" },
+          status: {
+            type: "string",
+            enum: ["ACTIVE", "INACTIVE", "PENDING_AUTH", "ERROR", "PAUSED", "DISCONNECTED"],
+            example: "ACTIVE",
+          },
+          isEnabled: { type: "boolean", example: true },
+          lastSyncedAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      IntegrationConnector: {
+        type: "object",
+        properties: {
+          provider: { type: "string", example: "STRIPE" },
+          name: { type: "string", example: "Stripe" },
+          description: { type: "string", example: "Accept online payments" },
+          category: { type: "string", example: "FINANCE" },
+          authType: { type: "string", enum: ["OAUTH2", "API_KEY", "BEARER_TOKEN", "BASIC_AUTH", "WEBHOOK_SECRET", "CUSTOM"], example: "API_KEY" },
+          logo: { type: "string", example: "/integrations/stripe.svg" },
+          available: { type: "boolean", example: true },
+          permissions: {
+            type: "object",
+            properties: {
+              canConnect: { type: "boolean" },
+              canConfigure: { type: "boolean" },
+              canDisconnect: { type: "boolean" },
+            },
+          },
+        },
+      },
+      DiscoveredField: {
+        type: "object",
+        properties: {
+          path: { type: "string", example: "customer.email" },
+          label: { type: "string", example: "Email" },
+          type: { type: "string", example: "string" },
+          nullable: { type: "boolean", example: false },
+          required: { type: "boolean", example: true },
+          sampleValue: { nullable: true, example: "customer@example.com" },
+          nestedPath: { type: "string", example: "customer.email" },
         },
       },
       CustomerTimelineEvent: {

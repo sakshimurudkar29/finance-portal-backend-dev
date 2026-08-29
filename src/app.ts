@@ -394,10 +394,11 @@ app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
-app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
-app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
+app.use("/api/v1/integrations", integrationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
 app.use("/", timelineRouter);
 

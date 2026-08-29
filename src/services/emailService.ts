@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 
-const resend = new Resend(process.env.RESEND_API_KEY || "re_placeholder_key");
+const resend = new Resend(process.env.RESEND_API_KEY || "re_test_dummy_key");
 
 export interface EmailAttachmentInput {
   filename: string;
