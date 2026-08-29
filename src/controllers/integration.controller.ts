@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from "express";
 import { IntegrationConnectorService } from "../services/integrationConnector.service";
 import { AppError } from "../shared/error";
+import { runConnectorTest } from "../integrations/connectorTestAdapter";
+import { DecryptedCredentials } from "../services/credentialVault.service";
+import { IntegrationAuthType } from "../types/integration";
 
 /**
  * GET /api/integrations/connectors
@@ -413,10 +416,97 @@ export async function testIntegrationHandler(
 }
 
 /**
+ * POST /api/integrations/test-connection
+ * Pre-flight test: validates credentials against the external provider
+ * without persisting an integration record. Enables "Test Connection"
+ * buttons in setup wizards.
+ */
+export async function testConnectionPreflightHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const {
+      provider,
+      apiKey,
+      accessToken,
+      refreshToken,
+      webhookSecret,
+      clientId,
+      clientSecret,
+      password,
+      customSecrets,
+      config,
+    } = req.body;
+
+    if (!provider || typeof provider !== "string") {
+      return next(AppError.badRequest("provider is required"));
+    }
+
+    // Build a synthetic DecryptedCredentials object from the raw request body.
+    // No database record is created — credentials are used only for the live test.
+    const credentials: DecryptedCredentials = {
+      integrationId: "preflight",
+      organizationId,
+      authType: accessToken
+        ? IntegrationAuthType.OAUTH2
+        : IntegrationAuthType.API_KEY,
+      apiKey: apiKey ?? undefined,
+      accessToken: accessToken ?? undefined,
+      refreshToken: refreshToken ?? undefined,
+      webhookSecret: webhookSecret ?? undefined,
+      clientId: clientId ?? undefined,
+      clientSecret: clientSecret ?? undefined,
+      password: password ?? undefined,
+      customSecrets: customSecrets ?? undefined,
+    };
+
+    const testResult = await runConnectorTest(
+      provider,
+      credentials,
+      config ?? {}
+    );
+
+    const status = testResult.success
+      ? "connected"
+      : testResult.error?.code === "UNSUPPORTED_PROVIDER"
+      ? "unsupported"
+      : "failed";
+
+    return res.status(200).json({
+      success: testResult.success,
+      provider,
+      status,
+      httpStatus: testResult.httpStatus,
+      responseTimeMs: testResult.responseTimeMs,
+      recordCount: testResult.recordCount,
+      diagnostics: {
+        provider,
+        connector: provider,
+        httpStatus: testResult.httpStatus,
+        responseTimeMs: testResult.responseTimeMs,
+        recordCount: testResult.recordCount,
+      },
+      error: testResult.error,
+      testedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
  * POST /api/integrations/:id/pause
  * Pauses sync for an integration.
  */
 export async function pauseIntegrationHandler(
+
   req: Request,
   res: Response,
   next: NextFunction

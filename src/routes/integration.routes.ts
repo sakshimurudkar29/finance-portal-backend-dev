@@ -15,6 +15,7 @@ import {
   resumeIntegrationHandler,
   rotateCredentialsHandler,
   syncIntegrationHandler,
+  testConnectionPreflightHandler,
   testIntegrationHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
@@ -116,6 +117,103 @@ integrationRouter.post(
   requireAuth,
   requireOrganization,
   createIntegrationHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/test-connection:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Pre-flight connection test — validate credentials without saving
+ *     description: Tests provider connectivity using supplied credentials without creating an integration record. Useful for "Test Connection" buttons in setup wizards.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [provider]
+ *             properties:
+ *               provider:
+ *                 type: string
+ *                 enum: [STRIPE, RAZORPAY, HUBSPOT, SALESFORCE, ZOHO, SLACK, GOOGLE_WORKSPACE, META_WHATSAPP, CUSTOM_API, CUSTOM_WEBHOOK]
+ *               apiKey:
+ *                 type: string
+ *               accessToken:
+ *                 type: string
+ *               refreshToken:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               clientId:
+ *                 type: string
+ *               clientSecret:
+ *                 type: string
+ *               password:
+ *                 type: string
+ *               customSecrets:
+ *                 type: object
+ *               config:
+ *                 type: object
+ *                 description: Provider-specific config (e.g. instanceUrl for Salesforce, phoneNumberId for WhatsApp)
+ *     responses:
+ *       200:
+ *         description: Connection test result (success or failure with diagnostics)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 provider:
+ *                   type: string
+ *                 status:
+ *                   type: string
+ *                   enum: [connected, failed, unsupported]
+ *                 httpStatus:
+ *                   type: integer
+ *                   nullable: true
+ *                 responseTimeMs:
+ *                   type: number
+ *                 recordCount:
+ *                   type: integer
+ *                   nullable: true
+ *                 diagnostics:
+ *                   type: object
+ *                 error:
+ *                   type: object
+ *                   nullable: true
+ *                   properties:
+ *                     category:
+ *                       type: string
+ *                       enum: [AUTHENTICATION, TIMEOUT, NETWORK, RATE_LIMIT, CONFIGURATION, UNKNOWN]
+ *                     code:
+ *                       type: string
+ *                     message:
+ *                       type: string
+ *                     retryable:
+ *                       type: boolean
+ *                     retryAfterSeconds:
+ *                       type: integer
+ *                       nullable: true
+ *                 testedAt:
+ *                   type: string
+ *                   format: date-time
+ *       400:
+ *         description: Missing provider or required credentials
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ */
+integrationRouter.post(
+  "/test-connection",
+  requireAuth,
+  requireOrganization,
+  testConnectionPreflightHandler
 );
 
 /**
