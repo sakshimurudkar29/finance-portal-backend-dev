@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 
-export const CUSTOMER_EVENT_PRODUCERS = ["activity", "deal", "task", "invoice", "payment"] as const;
+export const CUSTOMER_EVENT_PRODUCERS = ["activity", "deal", "task", "invoice", "payment", "email", "whatsapp", "call", "meeting"] as const;
 export type CustomerEventProducer = (typeof CUSTOMER_EVENT_PRODUCERS)[number];
 
 export interface CustomerTimelineEventInput {
