@@ -20,6 +20,13 @@ import {
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
 import {
+  createMappingHandler,
+  deleteMappingHandler,
+  getMappingByIdHandler,
+  listMappingsHandler,
+  updateMappingHandler,
+} from "../controllers/integrationMapping.controller";
+import {
   connectIntegrationSchema,
   createIntegrationSchema,
   executeConnectorSchema,
@@ -32,6 +39,12 @@ import {
   updateIntegrationSchema,
   validateRequest,
 } from "../validators/integration.validator";
+import {
+  createMappingSchema,
+  listMappingsQuerySchema as listMappingsQueryZodSchema,
+  mappingIdParamSchema,
+  updateMappingSchema,
+} from "../validators/integrationMapping.validator";
 
 export const integrationRouter = Router();
 
@@ -1120,3 +1133,307 @@ integrationRouter.post(
   validateRequest({ params: integrationIdParamSchema }),
   resumeIntegrationHandler
 );
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Create a new field mapping for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CreateMappingRequest'
+ *     responses:
+ *       201:
+ *         description: Mapping created successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       400:
+ *         description: Validation error or invalid entity/field reference
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.post(
+  "/:id/mappings",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: createMappingSchema }),
+  createMappingHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: List all configured field mappings for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: sourceEntity
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: targetEntity
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [ACTIVE, INACTIVE, PENDING, ERROR]
+ *     responses:
+ *       200:
+ *         description: Field mappings list
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mappings:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/IntegrationMapping'
+ *                 total:
+ *                   type: integer
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.get(
+  "/:id/mappings",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, query: listMappingsQueryZodSchema }),
+  listMappingsHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Get single field mapping by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Field mapping details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.get(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema }),
+  getMappingByIdHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   patch:
+ *     tags: [Integrations]
+ *     summary: Update an existing field mapping
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UpdateMappingRequest'
+ *     responses:
+ *       200:
+ *         description: Field mapping updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       400:
+ *         description: Validation error or invalid entity/field reference
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.patch(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema, body: updateMappingSchema }),
+  updateMappingHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   delete:
+ *     tags: [Integrations]
+ *     summary: Delete a field mapping
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Mapping deleted successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Mapping deleted successfully
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.delete(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema }),
+  deleteMappingHandler
+);
+
