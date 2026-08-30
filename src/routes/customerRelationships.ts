@@ -50,6 +50,175 @@ const deleteBodySchema = z.object({
   relationshipType: z.enum(RELATIONSHIP_TYPES),
 });
 
+/**
+ * @openapi
+ * /api/customers/{id}/relationships:
+ *   get:
+ *     tags: [Customer Relationships]
+ *     summary: List relationship-hierarchy edges for a company
+ *     description: Returns parent/subsidiary/partner/related-account and stakeholder (decision maker/influencer/buying committee) relationships touching the given company.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Company ID
+ *     responses:
+ *       200:
+ *         description: List of relationship edges
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 relationships:
+ *                   type: array
+ *                   items:
+ *                     $ref: "#/components/schemas/RelationshipEdge"
+ *       404:
+ *         description: Company not found
+ *       401:
+ *         description: Missing or invalid authentication token
+ *
+ *   post:
+ *     tags: [Customer Relationships]
+ *     summary: Create or update a relationship (idempotent upsert)
+ *     description: >
+ *       Creates a relationship edge from the given company to another company or contact.
+ *       PARENT_OF/SUBSIDIARY_OF/PARTNER_OF/RELATED_ACCOUNT_OF target another Company;
+ *       DECISION_MAKER_OF/INFLUENCER_OF/BUYING_COMMITTEE_MEMBER_OF target a Contact.
+ *       Repeat calls with the same (from, to, relationshipType) update the existing edge
+ *       rather than creating a duplicate. PARENT_OF/SUBSIDIARY_OF are rejected if they
+ *       would introduce a cycle.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Company ID (source of the relationship)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [toId, relationshipType]
+ *             properties:
+ *               toId:
+ *                 type: string
+ *                 description: Target Company ID or Contact ID, depending on relationshipType
+ *               relationshipType:
+ *                 type: string
+ *                 enum: [PARENT_OF, SUBSIDIARY_OF, PARTNER_OF, RELATED_ACCOUNT_OF, DECISION_MAKER_OF, INFLUENCER_OF, BUYING_COMMITTEE_MEMBER_OF]
+ *               influenceLevel:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH, CRITICAL]
+ *               role:
+ *                 type: string
+ *               strength:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 1
+ *     responses:
+ *       201:
+ *         description: Relationship created or updated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 relationship:
+ *                   $ref: "#/components/schemas/RelationshipEdge"
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Source or target record not found
+ *       409:
+ *         description: Relationship would create a cycle
+ *       401:
+ *         description: Missing or invalid authentication token
+ *
+ *   delete:
+ *     tags: [Customer Relationships]
+ *     summary: Remove a relationship (idempotent)
+ *     description: Deletes a relationship edge. Deleting an already-deleted or nonexistent relationship succeeds silently.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Company ID (source of the relationship)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [toId, relationshipType]
+ *             properties:
+ *               toId:
+ *                 type: string
+ *               relationshipType:
+ *                 type: string
+ *                 enum: [PARENT_OF, SUBSIDIARY_OF, PARTNER_OF, RELATED_ACCOUNT_OF, DECISION_MAKER_OF, INFLUENCER_OF, BUYING_COMMITTEE_MEMBER_OF]
+ *     responses:
+ *       200:
+ *         description: Relationship deleted (or was already absent)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 deleted:
+ *                   type: boolean
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Source company not found
+ *       401:
+ *         description: Missing or invalid authentication token
+ *
+ * components:
+ *   schemas:
+ *     RelationshipEdge:
+ *       type: object
+ *       properties:
+ *         id:
+ *           type: string
+ *         fromNodeId:
+ *           type: string
+ *         toNodeId:
+ *           type: string
+ *         relationshipType:
+ *           type: string
+ *           enum: [PARENT_OF, SUBSIDIARY_OF, PARTNER_OF, RELATED_ACCOUNT_OF, DECISION_MAKER_OF, INFLUENCER_OF, BUYING_COMMITTEE_MEMBER_OF]
+ *         influenceLevel:
+ *           type: string
+ *           nullable: true
+ *           enum: [LOW, MEDIUM, HIGH, CRITICAL]
+ *         role:
+ *           type: string
+ *           nullable: true
+ *         strength:
+ *           type: number
+ *         source:
+ *           type: string
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *         updatedAt:
+ *           type: string
+ *           format: date-time
+ */
 customerRelationshipsRouter.get("/:id/relationships", async (req, res, next) => {
   try {
     const user = req.user!;
