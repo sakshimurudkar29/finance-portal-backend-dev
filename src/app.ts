@@ -2,11 +2,12 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import cron from "node-cron"; 
+import cron from "node-cron";
 import path from "path";
 import fs from "fs";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
+import { customerGraphRouter } from "./routes/customerGraph";
 import { invoiceRouter } from "./routes/finance/invoice";
 import { paymentRouter } from "./routes/payment";
 import { runPaymentRecoveryJob } from "./services/payment/paymentRecovery.service";
@@ -48,7 +49,7 @@ import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
 import { attendanceRouter } from "./routes/hr/attendance";
-import { whatsappRouter } from "./routes/whatsapp"
+import { whatsappRouter } from "./routes/whatsapp";
 import { whatsappTemplateRouter } from "./routes/whatsappTemplate";
 import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
@@ -90,6 +91,7 @@ import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
 import { integrationLogsRouter } from "./routes/integrationLogs";
 import { schemaMappingRouter } from "./routes/schemaMapping";
+import { customerRouter } from "./routes/customer";
 
 const app = express();
 const selfOrigins = new Set([
@@ -284,7 +286,8 @@ app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
-app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
+app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
+app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
@@ -395,8 +398,11 @@ app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/integrations", requireAuth, requireOrganization, schemaMappingRouter);
+app.use("/api/v1/integrations", integrationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
 app.use("/", timelineRouter);
 
@@ -476,5 +482,6 @@ if (process.env.NODE_ENV !== "test") {
       .catch((err) => logger.error({ err }, "Notification cleanup job failed"));
   });
 }
-export default app;
 
+export { app };
+export default app;

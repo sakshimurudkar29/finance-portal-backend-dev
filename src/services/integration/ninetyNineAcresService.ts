@@ -92,9 +92,9 @@ function buildCompanyField(payload: NinetyNineAcresLeadPayload): string | null {
 
   if (payload.project_name) parts.push(payload.project_name);
   if (payload.property_type) parts.push(`[${payload.property_type}]`);
-  if (payload.budget_min != null || payload.budget_max != null) {
-    const min = payload.budget_min != null ? formatINR(payload.budget_min) : "?";
-    const max = payload.budget_max != null ? formatINR(payload.budget_max) : "?";
+  if (payload.budget_min !== undefined && payload.budget_min !== null || payload.budget_max !== undefined && payload.budget_max !== null) {
+    const min = payload.budget_min !== undefined && payload.budget_min !== null ? formatINR(payload.budget_min) : "?";
+    const max = payload.budget_max !== undefined && payload.budget_max !== null ? formatINR(payload.budget_max) : "?";
     parts.push(`Budget: ${min} – ${max}`);
   }
 
