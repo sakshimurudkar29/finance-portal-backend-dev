@@ -90,6 +90,7 @@ import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
 import { integrationLogsRouter } from "./routes/integrationLogs";
 import { schemaMappingRouter } from "./routes/schemaMapping";
+import { transformationRouter } from "./routes/transformation";
 
 const app = express();
 const selfOrigins = new Set([
@@ -395,6 +396,7 @@ app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/integrations", requireAuth, requireOrganization, schemaMappingRouter);
+app.use("/integrations", requireAuth, requireOrganization, transformationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
