@@ -64,6 +64,8 @@ import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { aiExtractionRouter } from "./routes/aiExtraction";
+import { customer360AiRouter } from "./routes/ai/customer360Ai";
+import aiProposalsRouter from "./routes/ai/proposals.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -288,6 +290,10 @@ app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
+app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
+app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
+
+// app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRelationshipsRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
@@ -312,6 +318,7 @@ app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
 app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
+app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 

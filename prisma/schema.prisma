@@ -271,6 +271,7 @@ model Organization {
   customerTimelineEvents CustomerTimelineEvent[]  @relation("OrganizationCustomerTimelineEvents")
   customers              Customer[]
   customerMergeAudits    CustomerMergeAudit[]
+  crmUpdateProposals     CrmUpdateProposal[]
 }
 
 model Company {
@@ -413,6 +414,7 @@ model User {
   AnalysisSession               AnalysisSession[]
   ownedCustomers                Customer[]               @relation("CustomerOwner")
   customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
+  reviewedProposals             CrmUpdateProposal[]
 
   @@index([organizationId])
 }
@@ -3026,4 +3028,40 @@ model CustomerMergeAudit {
 
   @@index([organizationId, survivorId])
   @@index([organizationId, createdAt])
+}
+
+enum ProposalRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  APPLIED
+}
+
+model CrmUpdateProposal {
+  id               String            @id @default(cuid())
+  organizationId   String
+  targetEntityType String
+  targetEntityId   String
+  fieldChanges     Json
+  evidenceIds      String[]
+  riskLevel        ProposalRiskLevel
+  rationale        String
+  status           ProposalStatus    @default(PENDING)
+  reviewedById     String?
+  reviewedAt       DateTime?
+
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedBy       User?             @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([targetEntityType, targetEntityId])
 }
