@@ -21,6 +21,7 @@ import {
   synthesizeFieldsFromStaticSchema,
 } from "../integrations/schemaDiscoveryAdapter";
 import { CredentialVaultService } from "./credentialVault.service";
+import { IntegrationMappingService } from "./integrationMapping.service";
 import {
   ConnectedIntegrationDTO,
   ConnectorPermissions,
@@ -580,6 +581,11 @@ export class IntegrationConnectorService {
       } else if (data.isEnabled === true && targetStatus === IntegrationStatus.PAUSED) {
         targetStatus = IntegrationStatus.ACTIVE;
       }
+    }
+
+    // Enforce required target field mappings before activating
+    if (targetStatus === IntegrationStatus.ACTIVE && targetEnabled === true) {
+      await IntegrationMappingService.validateRequiredFieldsForActivation(organizationId, integrationId);
     }
 
     const hasCredentialsToUpdate = Boolean(

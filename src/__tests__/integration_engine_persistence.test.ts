@@ -182,16 +182,16 @@ describe("Integration Engine Persistence Layer", () => {
 
     it("should have Organization back-relations for all Integration Engine models", () => {
       const relations = [
-        "integrations          Integration[]",
-        "integrationCredentials IntegrationCredential[]",
-        "integrationMappings   IntegrationMapping[]",
-        "syncRuns              SyncRun[]",
-        "syncErrors            SyncError[]",
-        "syncCursors           SyncCursor[]",
-        "webhookEvents         WebhookEvent[]",
+        /integrations\s+Integration\[\]/,
+        /integrationCredentials\s+IntegrationCredential\[\]/,
+        /integrationMappings\s+IntegrationMapping\[\]/,
+        /syncRuns\s+SyncRun\[\]/,
+        /syncErrors\s+SyncError\[\]/,
+        /syncCursors\s+SyncCursor\[\]/,
+        /webhookEvents\s+WebhookEvent\[\]/,
       ];
       for (const rel of relations) {
-        expect(schemaText).toContain(rel);
+        expect(schemaText).toMatch(rel);
       }
     });
 

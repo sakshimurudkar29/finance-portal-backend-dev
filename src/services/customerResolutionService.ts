@@ -9,6 +9,9 @@ import {
   ResolveCustomerInput,
   CustomerResolutionResult,
   CustomerDTO,
+  PreflightCustomerInput,
+  PreflightCustomerResult,
+  PreflightCandidateSummary,
 } from "../types/customer";
 
 export function formatCustomerDTO(customer: any): CustomerDTO {
@@ -30,6 +33,17 @@ export function formatCustomerDTO(customer: any): CustomerDTO {
     companyId: customer.companyId,
     contactId: customer.contactId,
     leadId: customer.leadId,
+    doNotContact: customer.doNotContact ?? false,
+    preferredChannel: customer.preferredChannel ?? null,
+    language: customer.language ?? null,
+    timezone: customer.timezone ?? null,
+    consentStatus: customer.consentStatus ?? null,
+    importantDates: customer.importantDates ?? null,
+    team: customer.team ?? null,
+    accountPlan: customer.accountPlan ?? null,
+    preferences: customer.preferences ?? null,
+    isMerged: customer.isMerged ?? false,
+    mergedIntoId: customer.mergedIntoId ?? null,
     metadata: customer.metadata,
     createdAt: customer.createdAt,
     updatedAt: customer.updatedAt,
@@ -301,5 +315,93 @@ export async function resolveCustomerIdentity(
     matchReasons,
     isAmbiguous: false,
     customer: formatCustomerDTO(matchedCustomer),
+  };
+}
+
+/**
+ * Evaluates an incoming identity payload before creation or conversion,
+ * returning a deterministic recommendation: allow_create, link_existing, or merge_required.
+ */
+export async function preflightCustomerIdentity(
+  organizationId: string,
+  signals: PreflightCustomerInput,
+  tx: Prisma.TransactionClient | PrismaClient = defaultPrisma
+): Promise<PreflightCustomerResult> {
+  const resolution = await resolveCustomerIdentity(organizationId, signals, tx);
+
+  // Case 1: Conflicting / Ambiguous signals across multiple distinct customer records
+  if (resolution.isAmbiguous || (resolution.candidateCustomerIds && resolution.candidateCustomerIds.length > 1)) {
+    const candidateIds = resolution.candidateCustomerIds || [];
+    const candidateRecords = await tx.customer.findMany({
+      where: {
+        id: { in: candidateIds },
+        organizationId,
+      },
+    });
+
+    const candidates: PreflightCandidateSummary[] = candidateRecords.map((c) => ({
+      id: c.id,
+      name: c.name,
+      email: c.email,
+      phone: c.phone,
+      canonicalType: c.canonicalType,
+      lifecycleState: c.lifecycleState,
+      confidence: 0.85,
+      reasons: resolution.matchReasons,
+    }));
+
+    return {
+      action: "merge_required",
+      confidence: 0.0,
+      matched: false,
+      matchReasons: resolution.matchReasons,
+      candidateIds,
+      candidates,
+      conflictingSignals: resolution.matchReasons,
+      isAmbiguous: true,
+      message: `Multiple distinct customer records (${candidateIds.join(", ")}) matched the provided identity signals. A merge or disambiguation is required before proceeding.`,
+      recommendedCustomerId: null,
+    };
+  }
+
+  // Case 2: Matched an existing canonical customer record unambiguously with high confidence
+  if (resolution.matched && resolution.customer && resolution.identityConfidence >= 0.75) {
+    const candidateSummary: PreflightCandidateSummary = {
+      id: resolution.customer.id,
+      name: resolution.customer.name,
+      email: resolution.customer.email,
+      phone: resolution.customer.phone,
+      canonicalType: resolution.customer.canonicalType,
+      lifecycleState: resolution.customer.lifecycleState,
+      confidence: resolution.identityConfidence,
+      reasons: resolution.matchReasons,
+    };
+
+    return {
+      action: "link_existing",
+      confidence: resolution.identityConfidence,
+      matched: true,
+      matchReasons: resolution.matchReasons,
+      candidateIds: [resolution.customer.id],
+      candidates: [candidateSummary],
+      conflictingSignals: [],
+      isAmbiguous: false,
+      message: `Existing customer record '${resolution.customer.name}' matched with ${(resolution.identityConfidence * 100).toFixed(0)}% confidence. Recommended to link to existing customer.`,
+      recommendedCustomerId: resolution.customer.id,
+    };
+  }
+
+  // Case 3: No conflict and no high-confidence existing record -> allow creation
+  return {
+    action: "allow_create",
+    confidence: resolution.identityConfidence,
+    matched: false,
+    matchReasons: resolution.matchReasons,
+    candidateIds: [],
+    candidates: [],
+    conflictingSignals: [],
+    isAmbiguous: false,
+    message: "No conflicting identity detected. Creation of a new canonical customer is permitted.",
+    recommendedCustomerId: null,
   };
 }

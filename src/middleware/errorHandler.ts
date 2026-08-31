@@ -6,6 +6,7 @@ import { AppError, ErrorCode } from "../shared/error";
 import multer from "multer";
 
 interface ErrorResponse {
+  success: boolean;
   error: string;
   message: string;
   requestId: string;
@@ -65,6 +66,7 @@ export function errorHandler(
     logger.warn({ requestId, path: req.path, issues: err.issues }, "Request validation failed");
 
     const body: ErrorResponse = {
+      success: false,
       error: ErrorCode.VALIDATION_ERROR,
       message: "Request validation failed. Please check the fields below.",
       requestId,
@@ -115,6 +117,7 @@ export function errorHandler(
     }
 
     return res.status(appError.statusCode).json({
+      success: false,
       error: appError.code,
       message: appError.message,
       requestId,
@@ -122,9 +125,9 @@ export function errorHandler(
     } satisfies ErrorResponse);
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
-     if (err.code === "P2022") {
-    console.dir(err, { depth: null });
-  }
+    if (err.code === "P2022") {
+      console.dir(err, { depth: null });
+    }
     const appErr = mapPrismaError(err);
 
     logger.warn(
@@ -133,6 +136,7 @@ export function errorHandler(
     );
 
     const body: ErrorResponse = {
+      success: false,
       error: appErr.code,
       message: appErr.message,
       requestId,
@@ -148,6 +152,7 @@ export function errorHandler(
     logger.error({ requestId, path: req.path, err }, "Prisma client error");
 
     return res.status(500).json({
+      success: false,
       error: ErrorCode.INTERNAL_ERROR,
       message: "A database error occurred.",
       requestId,
@@ -166,6 +171,7 @@ export function errorHandler(
     }
 
     const body: ErrorResponse = {
+      success: false,
       error: err.code,
       message: err.message,
       requestId,
@@ -177,8 +183,8 @@ export function errorHandler(
 
   logger.error({ requestId, path: req.path, err }, "Unhandled error");
 
-  //console.error("ERROR:", err);
   return res.status(500).json({
+    success: false,
     error: ErrorCode.INTERNAL_ERROR,
     message: "An unexpected error occurred. Please try again or contact support.",
     requestId,

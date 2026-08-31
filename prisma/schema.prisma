@@ -270,6 +270,7 @@ model Organization {
   webhookEvents          WebhookEvent[]
   customerTimelineEvents CustomerTimelineEvent[]  @relation("OrganizationCustomerTimelineEvents")
   customers              Customer[]
+  customerMergeAudits    CustomerMergeAudit[]
 }
 
 model Company {
@@ -411,6 +412,7 @@ model User {
   settings                      UserSetting[]
   AnalysisSession               AnalysisSession[]
   ownedCustomers                Customer[]               @relation("CustomerOwner")
+  customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
 
   @@index([organizationId])
 }
@@ -2495,6 +2497,20 @@ enum GraphRelationshipType {
   GENERATED_PAYMENT
   TRIGGERED_ACTION
   RELATED_TO
+  PARENT_OF
+  SUBSIDIARY_OF
+  PARTNER_OF
+  DECISION_MAKER_OF
+  INFLUENCER_OF
+  BUYING_COMMITTEE_MEMBER_OF
+  RELATED_ACCOUNT_OF
+}
+
+enum InfluenceLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
 }
 
 model CustomerGraphNode {
@@ -2534,9 +2550,14 @@ model CustomerGraphEdge {
   strength         Float                 @default(0.5)
   source           String                @default("system")
 
+  // Stakeholder-relationship metadata (decision maker / influencer / buying committee)
+  influenceLevel InfluenceLevel?
+  role           String? // e.g. "CFO", "Technical evaluator", "Champion"
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([organizationId, fromNodeId, toNodeId, relationshipType])
   @@index([organizationId, fromNodeId])
   @@index([organizationId, toNodeId])
   @@index([organizationId, relationshipType])
@@ -2947,6 +2968,24 @@ model Customer {
   leadId             String?
   lead               Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
+  // Preferences & Consent
+  doNotContact       Boolean                @default(false)
+  preferredChannel   String?
+  language           String?
+  timezone           String?
+  consentStatus      String?
+  importantDates     Json?
+  team               String?
+  accountPlan        String?
+  preferences        Json?
+
+  // Merge tracking
+  isMerged           Boolean                @default(false)
+  mergedIntoId       String?
+  mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedCustomers    Customer[]             @relation("MergedCustomers")
+  mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
+
   metadata           Json?
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
@@ -2960,7 +2999,31 @@ model Customer {
   @@index([organizationId, lifecycleState])
   @@index([organizationId, canonicalType])
   @@index([organizationId, ownerId])
+  @@index([organizationId, doNotContact])
+  @@index([organizationId, isMerged])
   @@index([companyId])
   @@index([contactId])
   @@index([leadId])
+}
+
+model CustomerMergeAudit {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  survivorId      String
+  survivor        Customer     @relation("SurvivorMerges", fields: [survivorId], references: [id], onDelete: Cascade)
+
+  loserIds        String[]
+  fieldOverrides  Json?
+  changes         Json
+  repointedCounts Json?
+
+  mergedById      String?
+  mergedBy        User?        @relation("CustomerMergeAudits", fields: [mergedById], references: [id], onDelete: SetNull)
+
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId, survivorId])
+  @@index([organizationId, createdAt])
 }
