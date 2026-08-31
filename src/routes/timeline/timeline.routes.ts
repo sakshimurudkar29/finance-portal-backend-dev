@@ -4,7 +4,9 @@ import { CreateTimelineEventSchema } from "../../validators/timeline.validator";
 import { requireAuth, requireOrganization } from "../../middleware/auth";
 import { AppError, ErrorCode } from "../../shared/error";
 
+import { getEventTypes } from "./eventTypes.routes";
 const router = Router();
+router.get("/customer-timeline/event-types", requireAuth, getEventTypes);
 const service = new TimelineService();
 
 /**
@@ -216,5 +218,37 @@ router.get(
     }
   }
 );
+
+/**
+ * @openapi
+ * /customer-timeline/event-types:
+ *   get:
+ *     tags: [Customer Timeline]
+ *     summary: Get supported timeline event types
+ *     description: Returns the registry of all supported producer and event types.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of supported event types.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       producer:
+ *                         type: string
+ *                       eventType:
+ *                         type: string
+ *                       description:
+ *                         type: string
+ */
 
 export default router;

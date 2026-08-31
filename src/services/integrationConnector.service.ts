@@ -13,7 +13,15 @@ import {
 } from "../integrations/connectorCatalog";
 import { PROVIDER_SCHEMAS } from "../integrations/providerSchemas";
 import { runConnectorTest } from "../integrations/connectorTestAdapter";
+import {
+  fetchSamplePayload,
+  discoverFieldsFromJson,
+  extractPaginationMetadata,
+  extractRecordCount,
+  synthesizeFieldsFromStaticSchema,
+} from "../integrations/schemaDiscoveryAdapter";
 import { CredentialVaultService } from "./credentialVault.service";
+import { IntegrationMappingService } from "./integrationMapping.service";
 import {
   ConnectedIntegrationDTO,
   ConnectorPermissions,
@@ -21,6 +29,7 @@ import {
   CreateIntegrationRequest,
   ExecuteConnectorRequest,
   ExecuteConnectorResponseDTO,
+  DiscoveredFieldDTO,
   IntegrationConnectorDTO,
   IntegrationDetailDTO,
   IntegrationListItemDTO,
@@ -29,6 +38,7 @@ import {
   OrganizationIntegrationsResponse,
   ReconnectIntegrationRequest,
   RotateCredentialsRequest,
+  SchemaPaginationDTO,
   SyncIntegrationResponseDTO,
   TestIntegrationResponseDTO,
   UpdateIntegrationRequest,
@@ -573,6 +583,11 @@ export class IntegrationConnectorService {
       }
     }
 
+    // Enforce required target field mappings before activating
+    if (targetStatus === IntegrationStatus.ACTIVE && targetEnabled === true) {
+      await IntegrationMappingService.validateRequiredFieldsForActivation(organizationId, integrationId);
+    }
+
     const hasCredentialsToUpdate = Boolean(
       data.apiKey || data.apiSecret || data.webhookSecret || data.password || data.customSecrets
     );
@@ -908,6 +923,8 @@ export class IntegrationConnectorService {
   /**
    * Schema Discovery API: GET /api/integrations/:id/schema
    * Discovers available entities and fields from the connected integration.
+   * Decrypts credentials at execution boundary, retrieves sample data from connector,
+   * normalizes fields, nested paths, data types, nullability, sample values, and pagination.
    */
   public static async getIntegrationSchema(
     organizationId: string,
@@ -929,6 +946,7 @@ export class IntegrationConnectorService {
         name: true,
         status: true,
         enabled: true,
+        config: true,
       },
     });
 
@@ -961,18 +979,59 @@ export class IntegrationConnectorService {
       );
     }
 
-    // 3. Look up schema for provider
-    const schemaEntities = PROVIDER_SCHEMAS[integration.provider];
-    if (!schemaEntities || schemaEntities.length === 0) {
+    // 3. Decrypt credentials strictly at this execution boundary
+    let decrypted;
+    try {
+      decrypted = await CredentialVaultService.retrieveDecryptedCredentials(
+        organizationId,
+        integrationId
+      );
+    } catch {
+      throw AppError.badRequest("Failed to decrypt integration credentials for schema discovery");
+    }
+
+    // 4. Fetch live sample JSON from connector
+    const config = (integration.config as Record<string, unknown>) || {};
+    const sampleResult = await fetchSamplePayload(integration.provider, decrypted, config);
+
+    if (sampleResult.error && !sampleResult.payload) {
+      throw AppError.badRequest(
+        sampleResult.error.message || `Failed to discover schema for provider '${integration.provider}'`
+      );
+    }
+
+    // 5. Discover fields from real sample JSON
+    let fields: DiscoveredFieldDTO[] = [];
+    let recordCount: number | null = null;
+    let pagination: SchemaPaginationDTO | null = null;
+
+    if (sampleResult.payload) {
+      fields = discoverFieldsFromJson(sampleResult.payload);
+      recordCount = extractRecordCount(sampleResult.payload);
+      pagination = extractPaginationMetadata(sampleResult.payload);
+    }
+
+    // If dynamic fields is empty, synthesize baseline fields from static catalog if available
+    if (fields.length === 0) {
+      fields = synthesizeFieldsFromStaticSchema(integration.provider);
+    }
+
+    const schemaEntities = PROVIDER_SCHEMAS[integration.provider] || [];
+    if (fields.length === 0 && schemaEntities.length === 0) {
       throw AppError.badRequest(
         `Schema discovery is not supported for provider '${integration.provider}'`
       );
     }
 
     return {
+      success: true,
       integrationId: integration.id,
       provider: integration.provider as IntegrationProvider,
+      fields,
       entities: schemaEntities,
+      recordCount,
+      pagination,
+      sampledAt: new Date().toISOString(),
     };
   }
 

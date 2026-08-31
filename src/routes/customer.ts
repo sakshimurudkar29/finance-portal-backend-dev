@@ -1,0 +1,906 @@
+import { Router, Request, Response, NextFunction } from "express";
+import { z } from "zod";
+import { customerService } from "../services/customerService";
+import {
+  resolveCustomerIdentity,
+  preflightCustomerIdentity,
+} from "../services/customerResolutionService";
+import { AppError } from "../shared/error";
+import {
+  CustomerCanonicalType,
+  CustomerLifecycleState,
+} from "../types/customer";
+
+export const customerRouter = Router();
+
+// =====================
+// Validation Schemas
+// =====================
+
+const createCustomerSchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  email: z.string().email("Invalid email format").optional().nullable(),
+  phone: z.string().optional().nullable(),
+  externalId: z.string().optional().nullable(),
+  externalSystem: z.string().optional().nullable(),
+  canonicalType: z.nativeEnum(CustomerCanonicalType).optional(),
+  ownerId: z.string().optional().nullable(),
+  lifecycleState: z.nativeEnum(CustomerLifecycleState).optional(),
+  companyId: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  leadId: z.string().optional().nullable(),
+  doNotContact: z.boolean().optional(),
+  preferredChannel: z.string().optional().nullable(),
+  language: z.string().max(35).optional().nullable(),
+  timezone: z.string().max(64).optional().nullable(),
+  consentStatus: z.string().optional().nullable(),
+  importantDates: z.record(z.any()).optional().nullable(),
+  team: z.string().optional().nullable(),
+  accountPlan: z.string().optional().nullable(),
+  preferences: z.record(z.any()).optional().nullable(),
+  metadata: z.record(z.any()).optional().nullable(),
+});
+
+const updateCustomerSchema = z.object({
+  name: z.string().min(1).optional(),
+  email: z.string().email("Invalid email format").optional().nullable(),
+  phone: z.string().optional().nullable(),
+  externalId: z.string().optional().nullable(),
+  externalSystem: z.string().optional().nullable(),
+  canonicalType: z.nativeEnum(CustomerCanonicalType).optional(),
+  ownerId: z.string().optional().nullable(),
+  lifecycleState: z.nativeEnum(CustomerLifecycleState).optional(),
+  companyId: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  leadId: z.string().optional().nullable(),
+  doNotContact: z.boolean().optional(),
+  preferredChannel: z.string().optional().nullable(),
+  language: z.string().max(35).optional().nullable(),
+  timezone: z.string().max(64).optional().nullable(),
+  consentStatus: z.string().optional().nullable(),
+  importantDates: z.record(z.any()).optional().nullable(),
+  team: z.string().optional().nullable(),
+  accountPlan: z.string().optional().nullable(),
+  preferences: z.record(z.any()).optional().nullable(),
+  metadata: z.record(z.any()).optional().nullable(),
+});
+
+const listCustomerSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  search: z.string().optional(),
+  lifecycleState: z.nativeEnum(CustomerLifecycleState).optional(),
+  canonicalType: z.nativeEnum(CustomerCanonicalType).optional(),
+  ownerId: z.string().optional(),
+});
+
+const resolveCustomerSchema = z.object({
+  email: z.string().optional().nullable(),
+  phone: z.string().optional().nullable(),
+  externalId: z.string().optional().nullable(),
+  externalSystem: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  companyId: z.string().optional().nullable(),
+  leadId: z.string().optional().nullable(),
+  name: z.string().optional().nullable(),
+});
+
+const convertLeadSchema = z.object({
+  leadId: z.string().min(1, "leadId is required"),
+  companyId: z.string().optional().nullable(),
+  ownerId: z.string().optional().nullable(),
+  createDeal: z.boolean().optional().default(false),
+  dealName: z.string().optional().nullable(),
+  dealAmount: z.number().optional().nullable(),
+});
+
+const convertCompanySchema = z.object({
+  companyId: z.string().min(1, "companyId is required"),
+  ownerId: z.string().optional().nullable(),
+  lifecycleState: z.nativeEnum(CustomerLifecycleState).optional(),
+  canonicalType: z.nativeEnum(CustomerCanonicalType).optional(),
+});
+
+const preflightCustomerSchema = z.object({
+  email: z.string().optional().nullable(),
+  phone: z.string().optional().nullable(),
+  externalId: z.string().optional().nullable(),
+  externalSystem: z.string().optional().nullable(),
+  contactId: z.string().optional().nullable(),
+  companyId: z.string().optional().nullable(),
+  leadId: z.string().optional().nullable(),
+  name: z.string().optional().nullable(),
+});
+
+const mergeCustomerSchema = z.object({
+  survivorId: z.string().optional(),
+  loserIds: z.array(z.string().min(1)).min(1, "At least one loser customer ID is required"),
+  fieldOverrides: z.object({
+    name: z.string().min(1).optional(),
+    email: z.string().email().optional().nullable(),
+    phone: z.string().optional().nullable(),
+    externalId: z.string().optional().nullable(),
+    externalSystem: z.string().optional().nullable(),
+    canonicalType: z.nativeEnum(CustomerCanonicalType).optional(),
+    lifecycleState: z.nativeEnum(CustomerLifecycleState).optional(),
+    ownerId: z.string().optional().nullable(),
+    companyId: z.string().optional().nullable(),
+    contactId: z.string().optional().nullable(),
+    leadId: z.string().optional().nullable(),
+    doNotContact: z.boolean().optional(),
+    preferredChannel: z.string().optional().nullable(),
+    language: z.string().optional().nullable(),
+    timezone: z.string().optional().nullable(),
+    consentStatus: z.string().optional().nullable(),
+    importantDates: z.record(z.any()).optional().nullable(),
+    team: z.string().optional().nullable(),
+    accountPlan: z.string().optional().nullable(),
+    preferences: z.record(z.any()).optional().nullable(),
+    metadata: z.record(z.any()).optional().nullable(),
+  }).optional(),
+});
+
+const updateCustomerPreferencesSchema = z.object({
+  language: z.string().max(35).optional().nullable(),
+  timezone: z.string().max(64).optional().nullable(),
+  preferredChannel: z.string().optional().nullable(),
+  consentStatus: z.string().optional().nullable(),
+  doNotContact: z.boolean().optional(),
+  importantDates: z.record(z.any()).optional().nullable(),
+  preferences: z.record(z.any()).optional().nullable(),
+});
+
+const updateCustomerOwnershipSchema = z.object({
+  ownerId: z.string().optional().nullable(),
+  team: z.string().optional().nullable(),
+  accountPlan: z.string().optional().nullable(),
+});
+
+// =====================
+// Endpoints
+// =====================
+
+/**
+ * @openapi
+ * /api/customers:
+ *   get:
+ *     tags: [Customer]
+ *     summary: List canonical customers
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: lifecycleState
+ *         schema:
+ *           type: string
+ *           enum: [PROSPECT, LEAD, QUALIFIED, ACTIVE, CHURNED, INACTIVE]
+ *       - in: query
+ *         name: canonicalType
+ *         schema:
+ *           type: string
+ *           enum: [INDIVIDUAL, ORGANIZATION, ACCOUNT, CONTACT]
+ *       - in: query
+ *         name: ownerId
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Paginated list of canonical customers
+ */
+customerRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const query = listCustomerSchema.parse(req.query);
+    const result = await customerService.listCustomers(user.organizationId, query);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Create a canonical customer
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name]
+ *             properties:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               phone:
+ *                 type: string
+ *               externalId:
+ *                 type: string
+ *               externalSystem:
+ *                 type: string
+ *               canonicalType:
+ *                 type: string
+ *                 enum: [INDIVIDUAL, ORGANIZATION, ACCOUNT, CONTACT]
+ *               ownerId:
+ *                 type: string
+ *               lifecycleState:
+ *                 type: string
+ *                 enum: [PROSPECT, LEAD, QUALIFIED, ACTIVE, CHURNED, INACTIVE]
+ *               companyId:
+ *                 type: string
+ *               contactId:
+ *                 type: string
+ *               leadId:
+ *                 type: string
+ *               metadata:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Customer created
+ *       409:
+ *         description: Customer duplicate conflict
+ */
+customerRouter.post("/", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = createCustomerSchema.parse(req.body);
+    const customer = await customerService.createCustomer(user.organizationId, input);
+    return res.status(201).json(customer);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/resolve:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Resolve an identity payload against canonical customer records
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               email:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *               externalId:
+ *                 type: string
+ *               externalSystem:
+ *                 type: string
+ *               contactId:
+ *                 type: string
+ *               companyId:
+ *                 type: string
+ *               leadId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Resolution result with confidence score and metadata
+ */
+customerRouter.post("/resolve", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = resolveCustomerSchema.parse(req.body);
+    const result = await resolveCustomerIdentity(user.organizationId, input);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/preflight:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Preflight check before Customer/Contact/Company creation or conversion
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               email:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *               externalId:
+ *                 type: string
+ *               externalSystem:
+ *                 type: string
+ *               contactId:
+ *                 type: string
+ *               companyId:
+ *                 type: string
+ *               leadId:
+ *                 type: string
+ *               name:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Preflight action decision (allow_create, link_existing, merge_required)
+ */
+customerRouter.post("/preflight", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = preflightCustomerSchema.parse(req.body);
+    const result = await preflightCustomerIdentity(user.organizationId, input);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/convert-lead:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Convert a Lead to Contact & Canonical Customer
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [leadId]
+ *             properties:
+ *               leadId:
+ *                 type: string
+ *               companyId:
+ *                 type: string
+ *               ownerId:
+ *                 type: string
+ *               createDeal:
+ *                 type: boolean
+ *               dealName:
+ *                 type: string
+ *               dealAmount:
+ *                 type: number
+ *     responses:
+ *       200:
+ *         description: Lead converted successfully
+ */
+customerRouter.post("/convert-lead", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = convertLeadSchema.parse(req.body);
+    const result = await customerService.convertLeadToContact(
+      user.organizationId,
+      user.userId,
+      input
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Alias for convert-lead to support /convert/lead convention
+customerRouter.post("/convert/lead", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = convertLeadSchema.parse(req.body);
+    const result = await customerService.convertLeadToContact(
+      user.organizationId,
+      user.userId,
+      input
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/convert-company:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Convert a Company to a Canonical Customer
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [companyId]
+ *             properties:
+ *               companyId:
+ *                 type: string
+ *               ownerId:
+ *                 type: string
+ *               lifecycleState:
+ *                 type: string
+ *               canonicalType:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Company converted successfully
+ */
+customerRouter.post("/convert-company", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = convertCompanySchema.parse(req.body);
+    const result = await customerService.convertCompanyToCustomer(
+      user.organizationId,
+      user.userId,
+      input
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Alias for convert-company to support /convert/company convention
+customerRouter.post("/convert/company", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const input = convertCompanySchema.parse(req.body);
+    const result = await customerService.convertCompanyToCustomer(
+      user.organizationId,
+      user.userId,
+      input
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/merge:
+ *   post:
+ *     tags: [Customer]
+ *     summary: Merge duplicate customer records into a surviving customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [loserIds]
+ *             properties:
+ *               loserIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               fieldOverrides:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: Merged customer and audit record
+ *       400:
+ *         description: Self-merge or invalid input
+ *       404:
+ *         description: Survivor or loser not found
+ */
+customerRouter.post("/:id/merge", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const body = mergeCustomerSchema.parse(req.body);
+    const result = await customerService.mergeCustomers(user.organizationId, user.userId, {
+      ...body,
+      survivorId: id,
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.post("/merge", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const body = mergeCustomerSchema.parse(req.body);
+    if (!body.survivorId) {
+      return next(AppError.badRequest("survivorId is required when posting to /merge"));
+    }
+
+    const result = await customerService.mergeCustomers(user.organizationId, user.userId, {
+      ...body,
+      survivorId: body.survivorId,
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/merge-audit:
+ *   get:
+ *     tags: [Customer]
+ *     summary: Get merge audit history for a customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: List of merge audit records
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id/merge-audit", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const result = await customerService.getMergeAudits(user.organizationId, id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/preferences:
+ *   get:
+ *     tags: [Customer]
+ *     summary: Get normalized customer preferences and consent status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Customer preferences DTO
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id/preferences", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const result = await customerService.getCustomerPreferences(user.organizationId, id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/preferences:
+ *   patch:
+ *     tags: [Customer]
+ *     summary: Update customer preferences and consent status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               language:
+ *                 type: string
+ *               timezone:
+ *                 type: string
+ *               preferredChannel:
+ *                 type: string
+ *               consentStatus:
+ *                 type: string
+ *               doNotContact:
+ *                 type: boolean
+ *               importantDates:
+ *                 type: object
+ *               preferences:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: Updated preferences DTO
+ *       400:
+ *         description: Invalid preference format
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.patch("/:id/preferences", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const input = updateCustomerPreferencesSchema.parse(req.body);
+    const result = await customerService.updateCustomerPreferences(user.organizationId, id, input);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/ownership:
+ *   patch:
+ *     tags: [Customer]
+ *     summary: Update customer owner, team, and account plan
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               ownerId:
+ *                 type: string
+ *               team:
+ *                 type: string
+ *               accountPlan:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Updated customer DTO
+ *       400:
+ *         description: Invalid owner
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.patch("/:id/ownership", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const input = updateCustomerOwnershipSchema.parse(req.body);
+    const result = await customerService.updateCustomerOwnership(user.organizationId, id, input);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}:
+ *   get:
+ *     tags: [Customer]
+ *     summary: Get single canonical customer by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Customer details
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const customer = await customerService.getCustomerById(user.organizationId, id);
+    return res.json(customer);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}:
+ *   patch:
+ *     tags: [Customer]
+ *     summary: Update canonical customer by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *               externalId:
+ *                 type: string
+ *               externalSystem:
+ *                 type: string
+ *               canonicalType:
+ *                 type: string
+ *               ownerId:
+ *                 type: string
+ *               lifecycleState:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Customer updated
+ *       404:
+ *         description: Customer not found
+ *       409:
+ *         description: Identifier conflict
+ */
+customerRouter.patch("/:id", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const input = updateCustomerSchema.parse(req.body);
+    const updated = await customerService.updateCustomer(user.organizationId, id, input);
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}:
+ *   delete:
+ *     tags: [Customer]
+ *     summary: Delete canonical customer by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Customer deleted
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.delete("/:id", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const result = await customerService.deleteCustomer(user.organizationId, id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
