@@ -23,6 +23,7 @@ import {
   deleteMappingHandler,
   getMappingByIdHandler,
   listMappingsHandler,
+  previewTransformationHandler,
   updateMappingHandler,
 } from "../controllers/integrationMapping.controller";
 import {
@@ -42,6 +43,7 @@ import {
   createMappingSchema,
   listMappingsQuerySchema as listMappingsQueryZodSchema,
   mappingIdParamSchema,
+  previewTransformationSchema,
   updateMappingSchema,
 } from "../validators/integrationMapping.validator";
 
@@ -1378,4 +1380,59 @@ integrationRouter.delete(
   validateRequest({ params: mappingIdParamSchema }),
   deleteMappingHandler
 );
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/preview:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Preview transformation execution on sample input value
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PreviewTransformationRequest'
+ *     responses:
+ *       200:
+ *         description: Transformation preview result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PreviewTransformationResponse'
+ *       400:
+ *         description: Invalid transformation parameters or input
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.post(
+  "/:id/mappings/preview",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: previewTransformationSchema }),
+  previewTransformationHandler
+);
+
 

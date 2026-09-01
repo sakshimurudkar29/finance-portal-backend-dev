@@ -35,6 +35,8 @@ export const ErrorCode = {
   REQUIRED_FIELDS_UNMAPPED:      "REQUIRED_FIELDS_UNMAPPED",
   MAPPING_NOT_FOUND:             "MAPPING_NOT_FOUND",
   INVALID_MAPPING:               "INVALID_MAPPING",
+  UNSUPPORTED_TRANSFORMATION:    "UNSUPPORTED_TRANSFORMATION",
+  TRANSFORMATION_FAILED:         "TRANSFORMATION_FAILED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

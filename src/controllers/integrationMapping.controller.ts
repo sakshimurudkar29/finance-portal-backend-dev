@@ -153,3 +153,34 @@ export async function deleteMappingHandler(
   }
 }
 
+/**
+ * POST /api/v1/integrations/:id/mappings/preview
+ * Preview a transformation on a sample input value.
+ */
+export async function previewTransformationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const { id } = req.params;
+    const userRole = req.user?.role;
+    const result = await IntegrationMappingService.previewTransformation(
+      organizationId,
+      id,
+      req.body,
+      userRole
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+

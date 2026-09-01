@@ -220,6 +220,52 @@ const swaggerDefinition = {
           total: { type: "integer", example: 5 },
         },
       },
+      PreviewTransformationRequest: {
+        type: "object",
+        required: ["transformation", "value"],
+        properties: {
+          transformation: {
+            type: "object",
+            required: ["type"],
+            properties: {
+              type: {
+                type: "string",
+                enum: [
+                  "none",
+                  "trim",
+                  "uppercase",
+                  "lowercase",
+                  "date_format",
+                  "phone_normalize",
+                  "split",
+                  "combine",
+                  "default",
+                ],
+                example: "uppercase",
+              },
+              outputFormat: { type: "string", example: "yyyy-MM-dd" },
+              inputFormat: { type: "string", example: "dd/MM/yyyy" },
+              timezone: { type: "string", example: "UTC" },
+              delimiter: { type: "string", example: " " },
+              index: { type: "integer", example: 0 },
+              separator: { type: "string", example: " " },
+              defaultCountry: { type: "string", example: "US" },
+              format: { type: "string", enum: ["E164", "NATIONAL", "DIGITS"], example: "E164" },
+              value: { nullable: true, example: "Default Val" },
+            },
+          },
+          value: { nullable: true, example: "john doe" },
+        },
+      },
+      PreviewTransformationResponse: {
+        type: "object",
+        required: ["transformation", "before", "after"],
+        properties: {
+          transformation: { type: "object" },
+          before: { nullable: true, example: "john doe" },
+          after: { nullable: true, example: "JOHN DOE" },
+        },
+      },
       CustomerTimelineEvent: {
         type: "object",
         required: ["id", "organizationId", "customerId", "sourceEventId", "idempotencyKey", "eventType", "source", "payloadVersion", "relatedEntityIds", "timestamp", "createdAt", "updatedAt"],

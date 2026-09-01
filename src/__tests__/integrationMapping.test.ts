@@ -618,7 +618,7 @@ describe("Integration Field Mapping CRUD, Validation, Persistence & Activation",
             status: "ACTIVE",
             confidence: 1.0,
             required: true,
-            transformation: { type: "custom", defaultValue: "default@company.com" },
+            transformation: { type: "default", value: "default@company.com" },
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           },
@@ -638,7 +638,51 @@ describe("Integration Field Mapping CRUD, Validation, Persistence & Activation",
     });
   });
 
-  describe("4. Security, RBAC & Tenant Isolation", () => {
+  describe("4. Transformation Preview Endpoint", () => {
+    it("should preview uppercase transformation correctly (POST /api/v1/integrations/:id/mappings/preview)", async () => {
+      const res = await request(app)
+        .post(`/api/v1/integrations/${sampleIntegrationId}/mappings/preview`)
+        .set("Authorization", `Bearer ${adminTokenOrgA}`)
+        .send({
+          transformation: { type: "uppercase" },
+          value: "john doe",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.before).toBe("john doe");
+      expect(res.body.after).toBe("JOHN DOE");
+      expect(res.body.transformation.type).toBe("uppercase");
+    });
+
+    it("should preview trim transformation correctly", async () => {
+      const res = await request(app)
+        .post(`/api/v1/integrations/${sampleIntegrationId}/mappings/preview`)
+        .set("Authorization", `Bearer ${adminTokenOrgA}`)
+        .send({
+          transformation: { type: "trim" },
+          value: "   padded string   ",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.before).toBe("   padded string   ");
+      expect(res.body.after).toBe("padded string");
+    });
+
+    it("should reject preview with unsupported transformation type (400)", async () => {
+      const res = await request(app)
+        .post(`/api/v1/integrations/${sampleIntegrationId}/mappings/preview`)
+        .set("Authorization", `Bearer ${adminTokenOrgA}`)
+        .send({
+          transformation: { type: "eval", code: "process.exit()" },
+          value: "test",
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("VALIDATION_ERROR");
+    });
+  });
+
+  describe("5. Security, RBAC & Tenant Isolation", () => {
     it("should reject unauthenticated mapping requests (401 UNAUTHORIZED)", async () => {
       const res = await request(app).get(`/api/v1/integrations/${sampleIntegrationId}/mappings`);
       expect(res.status).toBe(401);
