@@ -19,58 +19,141 @@ import {
   testConnectionPreflightHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
+import {
+  createMappingHandler,
+  deleteMappingHandler,
+  getMappingByIdHandler,
+  listMappingsHandler,
+  updateMappingHandler,
+} from "../controllers/integrationMapping.controller";
+import {
+  connectIntegrationSchema,
+  createIntegrationSchema,
+  executeConnectorSchema,
+  integrationIdParamSchema,
+  listIntegrationsQuerySchema,
+  oauthCallbackQuerySchema,
+  providerParamSchema,
+  reconnectIntegrationSchema,
+  rotateCredentialsSchema,
+  updateIntegrationSchema,
+  validateRequest,
+} from "../validators/integration.validator";
+import {
+  createMappingSchema,
+  listMappingsQuerySchema as listMappingsQueryZodSchema,
+  mappingIdParamSchema,
+  updateMappingSchema,
+} from "../validators/integrationMapping.validator";
 
 export const integrationRouter = Router();
 
 /**
  * @openapi
- * /api/integrations/connectors:
+ * /api/v1/integrations/connectors:
  *   get:
  *     tags: [Integrations]
  *     summary: Retrieve Integration Marketplace connector catalog with live organization connection state and configuration schemas
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [ACTIVE, INACTIVE, PENDING_AUTH, ERROR, PAUSED, DISCONNECTED]
+ *       - in: query
+ *         name: category
+ *         schema:
+ *           type: string
+ *           enum: [CRM, ERP, ACCOUNTING, MARKETING, COMMUNICATION, ECOMMERCE, PAYMENT, STORAGE, CUSTOM]
+ *       - in: query
+ *         name: provider
+ *         schema:
+ *           type: string
+ *           enum: [HUBSPOT, SALESFORCE, ZOHO, SHOPIFY, STRIPE, RAZORPAY, GOOGLE_WORKSPACE, META_WHATSAPP, SLACK, CUSTOM_WEBHOOK, CUSTOM_API]
  *     responses:
  *       200:
  *         description: Marketplace connectors list
+ *       400:
+ *         description: Request validation failed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.get(
   "/connectors",
   requireAuth,
   requireOrganization,
+  validateRequest({ query: listIntegrationsQuerySchema }),
   getConnectorsHandler
 );
 
 /**
  * @openapi
- * /api/integrations:
+ * /api/v1/integrations:
  *   get:
  *     tags: [Integrations]
  *     summary: Retrieve list of connected integration instances for current organization
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [ACTIVE, INACTIVE, PENDING_AUTH, ERROR, PAUSED, DISCONNECTED]
+ *       - in: query
+ *         name: category
+ *         schema:
+ *           type: string
+ *           enum: [CRM, ERP, ACCOUNTING, MARKETING, COMMUNICATION, ECOMMERCE, PAYMENT, STORAGE, CUSTOM]
  *     responses:
  *       200:
  *         description: List of connected integrations
+ *       400:
+ *         description: Request validation failed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.get(
   "/",
   requireAuth,
   requireOrganization,
+  validateRequest({ query: listIntegrationsQuerySchema }),
   getIntegrationsHandler
 );
 
 /**
  * @openapi
- * /api/integrations:
+ * /api/v1/integrations:
  *   post:
  *     tags: [Integrations]
  *     summary: Create / connect a new integration instance for current organization with encrypted credentials
@@ -86,8 +169,12 @@ integrationRouter.get(
  *             properties:
  *               provider:
  *                 type: string
+ *                 enum: [HUBSPOT, SALESFORCE, ZOHO, SHOPIFY, STRIPE, RAZORPAY, GOOGLE_WORKSPACE, META_WHATSAPP, SLACK, CUSTOM_WEBHOOK, CUSTOM_API]
  *               name:
  *                 type: string
+ *               authType:
+ *                 type: string
+ *                 enum: [OAUTH2, API_KEY, BEARER_TOKEN, BASIC_AUTH, WEBHOOK_SECRET, CUSTOM]
  *               apiKey:
  *                 type: string
  *               apiSecret:
@@ -100,22 +187,39 @@ integrationRouter.get(
  *                 type: object
  *               baseUrl:
  *                 type: string
+ *                 format: uri
  *               config:
  *                 type: object
+ *               redirectUri:
+ *                 type: string
+ *                 format: uri
  *     responses:
  *       201:
  *         description: Integration created and credentials encrypted
  *       400:
- *         description: Bad request
+ *         description: Validation error or malformed payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/",
   requireAuth,
   requireOrganization,
+  validateRequest({ body: createIntegrationSchema }),
   createIntegrationHandler
 );
 
@@ -178,6 +282,7 @@ integrationRouter.post(
 /**
  * @openapi
  * /api/integrations/{id}:
+ * /api/v1/integrations/{id}:
  *   get:
  *     tags: [Integrations]
  *     summary: Get single integration details scoped to organization (credentials masked/omitted)
@@ -192,21 +297,36 @@ integrationRouter.post(
  *     responses:
  *       200:
  *         description: Integration details
+ *       400:
+ *         description: Invalid integration ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.get(
   "/:id",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   getIntegrationByIdHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{provider}/connect:
+ * /api/v1/integrations/{provider}/connect:
  *   post:
  *     tags: [Integrations]
  *     summary: Initiate connection or generate OAuth authorization URL for a connector
@@ -218,6 +338,7 @@ integrationRouter.get(
  *         required: true
  *         schema:
  *           type: string
+ *           enum: [HUBSPOT, SALESFORCE, ZOHO, SHOPIFY, STRIPE, RAZORPAY, GOOGLE_WORKSPACE, META_WHATSAPP, SLACK, CUSTOM_WEBHOOK, CUSTOM_API]
  *     requestBody:
  *       required: false
  *       content:
@@ -227,6 +348,9 @@ integrationRouter.get(
  *             properties:
  *               name:
  *                 type: string
+ *               authType:
+ *                 type: string
+ *                 enum: [OAUTH2, API_KEY, BEARER_TOKEN, BASIC_AUTH, WEBHOOK_SECRET, CUSTOM]
  *               apiKey:
  *                 type: string
  *               apiSecret:
@@ -235,34 +359,55 @@ integrationRouter.get(
  *                 type: string
  *               password:
  *                 type: string
+ *               customSecrets:
+ *                 type: object
  *               baseUrl:
  *                 type: string
+ *                 format: uri
  *               config:
  *                 type: object
  *               redirectUri:
  *                 type: string
+ *                 format: uri
  *     responses:
  *       200:
  *         description: Connection initialized or OAuth URL returned
  *       400:
- *         description: Bad request
+ *         description: Validation error or invalid payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Provider not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:provider/connect",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: providerParamSchema, body: connectIntegrationSchema }),
   connectIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{provider}/callback:
+ * /api/v1/integrations/{provider}/callback:
  *   get:
  *     tags: [Integrations]
  *     summary: Complete OAuth 2.0 authorization callback
@@ -272,6 +417,7 @@ integrationRouter.post(
  *         required: true
  *         schema:
  *           type: string
+ *           enum: [HUBSPOT, SALESFORCE, ZOHO, SHOPIFY, STRIPE, RAZORPAY, GOOGLE_WORKSPACE, META_WHATSAPP, SLACK, CUSTOM_WEBHOOK, CUSTOM_API]
  *       - in: query
  *         name: code
  *         required: true
@@ -286,18 +432,27 @@ integrationRouter.post(
  *       200:
  *         description: OAuth authorization completed
  *       400:
- *         description: Invalid state or parameters
+ *         description: Invalid state, code, or parameters
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Provider not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.get(
   "/:provider/callback",
+  validateRequest({ params: providerParamSchema, query: oauthCallbackQuerySchema }),
   oauthCallbackHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}:
+ * /api/v1/integrations/{id}:
  *   patch:
  *     tags: [Integrations]
  *     summary: Update configuration, status, display name, or credentials of an integration
@@ -333,28 +488,47 @@ integrationRouter.get(
  *                 type: string
  *               password:
  *                 type: string
+ *               customSecrets:
+ *                 type: object
  *     responses:
  *       200:
  *         description: Integration updated
  *       400:
- *         description: Invalid status or configuration
+ *         description: Invalid status, configuration, or payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.patch(
   "/:id",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: updateIntegrationSchema }),
   updateIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/reconnect:
+ * /api/v1/integrations/{id}/reconnect:
  *   post:
  *     tags: [Integrations]
  *     summary: Reconnect an integration and re-encrypt updated credentials in the vault
@@ -381,30 +555,55 @@ integrationRouter.patch(
  *                 type: string
  *               password:
  *                 type: string
+ *               customSecrets:
+ *                 type: object
+ *               baseUrl:
+ *                 type: string
+ *                 format: uri
  *               config:
  *                 type: object
  *               redirectUri:
  *                 type: string
+ *                 format: uri
  *     responses:
  *       200:
  *         description: Integration reconnected or authorization URL returned
+ *       400:
+ *         description: Validation error or invalid payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/reconnect",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: reconnectIntegrationSchema }),
   reconnectIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/rotate-credentials:
+ * /api/v1/integrations/{id}/rotate-credentials:
  *   post:
  *     tags: [Integrations]
  *     summary: Rotate and encrypt credentials in the vault for an integration
@@ -437,26 +636,48 @@ integrationRouter.post(
  *                 type: string
  *               customSecrets:
  *                 type: object
+ *               tokenExpiresAt:
+ *                 type: string
+ *                 format: date-time
  *     responses:
  *       200:
  *         description: Credentials rotated and encrypted successfully
+ *       400:
+ *         description: Validation error or missing credentials
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/rotate-credentials",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: rotateCredentialsSchema }),
   rotateCredentialsHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/execute:
+ * /api/v1/integrations/{id}/execute:
  *   post:
  *     tags: [Integrations]
  *     summary: Execute connector action at execution boundary using decrypted credentials
@@ -484,24 +705,41 @@ integrationRouter.post(
  *       200:
  *         description: Action executed successfully
  *       400:
- *         description: Execution error
+ *         description: Execution error or invalid payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/execute",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: executeConnectorSchema }),
   executeConnectorHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/sync:
+ * /api/v1/integrations/{id}/sync:
  *   post:
  *     tags: [Integrations]
  *     summary: Trigger manual synchronization run for an integration
@@ -518,23 +756,40 @@ integrationRouter.post(
  *         description: Sync triggered successfully
  *       400:
  *         description: Cannot sync integration in error or disconnected state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/sync",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   syncIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}:
+ * /api/v1/integrations/{id}:
  *   delete:
  *     tags: [Integrations]
  *     summary: Disconnect and remove an integration instance
@@ -549,26 +804,46 @@ integrationRouter.post(
  *     responses:
  *       200:
  *         description: Integration disconnected
+ *       400:
+ *         description: Invalid integration ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.delete(
   "/:id",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   disconnectIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/schema:
+ * /api/v1/integrations/{id}/schema:
  *   get:
  *     tags: [Integrations]
  *     summary: Discover schema, entities, and fields available from a connected integration
+ *     description: Retrieves real sample JSON from the external provider connector using decrypted credentials, normalizes field paths, data types, nullability, sample values, and pagination metadata for frontend field mapping.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -579,26 +854,83 @@ integrationRouter.delete(
  *           type: string
  *     responses:
  *       200:
- *         description: Schema entities and fields
+ *         description: Discovered schema metadata and fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 integrationId:
+ *                   type: string
+ *                 provider:
+ *                   type: string
+ *                 fields:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/DiscoveredField'
+ *                 entities:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 recordCount:
+ *                   type: integer
+ *                   nullable: true
+ *                 pagination:
+ *                   type: object
+ *                   nullable: true
+ *                   properties:
+ *                     hasNext:
+ *                       type: boolean
+ *                     nextCursor:
+ *                       type: string
+ *                       nullable: true
+ *                     pageSize:
+ *                       type: integer
+ *                       nullable: true
+ *                     total:
+ *                       type: integer
+ *                       nullable: true
+ *                 sampledAt:
+ *                   type: string
+ *                   format: date-time
  *       400:
- *         description: Provider credentials invalid, revoked, or unsupported
+ *         description: Provider credentials invalid, revoked, unsupported, or connector failure
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.get(
   "/:id/schema",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   getIntegrationSchemaHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/test:
+ * /api/v1/integrations/{id}/test:
  *   post:
  *     tags: [Integrations]
  *     summary: Test live connectivity, authentication, and credentials against external provider
@@ -670,24 +1002,41 @@ integrationRouter.get(
  *                   type: string
  *                   format: date-time
  *       400:
- *         description: Bad request (e.g. missing organization context)
+ *         description: Bad request
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
- *         description: Forbidden (insufficient RBAC permissions)
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
- *         description: Integration not found for this organization
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/test",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   testIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/pause:
+ * /api/v1/integrations/{id}/pause:
  *   post:
  *     tags: [Integrations]
  *     summary: Pause synchronization for an integration
@@ -702,23 +1051,42 @@ integrationRouter.post(
  *     responses:
  *       200:
  *         description: Integration paused
+ *       400:
+ *         description: Invalid integration ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/pause",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   pauseIntegrationHandler
 );
 
 /**
  * @openapi
- * /api/integrations/{id}/resume:
+ * /api/v1/integrations/{id}/resume:
  *   post:
  *     tags: [Integrations]
  *     summary: Resume synchronization for an integration
@@ -733,16 +1101,339 @@ integrationRouter.post(
  *     responses:
  *       200:
  *         description: Integration resumed
+ *       400:
+ *         description: Invalid integration ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       403:
  *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       404:
  *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 integrationRouter.post(
   "/:id/resume",
   requireAuth,
   requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
   resumeIntegrationHandler
 );
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Create a new field mapping for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CreateMappingRequest'
+ *     responses:
+ *       201:
+ *         description: Mapping created successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       400:
+ *         description: Validation error or invalid entity/field reference
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.post(
+  "/:id/mappings",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: createMappingSchema }),
+  createMappingHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: List all configured field mappings for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: sourceEntity
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: targetEntity
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [ACTIVE, INACTIVE, PENDING, ERROR]
+ *     responses:
+ *       200:
+ *         description: Field mappings list
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mappings:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/IntegrationMapping'
+ *                 total:
+ *                   type: integer
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.get(
+  "/:id/mappings",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, query: listMappingsQueryZodSchema }),
+  listMappingsHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Get single field mapping by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Field mapping details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.get(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema }),
+  getMappingByIdHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   patch:
+ *     tags: [Integrations]
+ *     summary: Update an existing field mapping
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UpdateMappingRequest'
+ *     responses:
+ *       200:
+ *         description: Field mapping updated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 mapping:
+ *                   $ref: '#/components/schemas/IntegrationMapping'
+ *       400:
+ *         description: Validation error or invalid entity/field reference
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.patch(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema, body: updateMappingSchema }),
+  updateMappingHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/{mappingId}:
+ *   delete:
+ *     tags: [Integrations]
+ *     summary: Delete a field mapping
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: mappingId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Mapping deleted successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Mapping deleted successfully
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       403:
+ *         description: Forbidden
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Mapping not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.delete(
+  "/:id/mappings/:mappingId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: mappingIdParamSchema }),
+  deleteMappingHandler
+);
+
