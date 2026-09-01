@@ -95,6 +95,7 @@ import { integrationsRouter } from "./routes/integrations";
 import { integrationLogsRouter } from "./routes/integrationLogs";
 import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
+import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
 
 const app = express();
@@ -410,6 +411,7 @@ app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
 app.use("/integrations", requireAuth, requireOrganization, schemaMappingRouter);
 app.use("/integrations", requireAuth, requireOrganization, transformationRouter);
+app.use("/integrations", requireAuth, requireOrganization, syncExecutionRouter);
 app.use("/api/v1/integrations", integrationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
