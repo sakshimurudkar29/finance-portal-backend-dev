@@ -8,13 +8,72 @@ export const mappingStatusSchema = z.preprocess(
   mappingStatusEnum
 );
 
-export const transformationSchema = z.object({
-  type: z.string().min(1, "Transformation type is required"),
-  config: z.record(z.any()).optional(),
+export const noneTransformationSchema = z.object({
+  type: z.literal("none"),
+});
+
+export const trimTransformationSchema = z.object({
+  type: z.literal("trim"),
+});
+
+export const uppercaseTransformationSchema = z.object({
+  type: z.literal("uppercase"),
+});
+
+export const lowercaseTransformationSchema = z.object({
+  type: z.literal("lowercase"),
+});
+
+export const dateFormatTransformationSchema = z.object({
+  type: z.literal("date_format"),
+  outputFormat: z.string().min(1, "outputFormat is required for date_format transformation"),
+  inputFormat: z.string().optional(),
+  timezone: z.string().optional(),
+});
+
+export const phoneNormalizeTransformationSchema = z.object({
+  type: z.literal("phone_normalize"),
+  defaultCountry: z.string().optional(),
+  format: z.enum(["E164", "NATIONAL", "DIGITS"]).optional(),
+});
+
+export const splitTransformationSchema = z.object({
+  type: z.literal("split"),
+  delimiter: z.string({ required_error: "delimiter is required for split transformation" }),
+  index: z.number().int().min(0).optional(),
+});
+
+export const combineTransformationSchema = z.object({
+  type: z.literal("combine"),
+  separator: z.string({ required_error: "separator is required for combine transformation" }),
+});
+
+export const defaultTransformationSchema = z.object({
+  type: z.literal("default"),
+  value: z.any().optional(),
   defaultValue: z.any().optional(),
-}).passthrough();
+});
+
+export const transformationSchema = z.discriminatedUnion("type", [
+  noneTransformationSchema,
+  trimTransformationSchema,
+  uppercaseTransformationSchema,
+  lowercaseTransformationSchema,
+  dateFormatTransformationSchema,
+  phoneNormalizeTransformationSchema,
+  splitTransformationSchema,
+  combineTransformationSchema,
+  defaultTransformationSchema,
+]);
 
 export type TransformationConfig = z.infer<typeof transformationSchema>;
+
+export const previewTransformationSchema = z.object({
+  transformation: transformationSchema,
+  value: z.any(),
+});
+
+export type PreviewTransformationInput = z.infer<typeof previewTransformationSchema>;
 
 export const createMappingSchema = z.object({
   sourceEntity: z.string({ required_error: "sourceEntity is required" }).trim().min(1, "sourceEntity cannot be empty"),

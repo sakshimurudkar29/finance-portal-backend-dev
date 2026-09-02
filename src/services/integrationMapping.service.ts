@@ -15,6 +15,10 @@ import {
   TransformationConfig,
   UpdateMappingInput,
 } from "../validators/integrationMapping.validator";
+import {
+  TransformationEngine,
+  TransformationPreviewDTO,
+} from "../integrations/transformationEngine";
 
 export interface FieldMappingItemDTO {
   id: string;
@@ -523,7 +527,12 @@ export class IntegrationMappingService {
         // A required target field is considered mapped if:
         // 1. It has an active source field mapped to it, OR
         // 2. It has an explicit default/transformation handling (e.g. defaultValue defined or transformation type != 'none')
-        if (m.sourceField || m.transformation?.defaultValue !== undefined || m.transformation?.type !== "none") {
+        if (
+          m.sourceField ||
+          (m.transformation as any)?.defaultValue !== undefined ||
+          (m.transformation as any)?.value !== undefined ||
+          m.transformation?.type !== "none"
+        ) {
           mappedTargetFields.add(m.targetField.toLowerCase());
         }
       }
@@ -545,5 +554,31 @@ export class IntegrationMappingService {
       }
     }
   }
+
+  /**
+   * Preview a transformation against a sample input value.
+   */
+  public static async previewTransformation(
+    organizationId: string,
+    integrationId: string,
+    data: { transformation: TransformationConfig; value: unknown },
+    userRole?: string | null
+  ): Promise<TransformationPreviewDTO> {
+    if (!organizationId) {
+      throw new AppError(ErrorCode.ORGANIZATION_REQUIRED, "Organization context is required", 400);
+    }
+    this.checkPermission(userRole, "view");
+
+    const integration = await prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+    });
+
+    if (!integration) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Integration not found", 404);
+    }
+
+    return TransformationEngine.preview(data.transformation, data.value);
+  }
 }
+
 

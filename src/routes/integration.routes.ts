@@ -24,6 +24,7 @@ import {
   deleteMappingHandler,
   getMappingByIdHandler,
   listMappingsHandler,
+  previewTransformationHandler,
   updateMappingHandler,
 } from "../controllers/integrationMapping.controller";
 import {
@@ -40,11 +41,24 @@ import {
   validateRequest,
 } from "../validators/integration.validator";
 import {
+  cancelSyncRunHandler,
+  getSyncRunByIdHandler,
+  listSyncErrorsByIntegrationHandler,
+  listSyncErrorsByRunHandler,
+  listSyncRunsHandler,
+} from "../controllers/syncRun.controller";
+import {
   createMappingSchema,
   listMappingsQuerySchema as listMappingsQueryZodSchema,
   mappingIdParamSchema,
+  previewTransformationSchema,
   updateMappingSchema,
 } from "../validators/integrationMapping.validator";
+import {
+  listSyncErrorsQuerySchema,
+  listSyncRunsQuerySchema,
+  syncRunIdParamSchema,
+} from "../validators/syncRun.validator";
 
 export const integrationRouter = Router();
 
@@ -1436,4 +1450,286 @@ integrationRouter.delete(
   validateRequest({ params: mappingIdParamSchema }),
   deleteMappingHandler
 );
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/mappings/preview:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Preview transformation execution on sample input value
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PreviewTransformationRequest'
+ *     responses:
+ *       200:
+ *         description: Transformation preview result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PreviewTransformationResponse'
+ *       400:
+ *         description: Invalid transformation parameters or input
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Integration not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+integrationRouter.post(
+  "/:id/mappings/preview",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, body: previewTransformationSchema }),
+  previewTransformationHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-runs:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: List sync runs for an integration with filtering and pagination
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [PENDING, RUNNING, SUCCESS, COMPLETED, PARTIAL_SUCCESS, FAILED, CANCELLED]
+ *     responses:
+ *       200:
+ *         description: Paginated sync runs list
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SyncRunListResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.get(
+  "/:id/sync-runs",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, query: listSyncRunsQuerySchema }),
+  listSyncRunsHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-runs/{runId}:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Get detailed information for a specific sync run
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Detailed sync run
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SyncRunResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: SyncRun or Integration not found
+ */
+integrationRouter.get(
+  "/:id/sync-runs/:runId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: syncRunIdParamSchema }),
+  getSyncRunByIdHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-runs/{runId}/cancel:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Cancel an ongoing sync run
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sync run cancelled
+ *       400:
+ *         description: Cannot cancel finished run
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Sync run not found
+ */
+integrationRouter.post(
+  "/:id/sync-runs/:runId/cancel",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: syncRunIdParamSchema }),
+  cancelSyncRunHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-runs/{runId}/errors:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: List record-level sync errors for a specific run
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: retryable
+ *         schema:
+ *           type: boolean
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: Paginated sync errors
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SyncErrorListResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Sync run not found
+ */
+integrationRouter.get(
+  "/:id/sync-runs/:runId/errors",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: syncRunIdParamSchema, query: listSyncErrorsQuerySchema }),
+  listSyncErrorsByRunHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-errors:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: List all sync errors across an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: retryable
+ *         schema:
+ *           type: boolean
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: Paginated integration sync errors
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SyncErrorListResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.get(
+  "/:id/sync-errors",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema, query: listSyncErrorsQuerySchema }),
+  listSyncErrorsByIntegrationHandler
+);
+
+
 
