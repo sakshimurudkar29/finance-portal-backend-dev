@@ -147,3 +147,62 @@ export async function listSyncErrorsByIntegrationHandler(
   }
 }
 
+/**
+ * GET /api/v1/integrations/:id/sync-errors/:errorId
+ * Retrieve detail of a specific sync error.
+ */
+export async function getSyncErrorDetailHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const { id, errorId } = req.params;
+    const result = await SyncRunService.getSyncErrorDetail(
+      organizationId,
+      id,
+      errorId
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/v1/integrations/:id/sync-errors/:errorId/retry
+ * Retry a sync error with strict backend retryability verification.
+ */
+export async function retrySyncErrorHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Organization context is required"));
+    }
+
+    const userId = req.user?.userId;
+    const { id, errorId } = req.params;
+    const result = await SyncRunService.retrySyncError(
+      organizationId,
+      id,
+      errorId,
+      userId
+    );
+
+    return res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+
