@@ -11,7 +11,7 @@ export const PROVIDER_SCHEMAS: Record<string, IntegrationSchemaEntityDTO[]> = {
       name: "Contact",
       label: "Contacts",
       fields: [
-        { name: "id", label: "Contact ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
+        { name: "contact_id", label: "Contact ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
         { name: "email", label: "Email Address", dataType: "string", isRequired: true, isReadOnly: false, isCustom: false },
         { name: "firstname", label: "First Name", dataType: "string", isRequired: false, isReadOnly: false, isCustom: false },
         { name: "lastname", label: "Last Name", dataType: "string", isRequired: false, isReadOnly: false, isCustom: false },
@@ -25,7 +25,7 @@ export const PROVIDER_SCHEMAS: Record<string, IntegrationSchemaEntityDTO[]> = {
       name: "Deal",
       label: "Deals",
       fields: [
-        { name: "id", label: "Deal ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
+        { name: "deal_id", label: "Deal ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
         { name: "dealname", label: "Deal Name", dataType: "string", isRequired: true, isReadOnly: false, isCustom: false },
         { name: "amount", label: "Amount", dataType: "number", isRequired: false, isReadOnly: false, isCustom: false },
         { name: "dealstage", label: "Deal Stage", dataType: "lookup", isRequired: true, isReadOnly: false, isCustom: false },
@@ -37,8 +37,8 @@ export const PROVIDER_SCHEMAS: Record<string, IntegrationSchemaEntityDTO[]> = {
       name: "Company",
       label: "Companies",
       fields: [
-        { name: "id", label: "Company ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
-        { name: "name", label: "Company Name", dataType: "string", isRequired: true, isReadOnly: false, isCustom: false },
+        { name: "company_id", label: "Company ID", dataType: "string", isRequired: true, isReadOnly: true, isCustom: false },
+        { name: "company_name", label: "Company Name", dataType: "string", isRequired: true, isReadOnly: false, isCustom: false },
         { name: "domain", label: "Company Domain", dataType: "string", isRequired: false, isReadOnly: false, isCustom: false },
         { name: "industry", label: "Industry", dataType: "lookup", isRequired: false, isReadOnly: false, isCustom: false },
         { name: "city", label: "City", dataType: "string", isRequired: false, isReadOnly: false, isCustom: false },
