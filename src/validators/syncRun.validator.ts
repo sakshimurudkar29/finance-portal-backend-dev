@@ -17,6 +17,11 @@ export const syncRunIdParamSchema = z.object({
   runId: z.string().trim().min(1, "SyncRun ID is required"),
 });
 
+export const syncErrorIdParamSchema = z.object({
+  id: z.string().trim().min(1, "Integration ID is required"),
+  errorId: z.string().trim().min(1, "SyncError ID is required"),
+});
+
 export const listSyncRunsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

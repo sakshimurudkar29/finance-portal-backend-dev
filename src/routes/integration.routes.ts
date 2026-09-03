@@ -42,11 +42,17 @@ import {
 } from "../validators/integration.validator";
 import {
   cancelSyncRunHandler,
+  getSyncErrorDetailHandler,
   getSyncRunByIdHandler,
   listSyncErrorsByIntegrationHandler,
   listSyncErrorsByRunHandler,
   listSyncRunsHandler,
+  retrySyncErrorHandler,
 } from "../controllers/syncRun.controller";
+import {
+  getAllIntegrationsDashboardHandler,
+  getIntegrationDashboardHandler,
+} from "../controllers/integrationDashboard.controller";
 import {
   createMappingSchema,
   listMappingsQuerySchema as listMappingsQueryZodSchema,
@@ -57,6 +63,7 @@ import {
 import {
   listSyncErrorsQuerySchema,
   listSyncRunsQuerySchema,
+  syncErrorIdParamSchema,
   syncRunIdParamSchema,
 } from "../validators/syncRun.validator";
 
@@ -163,6 +170,31 @@ integrationRouter.get(
   requireOrganization,
   validateRequest({ query: listIntegrationsQuerySchema }),
   getIntegrationsHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/dashboard:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Retrieve organization-wide integration health and aggregate sync counters
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Organization integrations dashboard overview
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AllIntegrationsDashboardResponse'
+ *       401:
+ *         description: Unauthorized
+ */
+integrationRouter.get(
+  "/dashboard",
+  requireAuth,
+  requireOrganization,
+  getAllIntegrationsDashboardHandler
 );
 
 /**
@@ -1730,6 +1762,121 @@ integrationRouter.get(
   validateRequest({ params: integrationIdParamSchema, query: listSyncErrorsQuerySchema }),
   listSyncErrorsByIntegrationHandler
 );
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/dashboard:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Retrieve health, aggregate counters, and recent history for an integration
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Integration dashboard detail
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/IntegrationDashboardResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Integration not found
+ */
+integrationRouter.get(
+  "/:id/dashboard",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: integrationIdParamSchema }),
+  getIntegrationDashboardHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-errors/{errorId}:
+ *   get:
+ *     tags: [Integrations]
+ *     summary: Retrieve detail of a specific sync error with retryability classification
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: errorId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sync error detail
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SyncErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Sync error not found
+ */
+integrationRouter.get(
+  "/:id/sync-errors/:errorId",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: syncErrorIdParamSchema }),
+  getSyncErrorDetailHandler
+);
+
+/**
+ * @openapi
+ * /api/v1/integrations/{id}/sync-errors/{errorId}/retry:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Retry a sync error with strict backend retryability verification
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: errorId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sync error retry initiated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/RetrySyncErrorResponse'
+ *       400:
+ *         description: Error is non-retryable
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Sync error not found
+ */
+integrationRouter.post(
+  "/:id/sync-errors/:errorId/retry",
+  requireAuth,
+  requireOrganization,
+  validateRequest({ params: syncErrorIdParamSchema }),
+  retrySyncErrorHandler
+);
+
 
 
 

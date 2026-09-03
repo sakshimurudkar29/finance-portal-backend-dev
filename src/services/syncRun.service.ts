@@ -5,6 +5,7 @@ import {
   ListSyncErrorsQuery,
   ListSyncRunsQuery,
 } from "../validators/syncRun.validator";
+import { recordIntegrationAuditEvent } from "./integrationAudit.service";
 
 export interface SyncProgressCounters {
   fetched?: number;
@@ -760,6 +761,133 @@ export class SyncRunService {
       total,
       page,
       limit,
+    };
+  }
+
+  /**
+   * Get single SyncError detail by errorId.
+   */
+  public static async getSyncErrorDetail(
+    organizationId: string,
+    integrationId: string,
+    errorId: string
+  ): Promise<SyncErrorDTO & { parentRun?: { id: string; status: string; startedAt: string } }> {
+    const error = await prisma.syncError.findFirst({
+      where: {
+        id: errorId,
+        organizationId,
+        syncRun: {
+          integrationId,
+        },
+      },
+      include: {
+        syncRun: {
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+            integrationId: true,
+          },
+        },
+      },
+    });
+
+    if (!error) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Sync error not found for this integration", 404);
+    }
+
+    const dto = this.toSyncErrorDTO(error, integrationId);
+    return {
+      ...dto,
+      parentRun: error.syncRun
+        ? {
+            id: error.syncRun.id,
+            status: error.syncRun.status,
+            startedAt: new Date(error.syncRun.startedAt).toISOString(),
+          }
+        : undefined,
+    };
+  }
+
+  /**
+   * Retry a sync error with strict backend retryability verification.
+   */
+  public static async retrySyncError(
+    organizationId: string,
+    integrationId: string,
+    errorId: string,
+    userId?: string
+  ): Promise<{ success: boolean; message: string; error: SyncErrorDTO; retryRun: SyncRunDTO }> {
+    const error = await prisma.syncError.findFirst({
+      where: {
+        id: errorId,
+        organizationId,
+        syncRun: {
+          integrationId,
+        },
+      },
+      include: {
+        syncRun: true,
+      },
+    });
+
+    if (!error) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Sync error not found for this integration", 404);
+    }
+
+    // STRICT RETRY GUARD: Only backend-classified retryable errors can be retried
+    if (!error.retryable) {
+      throw new AppError(
+        ErrorCode.NON_RETRYABLE_ERROR,
+        "Cannot retry non-retryable error. Only transient errors classified as retryable by the backend can be retried.",
+        400
+      );
+    }
+
+    // Spawn a retry sync run
+    const retryRun = await this.createSyncRun(organizationId, integrationId, {
+      direction: (error.syncRun?.direction || "INBOUND") as any,
+      trigger: "MANUAL",
+      entityType: error.entityType || "ALL",
+      status: "RUNNING",
+      jobId: `retry_${error.id}_${Date.now()}`,
+    });
+
+    // Update error state
+    const updatedError = await prisma.syncError.update({
+      where: { id: errorId },
+      data: {
+        retryCount: { increment: 1 },
+        resolved: true,
+        resolvedAt: new Date(),
+      },
+      include: {
+        syncRun: {
+          select: { integrationId: true },
+        },
+      },
+    });
+
+    // Record audit event
+    await recordIntegrationAuditEvent(
+      organizationId,
+      "INTEGRATION_SYNC_ERROR_RETRIED",
+      {
+        integrationId,
+        errorId,
+        syncRunId: error.syncRunId,
+        retryRunId: retryRun.id,
+        record: error.externalId || error.internalId,
+        errorCode: error.errorCode,
+      },
+      userId
+    );
+
+    return {
+      success: true,
+      message: "Sync error retry initiated successfully",
+      error: this.toSyncErrorDTO(updatedError, integrationId),
+      retryRun,
     };
   }
 }

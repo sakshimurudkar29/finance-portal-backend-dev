@@ -340,6 +340,116 @@ const swaggerDefinition = {
           limit: { type: "integer", example: 20 },
         },
       },
+      IntegrationDashboardResponse: {
+        type: "object",
+        required: ["integration", "metrics", "recentFailures", "recentRuns"],
+        properties: {
+          integration: {
+            type: "object",
+            properties: {
+              id: { type: "string", example: "int_hubspot_001" },
+              name: { type: "string", example: "HubSpot CRM" },
+              provider: { type: "string", example: "HUBSPOT" },
+              category: { type: "string", example: "CRM" },
+              status: { type: "string", example: "ACTIVE" },
+              health: { type: "string", enum: ["HEALTHY", "DEGRADED", "UNHEALTHY", "INACTIVE"], example: "HEALTHY" },
+              enabled: { type: "boolean", example: true },
+              lastSyncedAt: { type: "string", format: "date-time", nullable: true },
+              lastSuccessfulSync: { type: "string", format: "date-time", nullable: true },
+              nextScheduledSync: { type: "string", format: "date-time", nullable: true },
+              syncFrequencyMinutes: { type: "integer", example: 60 },
+              errorCount: { type: "integer", example: 0 },
+              errorMessage: { type: "string", nullable: true },
+            },
+          },
+          metrics: {
+            type: "object",
+            properties: {
+              totalRuns: { type: "integer", example: 12 },
+              successfulRuns: { type: "integer", example: 11 },
+              failedRuns: { type: "integer", example: 1 },
+              partialSuccessRuns: { type: "integer", example: 0 },
+              successRate: { type: "number", example: 91.67 },
+              aggregateCounters: {
+                type: "object",
+                properties: {
+                  fetched: { type: "integer", example: 1200 },
+                  created: { type: "integer", example: 950 },
+                  updated: { type: "integer", example: 200 },
+                  skipped: { type: "integer", example: 40 },
+                  failed: { type: "integer", example: 10 },
+                },
+              },
+            },
+          },
+          recentFailures: {
+            type: "array",
+            items: { $ref: "#/components/schemas/SyncErrorResponse" },
+          },
+          recentRuns: {
+            type: "array",
+            items: { $ref: "#/components/schemas/SyncRunResponse" },
+          },
+        },
+      },
+      AllIntegrationsDashboardResponse: {
+        type: "object",
+        required: ["overview", "integrations"],
+        properties: {
+          overview: {
+            type: "object",
+            properties: {
+              totalIntegrations: { type: "integer", example: 5 },
+              activeIntegrations: { type: "integer", example: 4 },
+              healthyIntegrations: { type: "integer", example: 3 },
+              degradedIntegrations: { type: "integer", example: 1 },
+              unhealthyIntegrations: { type: "integer", example: 0 },
+              inactiveIntegrations: { type: "integer", example: 1 },
+              totalRuns: { type: "integer", example: 50 },
+              overallSuccessRate: { type: "number", example: 96.0 },
+              aggregateCounters: {
+                type: "object",
+                properties: {
+                  fetched: { type: "integer", example: 5000 },
+                  created: { type: "integer", example: 4000 },
+                  updated: { type: "integer", example: 800 },
+                  skipped: { type: "integer", example: 150 },
+                  failed: { type: "integer", example: 50 },
+                },
+              },
+            },
+          },
+          integrations: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", example: "int_hubspot_001" },
+                name: { type: "string", example: "HubSpot CRM" },
+                provider: { type: "string", example: "HUBSPOT" },
+                status: { type: "string", example: "ACTIVE" },
+                health: { type: "string", example: "HEALTHY" },
+                enabled: { type: "boolean", example: true },
+                lastSyncedAt: { type: "string", format: "date-time", nullable: true },
+                nextScheduledSync: { type: "string", format: "date-time", nullable: true },
+                errorCount: { type: "integer", example: 0 },
+                totalRuns: { type: "integer", example: 12 },
+                successRate: { type: "number", example: 91.67 },
+              },
+            },
+          },
+        },
+      },
+      RetrySyncErrorResponse: {
+        type: "object",
+        required: ["success", "message", "error", "retryRun"],
+        properties: {
+          success: { type: "boolean", example: true },
+          message: { type: "string", example: "Sync error retry initiated successfully" },
+          error: { $ref: "#/components/schemas/SyncErrorResponse" },
+          retryRun: { $ref: "#/components/schemas/SyncRunResponse" },
+        },
+      },
       CustomerTimelineEvent: {
         type: "object",
         required: ["id", "organizationId", "customerId", "sourceEventId", "idempotencyKey", "eventType", "source", "payloadVersion", "relatedEntityIds", "timestamp", "createdAt", "updatedAt"],

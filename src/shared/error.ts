@@ -42,6 +42,7 @@ export const ErrorCode = {
   INVALID_MAPPING:               "INVALID_MAPPING",
   UNSUPPORTED_TRANSFORMATION:    "UNSUPPORTED_TRANSFORMATION",
   TRANSFORMATION_FAILED:         "TRANSFORMATION_FAILED",
+  NON_RETRYABLE_ERROR:           "NON_RETRYABLE_ERROR",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
