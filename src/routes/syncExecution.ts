@@ -16,7 +16,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { logger } from "../shared/logger";
 import { AppError, ErrorCode } from "../shared/error";
 import { prisma } from "../lib/prisma";
-import { syncQueue, type SyncJobData } from "../services/integration/queue.service";
+import { getSyncQueue, type SyncJobData } from "../services/integration/queue.service";
 
 export const syncExecutionRouter = Router();
 
@@ -183,7 +183,7 @@ syncExecutionRouter.post(
       // integration + entity type within a short window
       const jobName = `sync:${integrationId}:${entityType}`;
 
-      const job = await syncQueue.add(jobName, jobData, {
+      const job = await getSyncQueue().add(jobName, jobData, {
         // Deduplicate: if a job with the same name is already waiting,
         // don't add another one
         jobId: `${integrationId}:${entityType}:${Date.now()}`,
