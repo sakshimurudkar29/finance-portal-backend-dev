@@ -82,15 +82,27 @@ interface StoredIntegrationConfig {
 
 // ── Redis Connection ────────────────────────────────────────────────────────
 
-function parseRedisConnection(): { host: string; port: number } {
+function parseRedisConnection(): {
+  host: string;
+  port: number;
+  password?: string;
+  maxRetriesPerRequest: null;
+  enableReadyCheck: boolean;
+  connectTimeout: number;
+  tls?: { rejectUnauthorized: boolean };
+} {
   const redisUrl = process.env.REDIS_URL;
+
+  let host = "127.0.0.1";
+  let port = 6379;
+  let password: string | undefined;
+
   if (redisUrl) {
     try {
       const url = new URL(redisUrl);
-      return {
-        host: url.hostname || "localhost",
-        port: Number(url.port) || 6379,
-      };
+      host = url.hostname || "localhost";
+      port = Number(url.port) || 6379;
+      password = url.password || undefined;
     } catch {
       logger.warn(
         { redisUrl },
@@ -98,7 +110,18 @@ function parseRedisConnection(): { host: string; port: number } {
       );
     }
   }
-  return { host: "127.0.0.1", port: 6379 };
+
+  return {
+    host,
+    port,
+    ...(password ? { password } : {}),
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    connectTimeout: 5_000,
+    tls: redisUrl?.startsWith("rediss://")
+      ? { rejectUnauthorized: false }
+      : undefined,
+  };
 }
 
 const redisConnection = parseRedisConnection();
@@ -107,23 +130,46 @@ const redisConnection = parseRedisConnection();
 
 export const SYNC_QUEUE_NAME = "integration-sync";
 
-export const syncQueue = new Queue<SyncJobData>(SYNC_QUEUE_NAME, {
-  connection: redisConnection,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: "exponential",
-      delay: 5_000,
-    },
-    removeOnComplete: { count: 200 },
-    removeOnFail: { count: 500 },
-  },
-});
+/**
+ * Lazy-initialized Queue singleton.
+ * Avoids connecting to Redis at module-load time which blocks tests and
+ * causes the "Enqueuing..." hang when Redis is unreachable.
+ */
+let _syncQueue: Queue<SyncJobData> | null = null;
 
-logger.info(
-  { queue: SYNC_QUEUE_NAME, redis: redisConnection },
-  "SyncQueue initialized",
-);
+export function getSyncQueue(): Queue<SyncJobData> {
+  if (!_syncQueue) {
+    if (process.env.NODE_ENV === "test") {
+      throw new Error("SyncQueue is not available in test environment");
+    }
+    _syncQueue = new Queue<SyncJobData>(SYNC_QUEUE_NAME, {
+      connection: redisConnection,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: "exponential",
+          delay: 5_000,
+        },
+        removeOnComplete: { count: 200 },
+        removeOnFail: { count: 500 },
+      },
+    });
+    logger.info(
+      { queue: SYNC_QUEUE_NAME, redis: redisConnection },
+      "SyncQueue initialized (lazy)",
+    );
+  }
+  return _syncQueue;
+}
+
+/** @deprecated Use getSyncQueue() — kept for backward compatibility */
+export const syncQueue = process.env.NODE_ENV !== "test"
+  ? new Proxy({} as Queue<SyncJobData>, {
+      get(_target, prop, receiver) {
+        return Reflect.get(getSyncQueue(), prop, receiver);
+      },
+    })
+  : ({} as Queue<SyncJobData>);
 
 // ── Default Record Normalizer ───────────────────────────────────────────────
 
@@ -533,6 +579,8 @@ export async function closeSyncQueue(): Promise<void> {
     await syncWorker.close();
     logger.info("SyncWorker closed");
   }
-  await syncQueue.close();
-  logger.info("SyncQueue closed");
+  if (_syncQueue) {
+    await _syncQueue.close();
+    logger.info("SyncQueue closed");
+  }
 }
