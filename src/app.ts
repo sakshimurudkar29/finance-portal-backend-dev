@@ -271,6 +271,56 @@ app.get("/health", async (_req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /health/live:
+ *   get:
+ *     tags: [Health]
+ *     summary: Liveness probe
+ *     responses:
+ *       200:
+ *         description: Application process is running and responsive
+ */
+app.get("/health/live", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    service: "zyoris-backend",
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+/**
+ * @openapi
+ * /health/ready:
+ *   get:
+ *     tags: [Health]
+ *     summary: Readiness probe
+ *     responses:
+ *       200:
+ *         description: Application and database are ready to accept traffic
+ *       503:
+ *         description: Database is not ready
+ */
+app.get("/health/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({
+      status: "ok",
+      service: "zyoris-backend",
+      db: "ready",
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(503).json({
+      status: "unhealthy",
+      service: "zyoris-backend",
+      db: "unreachable",
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
 app.use("/auth", authRouter);
 app.use("/organizations", requireAuth, organizationsRouter);
 app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
