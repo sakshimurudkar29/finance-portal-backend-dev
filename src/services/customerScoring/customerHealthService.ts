@@ -13,6 +13,7 @@ import {
   UpdateCustomerScoringConfigInput,
   ScoreCalculationOptions,
   ChannelDecayContribution,
+  ScoreHistoryResult,
 } from "../../types/customerScoring";
 
 export const DEFAULT_MODEL_VERSION = "1.0.0";
@@ -36,6 +37,25 @@ export const DEFAULT_DECAY_LAMBDAS: Record<string, number> = {
   DEFAULT: 0.06,
 };
 
+export const DEFAULT_ACTIVITY_TYPE_WEIGHTS: Record<string, number> = {
+  MEETING: 15,
+  CALL_COMPLETED: 15,
+  CALL: 15,
+  DEAL_WON: 20,
+  DEAL_STAGE_CHANGE: 15,
+  DEAL_CREATED: 15,
+  EMAIL_SENT: 10,
+  EMAIL_REPLIED: 12,
+  EMAIL: 10,
+  WHATSAPP_SENT: 10,
+  WHATSAPP_MESSAGE: 10,
+  WHATSAPP: 10,
+  NOTE_ADDED: 8,
+  TASK_COMPLETED: 8,
+  TIMELINE: 10,
+  DEFAULT: 10,
+};
+
 export const DEFAULT_THRESHOLDS = {
   trendWindowDays: 30,
   trendDeltaThreshold: 3.0,
@@ -46,22 +66,64 @@ export const DEFAULT_THRESHOLDS = {
   },
 };
 
+/**
+ * Parses any date/string input safely, returning null if invalid.
+ * Prevents RangeError: Invalid time value when calling toISOString().
+ */
+export function parseSafeDate(value: any): Date | null {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Resolves intrinsic interaction base weight prior to recency decay.
+ */
+export function getActivityBaseWeight(eventType?: string, channel?: string): number {
+  const normType = (eventType || "").toUpperCase();
+  const normChannel = (channel || "").toUpperCase();
+  return (
+    DEFAULT_ACTIVITY_TYPE_WEIGHTS[normType] ??
+    DEFAULT_ACTIVITY_TYPE_WEIGHTS[normChannel] ??
+    DEFAULT_ACTIVITY_TYPE_WEIGHTS.DEFAULT
+  );
+}
+
 export class CustomerHealthService {
   constructor(private db: PrismaClient = defaultPrisma) {}
 
   /**
-   * Retrieves or creates default scoring configuration for an organization.
+   * Retrieves scoring configuration for an organization, optionally for a specific model version.
+   * If a specific model version is requested and exists, it will be returned to ensure historical reproducibility.
    */
-  async getScoringConfig(organizationId: string): Promise<CustomerScoringConfigDTO> {
-    const config = await this.db.customerScoringConfig.findFirst({
-      where: { organizationId, isActive: true },
-      orderBy: { updatedAt: "desc" },
-    });
+  async getScoringConfig(
+    organizationId: string,
+    requestedModelVersion?: string
+  ): Promise<CustomerScoringConfigDTO> {
+    let config = null;
+
+    if (requestedModelVersion) {
+      config = await this.db.customerScoringConfig.findUnique({
+        where: {
+          organizationId_modelVersion: {
+            organizationId,
+            modelVersion: requestedModelVersion,
+          },
+        },
+      });
+    }
+
+    if (!config) {
+      config = await this.db.customerScoringConfig.findFirst({
+        where: { organizationId, isActive: true },
+        orderBy: { updatedAt: "desc" },
+      });
+    }
 
     if (!config) {
       return {
         organizationId,
-        modelVersion: DEFAULT_MODEL_VERSION,
+        modelVersion: requestedModelVersion || DEFAULT_MODEL_VERSION,
         isActive: true,
         healthWeights: { ...DEFAULT_HEALTH_WEIGHTS },
         decayLambdas: { ...DEFAULT_DECAY_LAMBDAS },
@@ -172,8 +234,8 @@ export class CustomerHealthService {
       throw AppError.notFound("Customer not found in this organization.", ErrorCode.CUSTOMER_NOT_FOUND);
     }
 
-    // 2. Fetch tenant config
-    const config = await this.getScoringConfig(organizationId);
+    // 2. Fetch tenant config (optionally by model version)
+    const config = await this.getScoringConfig(organizationId, options.modelVersion);
 
     // 3. Fetch related customer timeline events (all activities/channels)
     const timelineEvents = await this.db.customerTimelineEvent.findMany({
@@ -246,9 +308,10 @@ export class CustomerHealthService {
     lifecycleFactor.evidence.forEach((e) => evidenceIds.push(e.entityId));
 
     // 6. Aggregate Health Score (Sum of weighted scores normalized by active weights)
-    const totalWeight = factors.reduce((sum, f) => sum + f.weight, 0);
+    const activeFactors = factors.filter((f) => f.weight > 0);
+    const totalWeight = activeFactors.reduce((sum, f) => sum + f.weight, 0);
     const rawAggregate = totalWeight > 0
-      ? factors.reduce((sum, f) => sum + (f.normalizedScore * f.weight), 0) / totalWeight
+      ? activeFactors.reduce((sum, f) => sum + (f.normalizedScore * f.weight), 0) / totalWeight
       : 50;
 
     const healthScore = Math.round(Math.min(100, Math.max(0, rawAggregate)) * 10) / 10;
@@ -341,7 +404,7 @@ export class CustomerHealthService {
       throw AppError.notFound("Customer not found in this organization.", ErrorCode.CUSTOMER_NOT_FOUND);
     }
 
-    const config = await this.getScoringConfig(organizationId);
+    const config = await this.getScoringConfig(organizationId, options.modelVersion);
 
     const timelineEvents = await this.db.customerTimelineEvent.findMany({
       where: { customerId, organizationId },
@@ -350,24 +413,33 @@ export class CustomerHealthService {
     });
 
     // Group activities by channel
-    const channelMap = new Map<string, { count: number; latest: Date | null; activities: any[] }>();
+    const channelMap = new Map<string, { count: number; latest: Date | null; activities: number[] }>();
     const activitiesList: Array<{
       id: string;
       type: string;
       channel?: string;
       occurredAt: Date;
       daysSince: number;
+      initialWeight?: number;
+      decayRate?: number;
       contribution: number;
     }> = [];
     const evidenceIds: string[] = [];
 
     for (const ev of timelineEvents) {
-      const channel = (ev.channel || "TIMELINE").toUpperCase();
-      const occurredAt = ev.timestamp ? new Date(ev.timestamp) : new Date(ev.createdAt);
-      const daysSince = Math.max(0, (calculationTime.getTime() - occurredAt.getTime()) / 86400000);
-      const lambda = config.decayLambdas[channel] ?? config.decayLambdas.DEFAULT ?? DEFAULT_DECAY_LAMBDAS.DEFAULT;
+      const occurredAt = parseSafeDate(ev.timestamp) ?? parseSafeDate(ev.createdAt);
+      if (!occurredAt) continue;
 
-      const baseWeight = 10;
+      const channel = (ev.channel || "TIMELINE").toUpperCase();
+      const normType = (ev.eventType || "").toUpperCase();
+      const daysSince = Math.max(0, (calculationTime.getTime() - occurredAt.getTime()) / 86400000);
+      const lambda =
+        config.decayLambdas[channel] ??
+        config.decayLambdas[normType] ??
+        config.decayLambdas.DEFAULT ??
+        DEFAULT_DECAY_LAMBDAS.DEFAULT;
+
+      const baseWeight = getActivityBaseWeight(ev.eventType, channel);
       const contribution = Math.round(computeDecay(baseWeight, daysSince, lambda) * 100) / 100;
 
       activitiesList.push({
@@ -376,6 +448,8 @@ export class CustomerHealthService {
         channel,
         occurredAt,
         daysSince: Math.round(daysSince * 10) / 10,
+        initialWeight: baseWeight,
+        decayRate: lambda,
         contribution,
       });
 
@@ -411,7 +485,7 @@ export class CustomerHealthService {
 
     const totalDecayed = activitiesList.reduce((sum, a) => sum + a.contribution, 0);
     // Scaled engagement score bounded between 0 and 100
-    const engagementScore = Math.min(100, Math.round((Math.min(100, totalDecayed * 1.5)) * 10) / 10);
+    const engagementScore = Math.min(100, Math.round(Math.min(100, totalDecayed * 1.5) * 10) / 10);
 
     // Trend
     const previousSnapshot = await this.db.customerScoreSnapshot.findFirst({
@@ -452,6 +526,25 @@ export class CustomerHealthService {
       calculationTime
     );
 
+    let snapshotId: string | undefined;
+    if (options.persistSnapshot) {
+      const snapshot = await this.db.customerScoreSnapshot.create({
+        data: {
+          organizationId,
+          customerId,
+          healthScore: engagementScore,
+          engagementScore,
+          trend,
+          trendDelta,
+          modelVersion: config.modelVersion,
+          factors: [recencyFactor, breadthFactor] as any,
+          evidenceReferences: Array.from(new Set(evidenceIds)),
+          calculatedAt: calculationTime,
+        },
+      });
+      snapshotId = snapshot.id;
+    }
+
     return {
       customerId,
       engagementScore,
@@ -463,18 +556,19 @@ export class CustomerHealthService {
       activities: activitiesList.slice(0, 50),
       factors: [recencyFactor, breadthFactor],
       evidenceIds: Array.from(new Set(evidenceIds)),
+      snapshotId,
     };
   }
 
   /**
-   * Retrieves historical score snapshots for a customer.
+   * Retrieves historical score snapshots for a customer with pagination metadata.
    */
   async getScoreHistory(
     organizationId: string,
     customerId: string,
     limit = 20,
     offset = 0
-  ): Promise<{ snapshots: any[]; total: number }> {
+  ): Promise<ScoreHistoryResult> {
     const customer = await this.db.customer.findFirst({
       where: { id: customerId, organizationId },
       select: { id: true },
@@ -496,7 +590,7 @@ export class CustomerHealthService {
       }),
     ]);
 
-    return { snapshots, total };
+    return { snapshots, total, limit, offset };
   }
 
   // ==========================================
@@ -509,7 +603,9 @@ export class CustomerHealthService {
     weight: number,
     now: Date
   ): ScoreFactorDetail {
-    const validEvents = timelineEvents.filter((e) => e.timestamp || e.createdAt);
+    const validEvents = timelineEvents
+      .map((e) => ({ event: e, date: parseSafeDate(e.timestamp) ?? parseSafeDate(e.createdAt) }))
+      .filter((item): item is { event: any; date: Date } => item.date !== null);
 
     if (validEvents.length === 0) {
       return {
@@ -520,28 +616,37 @@ export class CustomerHealthService {
         normalizedScore: 20,
         weight,
         weightedScore: Math.round(20 * weight * 10) / 10,
-        impact: "NEGATIVE",
-        explanation: "No recent customer activity or communication recorded.",
+        impact: weight === 0 ? "NEUTRAL" : "NEGATIVE",
+        explanation: weight === 0
+          ? "Interaction recency factor is disabled (weight = 0)."
+          : "No recent customer activity or communication recorded.",
         evidence: [],
       };
     }
 
-    const latest = validEvents[0];
-    const latestDate = new Date(latest.timestamp ?? latest.createdAt);
+    const { event: latest, date: latestDate } = validEvents[0];
     const daysSince = Math.max(0, (now.getTime() - latestDate.getTime()) / 86400000);
     const channel = (latest.channel || "TIMELINE").toUpperCase();
-    const lambda = decayLambdas[channel] ?? decayLambdas.DEFAULT ?? DEFAULT_DECAY_LAMBDAS.DEFAULT;
+    const normType = (latest.eventType || "").toUpperCase();
+    const lambda =
+      decayLambdas[channel] ??
+      decayLambdas[normType] ??
+      decayLambdas.DEFAULT ??
+      DEFAULT_DECAY_LAMBDAS.DEFAULT;
 
     // Decay formula: 100 * e^(-lambda * daysSince)
     const normalizedScore = Math.round(Math.min(100, Math.max(0, computeDecay(100, daysSince, lambda))) * 10) / 10;
-    const impact = normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 40 ? "NEUTRAL" : "NEGATIVE";
+    const impact = weight === 0
+      ? "NEUTRAL"
+      : normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 40 ? "NEUTRAL" : "NEGATIVE";
 
+    const dateStr = latestDate.toISOString().split("T")[0];
     const evidence: FactorEvidenceReference[] = [
       {
         entityType: "CustomerTimelineEvent",
         entityId: latest.id,
         timestamp: latestDate,
-        description: `Latest interaction via ${channel} on ${latestDate.toISOString().split("T")[0]} (${Math.round(daysSince)} days ago).`,
+        description: `Latest interaction via ${channel} on ${dateStr} (${Math.round(daysSince)} days ago).`,
         metadata: { channel, daysSince: Math.round(daysSince * 10) / 10, eventType: latest.eventType },
       },
     ];
@@ -555,7 +660,9 @@ export class CustomerHealthService {
       weight,
       weightedScore: Math.round(normalizedScore * weight * 10) / 10,
       impact,
-      explanation: `Latest customer interaction was ${Math.round(daysSince)} day(s) ago via ${channel}, yielding a recency score of ${normalizedScore}/100.`,
+      explanation: weight === 0
+        ? `Interaction recency factor is disabled (weight = 0). Latest interaction was ${Math.round(daysSince)} day(s) ago via ${channel}.`
+        : `Latest customer interaction was ${Math.round(daysSince)} day(s) ago via ${channel}, yielding a recency score of ${normalizedScore}/100.`,
       evidence,
     };
   }
@@ -566,13 +673,12 @@ export class CustomerHealthService {
     now: Date
   ): ScoreFactorDetail {
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
-    const recentEvents = timelineEvents.filter((e) => {
-      const d = new Date(e.timestamp ?? e.createdAt);
-      return d >= thirtyDaysAgo;
-    });
+    const recentEvents = timelineEvents
+      .map((e) => ({ event: e, date: parseSafeDate(e.timestamp) ?? parseSafeDate(e.createdAt) }))
+      .filter((item): item is { event: any; date: Date } => item.date !== null && item.date >= thirtyDaysAgo);
 
     const channels = new Set<string>();
-    recentEvents.forEach((e) => {
+    recentEvents.forEach(({ event: e }) => {
       if (e.channel) channels.add(e.channel.toUpperCase());
     });
 
@@ -581,12 +687,14 @@ export class CustomerHealthService {
     const countScore = Math.min(60, recentEvents.length * 10);
     const diversityScore = Math.min(40, channels.size * 20);
     const normalizedScore = Math.min(100, countScore + diversityScore);
-    const impact = normalizedScore >= 60 ? "POSITIVE" : normalizedScore >= 30 ? "NEUTRAL" : "NEGATIVE";
+    const impact = weight === 0
+      ? "NEUTRAL"
+      : normalizedScore >= 60 ? "POSITIVE" : normalizedScore >= 30 ? "NEUTRAL" : "NEGATIVE";
 
-    const evidence: FactorEvidenceReference[] = recentEvents.slice(0, 5).map((e) => ({
+    const evidence: FactorEvidenceReference[] = recentEvents.slice(0, 5).map(({ event: e, date: d }) => ({
       entityType: "CustomerTimelineEvent",
       entityId: e.id,
-      timestamp: e.timestamp ?? e.createdAt,
+      timestamp: d,
       description: `${e.eventType} via ${e.channel || "direct"}`,
       metadata: { eventType: e.eventType, channel: e.channel },
     }));
@@ -600,7 +708,9 @@ export class CustomerHealthService {
       weight,
       weightedScore: Math.round(normalizedScore * weight * 10) / 10,
       impact,
-      explanation: `${recentEvents.length} touchpoints across ${channels.size} channel(s) in the past 30 days.`,
+      explanation: weight === 0
+        ? `Multi-channel engagement breadth is disabled (weight = 0). Recorded ${recentEvents.length} touchpoint(s).`
+        : `${recentEvents.length} touchpoints across ${channels.size} channel(s) in the past 30 days.`,
       evidence,
     };
   }
@@ -616,7 +726,9 @@ export class CustomerHealthService {
         weight,
         weightedScore: Math.round(50 * weight * 10) / 10,
         impact: "NEUTRAL",
-        explanation: "No deals currently associated with this customer.",
+        explanation: weight === 0
+          ? "Deal pipeline health factor is disabled (weight = 0)."
+          : "No deals currently associated with this customer.",
         evidence: [],
       };
     }
@@ -634,7 +746,7 @@ export class CustomerHealthService {
       evidence.push({
         entityType: "Deal",
         entityId: d.id,
-        timestamp: d.updatedAt ?? d.createdAt,
+        timestamp: parseSafeDate(d.updatedAt) ?? parseSafeDate(d.createdAt) ?? undefined,
         description: `Deal '${d.name}' (${d.stage}) - ${d.amount ? `$${d.amount}` : "N/A"}`,
         metadata: { stage: d.stage, amount: d.amount },
       });
@@ -643,7 +755,9 @@ export class CustomerHealthService {
     // Score: Won deals contribute 35 each (max 70), open deals contribute 15 each (max 30), lost deducts 10 each
     const baseScore = 50 + (wonCount * 25) + (openCount * 10) - (lostCount * 15);
     const normalizedScore = Math.min(100, Math.max(10, baseScore));
-    const impact = normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 45 ? "NEUTRAL" : "NEGATIVE";
+    const impact = weight === 0
+      ? "NEUTRAL"
+      : normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 45 ? "NEUTRAL" : "NEGATIVE";
 
     return {
       factorId: "PIPELINE_HEALTH",
@@ -654,7 +768,9 @@ export class CustomerHealthService {
       weight,
       weightedScore: Math.round(normalizedScore * weight * 10) / 10,
       impact,
-      explanation: `${deals.length} deal(s) on record: ${wonCount} won, ${openCount} in progress, ${lostCount} lost.`,
+      explanation: weight === 0
+        ? `Deal pipeline factor is disabled (weight = 0). ${deals.length} deal(s) on record.`
+        : `${deals.length} deal(s) on record: ${wonCount} won, ${openCount} in progress, ${lostCount} lost.`,
       evidence: evidence.slice(0, 5),
     };
   }
@@ -670,7 +786,9 @@ export class CustomerHealthService {
         weight,
         weightedScore: Math.round(60 * weight * 10) / 10,
         impact: "NEUTRAL",
-        explanation: "No invoice records on file for customer or associated company.",
+        explanation: weight === 0
+          ? "Billing health factor is disabled (weight = 0)."
+          : "No invoice records on file for customer or associated company.",
         evidence: [],
       };
     }
@@ -688,7 +806,7 @@ export class CustomerHealthService {
       evidence.push({
         entityType: "Invoice",
         entityId: inv.id,
-        timestamp: inv.createdAt,
+        timestamp: parseSafeDate(inv.createdAt) ?? undefined,
         description: `Invoice ${inv.invoiceNumber || inv.id} (${inv.status}) - ${inv.total ? `$${inv.total}` : ""}`,
         metadata: { status: inv.status, total: inv.total },
       });
@@ -699,7 +817,9 @@ export class CustomerHealthService {
     const paidRatio = paidCount / total;
     const rawScore = (paidRatio * 80) + (pendingCount * 10) - (overdueCount * 30) + 20;
     const normalizedScore = Math.min(100, Math.max(10, Math.round(rawScore)));
-    const impact = normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 50 ? "NEUTRAL" : "NEGATIVE";
+    const impact = weight === 0
+      ? "NEUTRAL"
+      : normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 50 ? "NEUTRAL" : "NEGATIVE";
 
     return {
       factorId: "BILLING_HEALTH",
@@ -710,7 +830,9 @@ export class CustomerHealthService {
       weight,
       weightedScore: Math.round(normalizedScore * weight * 10) / 10,
       impact,
-      explanation: `${paidCount}/${total} invoices paid on time, ${overdueCount} overdue.`,
+      explanation: weight === 0
+        ? `Billing health factor is disabled (weight = 0). ${paidCount}/${total} invoices paid on time.`
+        : `${paidCount}/${total} invoices paid on time, ${overdueCount} overdue.`,
       evidence: evidence.slice(0, 5),
     };
   }
@@ -745,13 +867,15 @@ export class CustomerHealthService {
     }
 
     const normalizedScore = Math.max(10, lifecycleBase - dncPenalty);
-    const impact = normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 45 ? "NEUTRAL" : "NEGATIVE";
+    const impact = weight === 0
+      ? "NEUTRAL"
+      : normalizedScore >= 70 ? "POSITIVE" : normalizedScore >= 45 ? "NEUTRAL" : "NEGATIVE";
 
     const evidence: FactorEvidenceReference[] = [
       {
         entityType: "Customer",
         entityId: customer.id,
-        timestamp: customer.updatedAt ?? customer.createdAt,
+        timestamp: parseSafeDate(customer.updatedAt) ?? parseSafeDate(customer.createdAt) ?? undefined,
         description: `Customer lifecycle state: ${customer.lifecycleState}, doNotContact: ${customer.doNotContact ? "TRUE" : "FALSE"}`,
         metadata: {
           lifecycleState: customer.lifecycleState,
@@ -770,7 +894,9 @@ export class CustomerHealthService {
       weight,
       weightedScore: Math.round(normalizedScore * weight * 10) / 10,
       impact,
-      explanation: `Customer is in '${customer.lifecycleState}' lifecycle state${customer.doNotContact ? " with active doNotContact restriction" : ""}.`,
+      explanation: weight === 0
+        ? `Lifecycle factor is disabled (weight = 0). Current state: '${customer.lifecycleState}'.`
+        : `Customer is in '${customer.lifecycleState}' lifecycle state${customer.doNotContact ? " with active doNotContact restriction" : ""}.`,
       evidence,
     };
   }
@@ -784,11 +910,19 @@ export class CustomerHealthService {
 
     let totalDecayed = 0;
     for (const ev of timelineEvents) {
+      const occurredAt = parseSafeDate(ev.timestamp) ?? parseSafeDate(ev.createdAt);
+      if (!occurredAt) continue;
+
       const channel = (ev.channel || "TIMELINE").toUpperCase();
-      const occurredAt = ev.timestamp ? new Date(ev.timestamp) : new Date(ev.createdAt);
+      const normType = (ev.eventType || "").toUpperCase();
       const daysSince = Math.max(0, (now.getTime() - occurredAt.getTime()) / 86400000);
-      const lambda = decayLambdas[channel] ?? decayLambdas.DEFAULT ?? DEFAULT_DECAY_LAMBDAS.DEFAULT;
-      totalDecayed += computeDecay(10, daysSince, lambda);
+      const lambda =
+        decayLambdas[channel] ??
+        decayLambdas[normType] ??
+        decayLambdas.DEFAULT ??
+        DEFAULT_DECAY_LAMBDAS.DEFAULT;
+      const baseWeight = getActivityBaseWeight(ev.eventType, channel);
+      totalDecayed += computeDecay(baseWeight, daysSince, lambda);
     }
 
     return Math.min(100, Math.round(totalDecayed * 1.5 * 10) / 10);

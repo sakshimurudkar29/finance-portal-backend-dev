@@ -62,6 +62,8 @@ export interface CustomerEngagementScoreResult {
     channel?: string;
     occurredAt: Date;
     daysSince: number;
+    initialWeight?: number;
+    decayRate?: number;
     contribution: number;
   }>;
   factors: ScoreFactorDetail[];
@@ -109,6 +111,15 @@ export interface UpdateCustomerScoringConfigInput {
 
 export interface ScoreCalculationOptions {
   now?: Date;
+  modelVersion?: string;
   persistSnapshot?: boolean;
   forceRecalculate?: boolean;
 }
+
+export interface ScoreHistoryResult {
+  snapshots: any[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+

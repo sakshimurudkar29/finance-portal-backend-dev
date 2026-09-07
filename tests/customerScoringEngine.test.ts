@@ -1,4 +1,9 @@
-﻿import { CustomerHealthService, DEFAULT_HEALTH_WEIGHTS, DEFAULT_DECAY_LAMBDAS } from "../src/services/customerScoring/customerHealthService";
+import {
+  CustomerHealthService,
+  DEFAULT_HEALTH_WEIGHTS,
+  DEFAULT_DECAY_LAMBDAS,
+  DEFAULT_THRESHOLDS,
+} from "../src/services/customerScoring/customerHealthService";
 import { AppError } from "../src/shared/error";
 
 describe("Customer Health & Engagement Scoring Engine Unit Tests", () => {
@@ -129,6 +134,52 @@ describe("Customer Health & Engagement Scoring Engine Unit Tests", () => {
       expect(result.factors).toHaveLength(5);
       const recency = result.factors.find((f) => f.factorId === "RECENCY_DECAY");
       expect(recency?.explanation).toContain("No recent customer activity");
+    });
+
+    it("should provide evidence array on every factor and permit evidence: [] without fabricating fake entities when no underlying records exist", async () => {
+      const now = new Date("2026-09-08T00:00:00.000Z");
+
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_no_records",
+        organizationId: org1,
+        name: "No Records Customer",
+        lifecycleState: "ACTIVE",
+        doNotContact: false,
+        deals: [],
+      });
+
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([]);
+      mockDb.invoice.findMany.mockResolvedValue([]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+      mockDb.customerScoreSnapshot.create.mockResolvedValue({ id: "snap_no_records" });
+
+      const result = await service.calculateCustomerHealth(org1, "cust_no_records", { now });
+
+      // Requirement: Every factor must have an evidence array defined (never undefined or null)
+      expect(result.factors).toHaveLength(5);
+      for (const factor of result.factors) {
+        expect(Array.isArray(factor.evidence)).toBe(true);
+      }
+
+      // Truthful explainability: empty evidence [] when there are genuinely no underlying records (no fake Deal/Invoice IDs)
+      const recency = result.factors.find((f) => f.factorId === "RECENCY_DECAY");
+      const breadth = result.factors.find((f) => f.factorId === "ENGAGEMENT_BREADTH");
+      const pipeline = result.factors.find((f) => f.factorId === "PIPELINE_HEALTH");
+      const billing = result.factors.find((f) => f.factorId === "BILLING_HEALTH");
+      const lifecycle = result.factors.find((f) => f.factorId === "LIFECYCLE_CONSENT");
+
+      expect(recency?.evidence).toEqual([]);
+      expect(breadth?.evidence).toEqual([]);
+      expect(pipeline?.evidence).toEqual([]);
+      expect(billing?.evidence).toEqual([]);
+
+      // Lifecycle factor references the existing canonical Customer record
+      expect(lifecycle?.evidence).toHaveLength(1);
+      expect(lifecycle?.evidence[0].entityType).toBe("Customer");
+      expect(lifecycle?.evidence[0].entityId).toBe("cust_no_records");
+
+      // Aggregate evidence references contain the canonical customer without any fabricated IDs
+      expect(result.evidenceIds).toEqual(["cust_no_records"]);
     });
 
     it("should penalize score when customer is CHURNED and has active doNotContact restriction", async () => {
@@ -281,6 +332,198 @@ describe("Customer Health & Engagement Scoring Engine Unit Tests", () => {
       const history = await service.getScoreHistory(org1, "cust_1", 10, 0);
       expect(history.total).toBe(2);
       expect(history.snapshots).toHaveLength(2);
+      expect(history.limit).toBe(10);
+      expect(history.offset).toBe(0);
+    });
+  });
+
+  describe("Edge Cases & Hardening", () => {
+    it("should handle malformed, invalid, and null timestamps in timeline events without crashing", async () => {
+      const now = new Date("2026-09-08T00:00:00.000Z");
+
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_malformed_time",
+        organizationId: org1,
+        name: "Customer With Malformed Timestamps",
+        lifecycleState: "ACTIVE",
+        doNotContact: false,
+        deals: [],
+      });
+
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([
+        {
+          id: "ev_bad_1",
+          eventType: "EMAIL_SENT",
+          channel: "EMAIL",
+          timestamp: "invalid-date-string",
+          createdAt: null,
+        },
+        {
+          id: "ev_bad_2",
+          eventType: "CALL_COMPLETED",
+          channel: "CALL",
+          timestamp: null,
+          createdAt: undefined,
+        },
+        {
+          id: "ev_valid",
+          eventType: "CALL_COMPLETED",
+          channel: "CALL",
+          timestamp: new Date("2026-09-06T00:00:00.000Z"),
+          createdAt: new Date("2026-09-06T00:00:00.000Z"),
+        },
+      ]);
+      mockDb.invoice.findMany.mockResolvedValue([]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+      mockDb.customerScoreSnapshot.create.mockResolvedValue({ id: "snap_safe" });
+
+      const result = await service.calculateCustomerHealth(org1, "cust_malformed_time", { now });
+
+      expect(result.healthScore).toBeGreaterThanOrEqual(0);
+      const recency = result.factors.find((f) => f.factorId === "RECENCY_DECAY");
+      expect(recency).toBeDefined();
+      expect(recency?.evidence[0]?.entityId).toBe("ev_valid");
+    });
+
+    it("should clamp future event timestamps so daysSince does not go negative", async () => {
+      const now = new Date("2026-09-08T00:00:00.000Z");
+      const futureDate = new Date("2026-09-10T00:00:00.000Z"); // 2 days in future
+
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_future",
+        organizationId: org1,
+        name: "Future Activity Customer",
+        lifecycleState: "ACTIVE",
+        deals: [],
+      });
+
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([
+        {
+          id: "ev_future",
+          eventType: "MEETING",
+          channel: "MEETING",
+          timestamp: futureDate,
+        },
+      ]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+
+      const result = await service.calculateCustomerEngagement(org1, "cust_future", { now });
+
+      expect(result.activities[0].daysSince).toBe(0);
+      expect(result.channelBreakdown[0].daysSinceLatest).toBe(0);
+      expect(result.activities[0].initialWeight).toBe(15); // MEETING has 15 base weight
+    });
+
+    it("should handle zero-weight scoring factors cleanly with NEUTRAL impact", async () => {
+      const now = new Date("2026-09-08T00:00:00.000Z");
+
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_zero_weight",
+        organizationId: org1,
+        name: "Zero Weight Test Customer",
+        lifecycleState: "ACTIVE",
+        deals: [],
+      });
+
+      mockDb.customerScoringConfig.findFirst.mockResolvedValue({
+        id: "conf_zero",
+        organizationId: org1,
+        modelVersion: "1.0.0",
+        isActive: true,
+        healthWeights: {
+          RECENCY_DECAY: 0,
+          ENGAGEMENT_BREADTH: 0.5,
+          PIPELINE_HEALTH: 0.5,
+          BILLING_HEALTH: 0,
+          LIFECYCLE_CONSENT: 0,
+        },
+        decayLambdas: { ...DEFAULT_DECAY_LAMBDAS },
+        thresholds: { ...DEFAULT_THRESHOLDS },
+      });
+
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([]);
+      mockDb.invoice.findMany.mockResolvedValue([]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+      mockDb.customerScoreSnapshot.create.mockResolvedValue({ id: "snap_zero" });
+
+      const result = await service.calculateCustomerHealth(org1, "cust_zero_weight", { now });
+
+      const recency = result.factors.find((f) => f.factorId === "RECENCY_DECAY");
+      expect(recency?.weight).toBe(0);
+      expect(recency?.impact).toBe("NEUTRAL");
+      expect(recency?.explanation).toContain("disabled");
+    });
+
+    it("should resolve specific model version when requested in options", async () => {
+      const now = new Date("2026-09-08T00:00:00.000Z");
+
+      mockDb.customer.findFirst.mockResolvedValue({
+        id: "cust_v2",
+        organizationId: org1,
+        name: "V2 Customer",
+        lifecycleState: "ACTIVE",
+        deals: [],
+      });
+
+      mockDb.customerScoringConfig.findUnique = jest.fn().mockResolvedValue({
+        id: "conf_v2",
+        organizationId: org1,
+        modelVersion: "2.1.0",
+        isActive: false,
+        healthWeights: {
+          RECENCY_DECAY: 0.5,
+          ENGAGEMENT_BREADTH: 0.5,
+        },
+        decayLambdas: { ...DEFAULT_DECAY_LAMBDAS },
+        thresholds: { ...DEFAULT_THRESHOLDS },
+      });
+
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([]);
+      mockDb.invoice.findMany.mockResolvedValue([]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+      mockDb.customerScoreSnapshot.create.mockResolvedValue({ id: "snap_v2" });
+
+      const result = await service.calculateCustomerHealth(org1, "cust_v2", {
+        now,
+        modelVersion: "2.1.0",
+      });
+
+      expect(mockDb.customerScoringConfig.findUnique).toHaveBeenCalledWith({
+        where: {
+          organizationId_modelVersion: {
+            organizationId: org1,
+            modelVersion: "2.1.0",
+          },
+        },
+      });
+      expect(result.modelVersion).toBe("2.1.0");
+    });
+
+    it("should produce deterministic reproducible results given the same timestamp and inputs", async () => {
+      const pointInTime = new Date("2026-08-01T12:00:00.000Z");
+
+      const customerRecord = {
+        id: "cust_det",
+        organizationId: org1,
+        name: "Deterministic Customer",
+        lifecycleState: "ACTIVE",
+        deals: [{ id: "d_won", stage: "WON", amount: 25000, updatedAt: pointInTime }],
+      };
+
+      mockDb.customer.findFirst.mockResolvedValue(customerRecord);
+      mockDb.customerTimelineEvent.findMany.mockResolvedValue([
+        { id: "e1", eventType: "MEETING", channel: "MEETING", timestamp: pointInTime },
+      ]);
+      mockDb.invoice.findMany.mockResolvedValue([]);
+      mockDb.customerScoreSnapshot.findFirst.mockResolvedValue(null);
+      mockDb.customerScoreSnapshot.create.mockResolvedValue({ id: "snap_det" });
+
+      const run1 = await service.calculateCustomerHealth(org1, "cust_det", { now: pointInTime, persistSnapshot: false });
+      const run2 = await service.calculateCustomerHealth(org1, "cust_det", { now: pointInTime, persistSnapshot: false });
+
+      expect(run1.healthScore).toBe(run2.healthScore);
+      expect(run1.tier).toBe(run2.tier);
+      expect(run1.factors).toEqual(run2.factors);
     });
   });
 

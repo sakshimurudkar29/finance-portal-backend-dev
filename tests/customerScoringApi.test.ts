@@ -47,6 +47,8 @@ describe("Customer Health & Engagement Scoring REST API Integration Tests", () =
       return null;
     });
     jest.spyOn(prisma.invoice, "findMany").mockResolvedValue([]);
+    jest.spyOn(prisma.customerScoringConfig, "findUnique").mockResolvedValue(null);
+    jest.spyOn(prisma.customerScoringConfig, "findFirst").mockResolvedValue(null);
   });
 
   describe("Authentication and Organization Context", () => {
@@ -222,6 +224,54 @@ describe("Customer Health & Engagement Scoring REST API Integration Tests", () =
       expect(res.status).toBe(200);
       expect(res.body.total).toBe(1);
       expect(res.body.snapshots).toHaveLength(1);
+      expect(res.body.limit).toBe(10);
+      expect(res.body.offset).toBe(0);
+    });
+
+    it("should return 404 when querying score history for customer in another organization", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValue(null);
+
+      const res = await request(app)
+        .get("/api/customers/cust_score_1/health/history")
+        .set("Authorization", `Bearer ${tokenOrgB}`);
+
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe("GET /api/customers/:id/engagement/history", () => {
+    it("should return paginated engagement score history", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValue({ id: "cust_score_1" } as any);
+      jest.spyOn(prisma.customerScoreSnapshot, "findMany").mockResolvedValue([
+        { id: "snap_eng_1", engagementScore: 92, calculatedAt: new Date() } as any,
+      ]);
+      jest.spyOn(prisma.customerScoreSnapshot, "count").mockResolvedValue(1);
+
+      const res = await request(app)
+        .get("/api/customers/cust_score_1/engagement/history?limit=5&offset=0")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(1);
+      expect(res.body.snapshots[0].engagementScore).toBe(92);
+    });
+  });
+
+  describe("Query Parameters & Deterministic Options", () => {
+    it("should accept asOf and modelVersion query params for historical calculation", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValue(sampleCustomer as any);
+      jest.spyOn(prisma.customerScoringConfig, "findFirst").mockResolvedValue(null);
+      jest.spyOn(prisma.customerTimelineEvent, "findMany").mockResolvedValue([]);
+      jest.spyOn(prisma.customerScoreSnapshot, "findFirst").mockResolvedValue(null);
+
+      const res = await request(app)
+        .get("/api/customers/cust_score_1/health?asOf=2026-08-01T00:00:00.000Z&persist=false&modelVersion=1.0.0")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.customerId).toBe("cust_score_1");
+      expect(res.body.modelVersion).toBe("1.0.0");
+      expect(new Date(res.body.calculatedAt).toISOString()).toBe("2026-08-01T00:00:00.000Z");
     });
   });
 });

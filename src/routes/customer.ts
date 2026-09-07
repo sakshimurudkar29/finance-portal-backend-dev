@@ -173,6 +173,12 @@ const updateScoringConfigSchema = z.object({
   }).optional(),
 });
 
+const scoringQuerySchema = z.object({
+  asOf: z.string().optional(),
+  persist: z.enum(["true", "false"]).optional(),
+  modelVersion: z.string().optional(),
+});
+
 // =====================
 // Endpoints
 // =====================
@@ -794,19 +800,57 @@ customerRouter.patch("/:id/ownership", async (req: Request, res: Response, next:
 // Customer Health & Engagement Scoring Routes
 // ==========================================
 
+/**
+ * @openapi
+ * /api/customers/scoring/config:
+ *   get:
+ *     tags: [Customer Scoring]
+ *     summary: Get scoring model configuration and weights for organization
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: modelVersion
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Current active scoring configuration
+ */
 customerRouter.get("/scoring/config", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
     if (!user.organizationId) {
       return next(AppError.badRequest("Organization ID missing"));
     }
-    const config = await customerHealthService.getScoringConfig(user.organizationId);
+    const modelVersion = req.query.modelVersion ? String(req.query.modelVersion) : undefined;
+    const config = await customerHealthService.getScoringConfig(user.organizationId, modelVersion);
     return res.json(config);
   } catch (err) {
     return next(err);
   }
 });
 
+/**
+ * @openapi
+ * /api/customers/scoring/config:
+ *   put:
+ *     tags: [Customer Scoring]
+ *     summary: Update scoring weights, decay lambdas, and thresholds
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Updated scoring configuration
+ *       400:
+ *         description: Invalid weights or decay parameters
+ */
 customerRouter.put("/scoring/config", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
@@ -821,6 +865,39 @@ customerRouter.put("/scoring/config", async (req: Request, res: Response, next: 
   }
 });
 
+/**
+ * @openapi
+ * /api/customers/{id}/health:
+ *   get:
+ *     tags: [Customer Scoring]
+ *     summary: Calculate explainable Customer Health Score
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: asOf
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: persist
+ *         schema:
+ *           type: string
+ *           enum: [true, false]
+ *       - in: query
+ *         name: modelVersion
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Explainable health score with factor breakdowns and evidence references
+ *       404:
+ *         description: Customer not found
+ */
 customerRouter.get("/:id/health", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
@@ -828,13 +905,43 @@ customerRouter.get("/:id/health", async (req: Request, res: Response, next: Next
       return next(AppError.badRequest("Organization ID missing"));
     }
     const { id } = req.params;
-    const result = await customerHealthService.calculateCustomerHealth(user.organizationId, id);
+    const query = scoringQuerySchema.parse(req.query);
+
+    const asOfDate = query.asOf ? new Date(query.asOf) : undefined;
+    const now = asOfDate && !isNaN(asOfDate.getTime()) ? asOfDate : undefined;
+    const persistSnapshot = query.persist ? query.persist === "true" : undefined;
+
+    const result = await customerHealthService.calculateCustomerHealth(user.organizationId, id, {
+      now,
+      persistSnapshot,
+      modelVersion: query.modelVersion,
+    });
     return res.json(result);
   } catch (err) {
     return next(err);
   }
 });
 
+/**
+ * @openapi
+ * /api/customers/{id}/health/calculate:
+ *   post:
+ *     tags: [Customer Scoring]
+ *     summary: Force recalculation of health score and persist a historical snapshot
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Recalculated score with new persisted snapshot ID
+ *       404:
+ *         description: Customer not found
+ */
 customerRouter.post("/:id/health/calculate", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
@@ -852,6 +959,34 @@ customerRouter.post("/:id/health/calculate", async (req: Request, res: Response,
   }
 });
 
+/**
+ * @openapi
+ * /api/customers/{id}/engagement:
+ *   get:
+ *     tags: [Customer Scoring]
+ *     summary: Get relationship and engagement score with channel recency decay
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: asOf
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: modelVersion
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Engagement score with channel decay breakdown and activity contributions
+ *       404:
+ *         description: Customer not found
+ */
 customerRouter.get("/:id/engagement", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
@@ -859,14 +994,98 @@ customerRouter.get("/:id/engagement", async (req: Request, res: Response, next: 
       return next(AppError.badRequest("Organization ID missing"));
     }
     const { id } = req.params;
-    const result = await customerHealthService.calculateCustomerEngagement(user.organizationId, id);
+    const query = scoringQuerySchema.parse(req.query);
+
+    const asOfDate = query.asOf ? new Date(query.asOf) : undefined;
+    const now = asOfDate && !isNaN(asOfDate.getTime()) ? asOfDate : undefined;
+
+    const result = await customerHealthService.calculateCustomerEngagement(user.organizationId, id, {
+      now,
+      modelVersion: query.modelVersion,
+    });
     return res.json(result);
   } catch (err) {
     return next(err);
   }
 });
 
+/**
+ * @openapi
+ * /api/customers/{id}/health/history:
+ *   get:
+ *     tags: [Customer Scoring]
+ *     summary: Get paginated historical score snapshots for customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *           default: 0
+ *     responses:
+ *       200:
+ *         description: Historical snapshots list with trend and factors
+ *       404:
+ *         description: Customer not found
+ */
 customerRouter.get("/:id/health/history", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const { id } = req.params;
+    const limit = req.query.limit ? Math.min(100, Math.max(1, Number(req.query.limit))) : 20;
+    const offset = req.query.offset ? Math.max(0, Number(req.query.offset)) : 0;
+    const result = await customerHealthService.getScoreHistory(user.organizationId, id, limit, offset);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/engagement/history:
+ *   get:
+ *     tags: [Customer Scoring]
+ *     summary: Get paginated historical engagement score snapshots for customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *           default: 0
+ *     responses:
+ *       200:
+ *         description: Historical snapshots list with engagement scores
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id/engagement/history", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
     if (!user.organizationId) {
