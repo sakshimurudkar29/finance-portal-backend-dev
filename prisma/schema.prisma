@@ -272,6 +272,8 @@ model Organization {
   customers              Customer[]
   customerMergeAudits    CustomerMergeAudit[]
   crmUpdateProposals     CrmUpdateProposal[]
+  customerScoreSnapshots CustomerScoreSnapshot[]
+  customerScoringConfigs CustomerScoringConfig[]
 }
 
 model Company {
@@ -2987,6 +2989,7 @@ model Customer {
   mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedCustomers    Customer[]             @relation("MergedCustomers")
   mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
+  scoreSnapshots     CustomerScoreSnapshot[]
 
   metadata           Json?
   createdAt          DateTime               @default(now())
@@ -3064,4 +3067,45 @@ model CrmUpdateProposal {
 
   @@index([organizationId])
   @@index([targetEntityType, targetEntityId])
+}
+
+model CustomerScoreSnapshot {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  customerId         String
+  customer           Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  healthScore        Float
+  engagementScore    Float
+  trend              String       @default("NEW") // INCREASING, DECREASING, STABLE, NEW
+  trendDelta         Float        @default(0.0)
+  modelVersion       String       @default("1.0.0")
+  factors            Json
+  evidenceReferences Json?
+
+  calculatedAt       DateTime     @default(now())
+  createdAt          DateTime     @default(now())
+
+  @@index([organizationId, customerId, calculatedAt(sort: Desc)])
+  @@index([organizationId, calculatedAt])
+}
+
+model CustomerScoringConfig {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  modelVersion   String       @default("1.0.0")
+  isActive       Boolean      @default(true)
+  healthWeights  Json
+  decayLambdas   Json
+  thresholds     Json?
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, modelVersion])
+  @@index([organizationId, isActive])
 }

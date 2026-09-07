@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { customerService } from "../services/customerService";
+import { customerHealthService } from "../services/customerScoring/customerHealthService";
 import {
   resolveCustomerIdentity,
   preflightCustomerIdentity,
@@ -154,6 +155,22 @@ const updateCustomerOwnershipSchema = z.object({
   ownerId: z.string().optional().nullable(),
   team: z.string().optional().nullable(),
   accountPlan: z.string().optional().nullable(),
+});
+
+const updateScoringConfigSchema = z.object({
+  modelVersion: z.string().optional(),
+  isActive: z.boolean().optional(),
+  healthWeights: z.record(z.number().min(0)).optional(),
+  decayLambdas: z.record(z.number().min(0)).optional(),
+  thresholds: z.object({
+    trendWindowDays: z.number().int().positive().optional(),
+    trendDeltaThreshold: z.number().positive().optional(),
+    tiers: z.object({
+      excellent: z.number().min(0).max(100).optional(),
+      good: z.number().min(0).max(100).optional(),
+      atRisk: z.number().min(0).max(100).optional(),
+    }).optional(),
+  }).optional(),
 });
 
 // =====================
@@ -767,6 +784,98 @@ customerRouter.patch("/:id/ownership", async (req: Request, res: Response, next:
     const { id } = req.params;
     const input = updateCustomerOwnershipSchema.parse(req.body);
     const result = await customerService.updateCustomerOwnership(user.organizationId, id, input);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ==========================================
+// Customer Health & Engagement Scoring Routes
+// ==========================================
+
+customerRouter.get("/scoring/config", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const config = await customerHealthService.getScoringConfig(user.organizationId);
+    return res.json(config);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.put("/scoring/config", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const input = updateScoringConfigSchema.parse(req.body);
+    const updated = await customerHealthService.updateScoringConfig(user.organizationId, input);
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.get("/:id/health", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const { id } = req.params;
+    const result = await customerHealthService.calculateCustomerHealth(user.organizationId, id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.post("/:id/health/calculate", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const { id } = req.params;
+    const result = await customerHealthService.calculateCustomerHealth(user.organizationId, id, {
+      persistSnapshot: true,
+      forceRecalculate: true,
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.get("/:id/engagement", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const { id } = req.params;
+    const result = await customerHealthService.calculateCustomerEngagement(user.organizationId, id);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+customerRouter.get("/:id/health/history", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+    const { id } = req.params;
+    const limit = req.query.limit ? Math.min(100, Math.max(1, Number(req.query.limit))) : 20;
+    const offset = req.query.offset ? Math.max(0, Number(req.query.offset)) : 0;
+    const result = await customerHealthService.getScoreHistory(user.organizationId, id, limit, offset);
     return res.json(result);
   } catch (err) {
     return next(err);
