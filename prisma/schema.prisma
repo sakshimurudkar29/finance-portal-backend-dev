@@ -319,6 +319,7 @@ model Company {
   customers      Customer[]
 
   @@index([organizationId])
+  @@index([organizationId, name])
 }
 
 model OrganizationMembership {
@@ -573,6 +574,7 @@ model Deal {
   invoices              Invoice[]
 
   @@index([customerId])
+  @@index([organizationId, name])
 }
 
 model Project {
@@ -1411,6 +1413,7 @@ model Contact {
 
   @@index([email]) //@@unique([email, organizationId])
   @@index([organizationId])
+  @@index([organizationId, name])
   @@index([companyId])
 }
 
@@ -3004,6 +3007,7 @@ model Customer {
   @@unique([organizationId, normalizedPhone])
   @@unique([organizationId, externalSystem, externalId])
   @@index([organizationId])
+  @@index([organizationId, name])
   @@index([organizationId, lifecycleState])
   @@index([organizationId, canonicalType])
   @@index([organizationId, ownerId])

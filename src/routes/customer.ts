@@ -3,6 +3,7 @@ import { z } from "zod";
 import { customerService } from "../services/customerService";
 import { customerHealthService } from "../services/customerScoring/customerHealthService";
 import { customerEnrichmentService } from "../services/customerEnrichment/customerEnrichmentService";
+import { customerSearchService } from "../services/customerSearch/customerSearchService";
 import {
   resolveCustomerIdentity,
   preflightCustomerIdentity,
@@ -1249,6 +1250,82 @@ customerRouter.get("/:id/enrichment/status", async (req: Request, res: Response,
       id
     );
     return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const searchCustomersQuerySchema = z.object({
+  q: z.string().optional().default(""),
+  types: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+  cursor: z.string().optional(),
+});
+
+/**
+ * @openapi
+ * /api/customers/search:
+ *   get:
+ *     tags: [Customer]
+ *     summary: Universal customer search across canonical data, CRM records, and communications
+ *     description: Provides tenant-safe, ranked, paginated search across customers, companies, contacts, deals, timeline events, and communication metadata with exact identifier matching, fuzzy matching, and highlighted match fields.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *         description: Search query keyword or identifier (max 200 chars)
+ *       - in: query
+ *         name: types
+ *         schema:
+ *           type: string
+ *         description: Comma-separated list of scopes (customer, company, contact, deal, timeline, communication)
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *           default: 20
+ *         description: Maximum number of results to return
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: Base64 pagination cursor from previous response
+ *     responses:
+ *       200:
+ *         description: Ranked, paginated search results
+ *       400:
+ *         description: Validation error or invalid cursor
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       403:
+ *         description: Organization context required
+ */
+customerRouter.get("/search", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.forbidden("This action requires an organisation context."));
+    }
+
+    const parsed = searchCustomersQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return next(AppError.badRequest("Invalid search parameters", parsed.error.format()));
+    }
+
+    const { q, types, limit, cursor } = parsed.data;
+    const response = await customerSearchService.search(user.organizationId, {
+      q,
+      types: types ? types.split(",").map((s) => s.trim()) : undefined,
+      limit,
+      cursor,
+    });
+
+    return res.json(response);
   } catch (err) {
     return next(err);
   }
