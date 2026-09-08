@@ -39,6 +39,7 @@ import { prisma } from "./lib/prisma";
 import { openApiSpec } from "./docs/swagger";
 import { employeeRouter } from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
+import { workspaceRouter } from "./routes/workspace";
 import { emailRouter } from "./routes/email";
 import { payslipRouter } from "./routes/hr/payslip";
 import { reportingRouter } from "./routes/finance/reporting";
@@ -435,7 +436,8 @@ app.use(
 
 app.use("/finance/reports", reportingRouter);
 
-app.use('/tasks', requireAuth, taskRouter)
+app.use('/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/workspace', requireAuth, requireOrganization, workspaceRouter)
 app.use('/notes', requireAuth, requireOrganization, noteRouter)
 app.use('/settings', requireAuth, requireOrganization, settingRouter)
 app.use('/templates', requireAuth, requireOrganization, templateRouter)
