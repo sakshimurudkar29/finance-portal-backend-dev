@@ -274,6 +274,7 @@ model Organization {
   crmUpdateProposals     CrmUpdateProposal[]
   customerScoreSnapshots CustomerScoreSnapshot[]
   customerScoringConfigs CustomerScoringConfig[]
+  customerEnrichmentFields CustomerEnrichmentField[]
 }
 
 model Company {
@@ -417,6 +418,7 @@ model User {
   ownedCustomers                Customer[]               @relation("CustomerOwner")
   customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
+  overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
 
   @@index([organizationId])
 }
@@ -2990,6 +2992,7 @@ model Customer {
   mergedCustomers    Customer[]             @relation("MergedCustomers")
   mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
   scoreSnapshots     CustomerScoreSnapshot[]
+  enrichmentFields   CustomerEnrichmentField[]
 
   metadata           Json?
   createdAt          DateTime               @default(now())
@@ -3108,4 +3111,34 @@ model CustomerScoringConfig {
 
   @@unique([organizationId, modelVersion])
   @@index([organizationId, isActive])
+}
+
+model CustomerEnrichmentField {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  customerId       String
+  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  fieldName        String
+  fieldValue       String?
+  provider         String
+  confidence       Float        @default(1.0)
+
+  isUserOverride   Boolean      @default(false)
+  userOverriddenAt DateTime?
+  overriddenById   String?
+  overriddenBy     User?        @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+
+  fetchedAt        DateTime     @default(now())
+  expiresAt        DateTime
+
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@unique([organizationId, customerId, fieldName])
+  @@index([organizationId, customerId])
+  @@index([organizationId, expiresAt])
+  @@index([customerId, isUserOverride])
 }

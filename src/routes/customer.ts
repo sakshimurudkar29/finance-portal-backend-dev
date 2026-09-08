@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { customerService } from "../services/customerService";
 import { customerHealthService } from "../services/customerScoring/customerHealthService";
+import { customerEnrichmentService } from "../services/customerEnrichment/customerEnrichmentService";
 import {
   resolveCustomerIdentity,
   preflightCustomerIdentity,
@@ -64,6 +65,12 @@ const updateCustomerSchema = z.object({
   accountPlan: z.string().optional().nullable(),
   preferences: z.record(z.any()).optional().nullable(),
   metadata: z.record(z.any()).optional().nullable(),
+});
+
+const enrichmentRefreshSchema = z.object({
+  provider: z.string().optional(),
+  force: z.boolean().optional(),
+  fields: z.array(z.string()).optional(),
 });
 
 const listCustomerSchema = z.object({
@@ -1103,6 +1110,152 @@ customerRouter.get("/:id/engagement/history", async (req: Request, res: Response
 
 /**
  * @openapi
+ * /api/customers/{id}/enrichment/refresh:
+ *   post:
+ *     tags: [Customer Enrichment]
+ *     summary: Refresh enrichment for a customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               provider:
+ *                 type: string
+ *                 description: Optional provider identifier
+ *               force:
+ *                 type: boolean
+ *                 description: If true, re-fetches even fresh fields
+ *               fields:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 description: Explicit list of fields to refresh
+ *     responses:
+ *       200:
+ *         description: Refresh outcome including updated fields, user overrides skipped, and field details
+ *       400:
+ *         description: Bad request or validation error
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Customer not found
+ *       502:
+ *         description: Enrichment provider failure
+ *       504:
+ *         description: Enrichment provider timeout
+ */
+customerRouter.post("/:id/enrichment/refresh", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const body = enrichmentRefreshSchema.parse(req.body || {});
+    const result = await customerEnrichmentService.refreshCustomerEnrichment(
+      user.organizationId,
+      id,
+      body
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/enrichment-status:
+ *   get:
+ *     tags: [Customer Enrichment]
+ *     summary: Get enrichment freshness and provenance status for a customer
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Enrichment freshness details per field and overall summary
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id/enrichment-status", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const result = await customerEnrichmentService.getCustomerEnrichmentStatus(
+      user.organizationId,
+      id
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/customers/{id}/enrichment/status:
+ *   get:
+ *     tags: [Customer Enrichment]
+ *     summary: Alias for enrichment-status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Enrichment freshness details per field and overall summary
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Customer not found
+ */
+customerRouter.get("/:id/enrichment/status", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) {
+      return next(AppError.badRequest("Organization ID missing"));
+    }
+
+    const { id } = req.params;
+    const result = await customerEnrichmentService.getCustomerEnrichmentStatus(
+      user.organizationId,
+      id
+    );
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
  * /api/customers/{id}:
  *   get:
  *     tags: [Customer]
@@ -1190,7 +1343,7 @@ customerRouter.patch("/:id", async (req: Request, res: Response, next: NextFunct
 
     const { id } = req.params;
     const input = updateCustomerSchema.parse(req.body);
-    const updated = await customerService.updateCustomer(user.organizationId, id, input);
+    const updated = await customerService.updateCustomer(user.organizationId, id, input, user.userId);
     return res.json(updated);
   } catch (err) {
     return next(err);
