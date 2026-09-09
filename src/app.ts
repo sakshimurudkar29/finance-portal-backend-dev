@@ -39,6 +39,7 @@ import { prisma } from "./lib/prisma";
 import { openApiSpec } from "./docs/swagger";
 import { employeeRouter } from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
+import { workspaceRouter } from "./routes/workspace";
 import { emailRouter } from "./routes/email";
 import { payslipRouter } from "./routes/hr/payslip";
 import { reportingRouter } from "./routes/finance/reporting";
@@ -97,7 +98,6 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
-import { workspaceRouter } from "./routes/workspace";
 
 const app = express();
 const selfOrigins = new Set([
@@ -272,6 +272,56 @@ app.get("/health", async (_req, res, next) => {
   }
 });
 
+/**
+ * @openapi
+ * /health/live:
+ *   get:
+ *     tags: [Health]
+ *     summary: Liveness probe
+ *     responses:
+ *       200:
+ *         description: Application process is running and responsive
+ */
+app.get("/health/live", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    service: "zyoris-backend",
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+/**
+ * @openapi
+ * /health/ready:
+ *   get:
+ *     tags: [Health]
+ *     summary: Readiness probe
+ *     responses:
+ *       200:
+ *         description: Application and database are ready to accept traffic
+ *       503:
+ *         description: Database is not ready
+ */
+app.get("/health/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({
+      status: "ok",
+      service: "zyoris-backend",
+      db: "ready",
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(503).json({
+      status: "unhealthy",
+      service: "zyoris-backend",
+      db: "unreachable",
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
 app.use("/auth", authRouter);
 app.use("/organizations", requireAuth, organizationsRouter);
 app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
@@ -386,7 +436,8 @@ app.use(
 
 app.use("/finance/reports", reportingRouter);
 
-app.use('/tasks', requireAuth, taskRouter)
+app.use('/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/workspace', requireAuth, requireOrganization, workspaceRouter)
 app.use('/notes', requireAuth, requireOrganization, noteRouter)
 app.use('/settings', requireAuth, requireOrganization, settingRouter)
 app.use('/templates', requireAuth, requireOrganization, templateRouter)
