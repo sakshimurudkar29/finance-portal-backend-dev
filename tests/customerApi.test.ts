@@ -49,6 +49,8 @@ describe("Customer REST API Integration Tests", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) => cb(prisma));
+    jest.spyOn(prisma.customerEnrichmentField, "upsert").mockResolvedValue({} as any);
+    jest.spyOn(prisma.customerEnrichmentField, "findMany").mockResolvedValue([]);
     jest.spyOn(prisma.user, "findUnique").mockImplementation(async ({ where }: any) => {
       if (where.id === "user_alpha_1") {
         return { id: "user_alpha_1", isActive: true, isSuspended: false, organizationId: orgA } as any;
