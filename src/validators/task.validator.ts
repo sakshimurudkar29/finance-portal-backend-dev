@@ -15,6 +15,7 @@ export const createTaskSchema = z.object({
   reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
   dependsOnIds: z.array(z.string()).optional(),
   workspaceId: z.string().optional(),
+  parentTaskId: z.string().nullable().optional(),
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
@@ -29,6 +30,9 @@ export const listTasksQuerySchema = z.object({
   projectId: z.string().optional(),
   search: z.string().optional(),
   workspaceId: z.string().optional(),
+  parentTaskId: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20).optional(),
 });
 
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
@@ -47,6 +51,7 @@ export const updateTaskSchema = z.object({
   reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
   dependsOnIds: z.array(z.string()).optional(),
   workspaceId: z.string().optional(),
+  parentTaskId: z.string().nullable().optional(),
 });
 
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
@@ -69,7 +74,79 @@ export const bulkUpdateTasksSchema = z.object({
   leadId: z.string().nullable().optional(),
   dealId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
+  parentTaskId: z.string().nullable().optional(),
 });
 
 export type BulkUpdateTasksInput = z.infer<typeof bulkUpdateTasksSchema>;
+
+// ────────────────────────────────────────────────────────────────────────────
+// Comments Schemas
+// ────────────────────────────────────────────────────────────────────────────
+export const createCommentSchema = z.object({
+  content: z
+    .string({ required_error: "Comment content is required" })
+    .trim()
+    .min(1, "Comment content cannot be empty")
+    .max(10000, "Comment content cannot exceed 10,000 characters"),
+});
+
+export type CreateCommentInput = z.infer<typeof createCommentSchema>;
+
+export const updateCommentSchema = z.object({
+  content: z
+    .string({ required_error: "Comment content is required" })
+    .trim()
+    .min(1, "Comment content cannot be empty")
+    .max(10000, "Comment content cannot exceed 10,000 characters"),
+});
+
+export type UpdateCommentInput = z.infer<typeof updateCommentSchema>;
+
+export const listCommentsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20).optional(),
+});
+
+export type ListCommentsQuery = z.infer<typeof listCommentsQuerySchema>;
+
+// ────────────────────────────────────────────────────────────────────────────
+// Subtasks Schemas
+// ────────────────────────────────────────────────────────────────────────────
+export const createSubtaskSchema = createTaskSchema;
+export type CreateSubtaskInput = z.infer<typeof createSubtaskSchema>;
+
+export const updateSubtaskSchema = updateTaskSchema;
+export type UpdateSubtaskInput = z.infer<typeof updateSubtaskSchema>;
+
+export const listSubtasksQuerySchema = listTasksQuerySchema;
+export type ListSubtasksQuery = z.infer<typeof listSubtasksQuerySchema>;
+
+// ────────────────────────────────────────────────────────────────────────────
+// Dependencies Schemas
+// ────────────────────────────────────────────────────────────────────────────
+export const createDependencySchema = z.object({
+  dependencyId: z.string({ required_error: "Dependency task ID is required" }).min(1, "Dependency ID cannot be empty").optional(),
+  dependsOnTaskId: z.string().min(1).optional(),
+  targetTaskId: z.string().min(1).optional(),
+}).refine(
+  (data) => Boolean(data.dependencyId || data.dependsOnTaskId || data.targetTaskId),
+  {
+    message: "Dependency task ID is required (use dependencyId or dependsOnTaskId)",
+    path: ["dependencyId"],
+  }
+);
+
+export type CreateDependencyInput = z.infer<typeof createDependencySchema>;
+
+// ────────────────────────────────────────────────────────────────────────────
+// Activity Timeline Schemas
+// ────────────────────────────────────────────────────────────────────────────
+export const listActivityQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20).optional(),
+  type: z.string().optional(),
+});
+
+export type ListActivityQuery = z.infer<typeof listActivityQuerySchema>;
+
 

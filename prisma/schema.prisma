@@ -410,6 +410,8 @@ model User {
   refreshTokens                 RefreshToken[]
   savedLeadFilters              SavedFilter[]
   assignedTasks                 Task[]                   @relation("TaskAssignedTo")
+  taskComments                  TaskComment[]            @relation("TaskCommentAuthor")
+  taskActivities                TaskActivity[]           @relation("TaskActivityActor")
   assignedWhatsAppConversations WhatsAppConversation[]   @relation("WhatsAppAssignedTo")
   createdCalls                  Call[]                   @relation("CallCreatedBy")
   createdCallNotes              CallNote[]               @relation("CallNoteCreatedBy")
@@ -1471,9 +1473,14 @@ model Task {
   dealId         String?
   deal           Deal?            @relation(fields: [dealId], references: [id])
   projectId      String?
+  parentTaskId   String?
+  parentTask     Task?            @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks       Task[]           @relation("TaskSubtasks")
   reminders      TaskReminder[]
   dependsOn      TaskDependency[] @relation("DependentTask")
   dependencies   TaskDependency[] @relation("DependencyTask")
+  comments       TaskComment[]
+  activities     TaskActivity[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1481,6 +1488,7 @@ model Task {
   @@index([organizationId])
   @@index([assignedToId])
   @@index([status])
+  @@index([parentTaskId])
 }
 
 model TaskReminder {
@@ -1505,6 +1513,38 @@ model TaskDependency {
   createdAt DateTime @default(now())
 
   @@unique([dependentId, dependencyId])
+}
+
+model TaskComment {
+  id             String   @id @default(cuid())
+  taskId         String
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId       String
+  author         User     @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  content        String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+model TaskActivity {
+  id             String   @id @default(cuid())
+  taskId         String
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorId        String?
+  actor          User?    @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  type           String   // TASK_CREATED, TASK_ASSIGNED, TASK_UNASSIGNED, STATUS_CHANGED, PRIORITY_CHANGED, DUE_DATE_CHANGED, COMMENT_ADDED, COMMENT_UPDATED, COMMENT_DELETED, SUBTASK_CREATED, SUBTASK_UPDATED, SUBTASK_DELETED, DEPENDENCY_ADDED, DEPENDENCY_REMOVED
+  oldValue       String?
+  newValue       String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([taskId])
+  @@index([actorId])
+  @@index([createdAt])
 }
 
 // Personal notes shown in the Notes workspace. Notes are isolated by both
