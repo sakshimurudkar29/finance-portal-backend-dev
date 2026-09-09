@@ -1,4 +1,4 @@
-﻿-- CreateTable
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "CustomerScoreSnapshot" (
     "id" TEXT NOT NULL,
     "organizationId" TEXT NOT NULL,
