@@ -10,7 +10,7 @@ export const workspaceRouter = express.Router();
  * /workspace/tasks/bulk-update:
  *   post:
  *     tags: [Workspace Tasks]
- *     summary: Bulk update selected tasks (1 to 100 tasks) in a single request with per-task reporting
+ *     summary: Bulk update selected tasks (1 to 20 tasks) in a single request with per-task reporting
  *     description: |
  *       Allows FE-2 to update status, priority, assignee, due dates or related fields across multiple
  *       selected tasks in one single API request. Validates organization ownership, workspace context,
@@ -30,7 +30,7 @@ export const workspaceRouter = express.Router();
  *                 items:
  *                   type: string
  *                 minItems: 1
- *                 maxItems: 100
+ *                 maxItems: 20
  *                 example: ["task-1", "task-2", "task-3"]
  *               update:
  *                 type: object
