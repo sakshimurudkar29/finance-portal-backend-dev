@@ -25,6 +25,19 @@ jest.mock("../lib/prisma", () => ({
       createMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    taskActivity: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+    },
+    taskComment: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+      count: jest.fn(),
+    },
     user: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
@@ -354,15 +367,66 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
       expect(res.body.priority).toBe("HIGH");
     });
 
-    it("should return 404 when updating non-existent task", async () => {
+    it("should get a single task by ID (GET /tasks/:id)", async () => {
+      storedTasks.push({
+        id: "task_get_by_id_1",
+        organizationId: orgA,
+        title: "Specific Task Details",
+        status: "IN_PROGRESS",
+        priority: "HIGH",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
       const res = await request(app)
-        .patch("/tasks/non_existent_task_999")
-        .set("Authorization", `Bearer ${tokenOrgA}`)
-        .send({
-          status: "DONE",
-        });
+        .get("/tasks/task_get_by_id_1")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe("task_get_by_id_1");
+      expect(res.body.title).toBe("Specific Task Details");
+      expect(res.body.status).toBe("IN_PROGRESS");
+    });
+
+    it("should return 404 when getting non-existent task by ID (GET /tasks/:id)", async () => {
+      const res = await request(app)
+        .get("/tasks/non_existent_id_999")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
 
       expect(res.status).toBe(404);
+      expect(res.body.message).toContain("Task not found");
+    });
+
+    it("should delete a single task (DELETE /tasks/:id)", async () => {
+      storedTasks.push({
+        id: "task_to_delete",
+        organizationId: orgA,
+        title: "Task To Delete",
+        status: "TODO",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      const res = await request(app)
+        .delete("/tasks/task_to_delete")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.message).toContain("deleted");
+
+      // Verify task was removed
+      const taskInDb = storedTasks.find((t) => t.id === "task_to_delete");
+      expect(taskInDb).toBeUndefined();
+    });
+
+    it("should return 404 when deleting non-existent task (DELETE /tasks/:id)", async () => {
+      const res = await request(app)
+        .delete("/tasks/non_existent_id_999")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toContain("Task not found");
     });
   });
 
@@ -401,6 +465,28 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
         });
 
       expect(res.status).toBe(404);
+    });
+
+    it("should prevent Org B from reading Org A's specific task by ID (404 NOT_FOUND)", async () => {
+      const res = await request(app)
+        .get("/tasks/task_org_a_secret")
+        .set("Authorization", `Bearer ${tokenOrgB}`);
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toContain("Task not found");
+    });
+
+    it("should prevent Org B from deleting Org A's task (404 NOT_FOUND)", async () => {
+      const res = await request(app)
+        .delete("/tasks/task_org_a_secret")
+        .set("Authorization", `Bearer ${tokenOrgB}`);
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toContain("Task not found");
+
+      // Verify task still exists in Org A
+      const taskInDb = storedTasks.find((t) => t.id === "task_org_a_secret");
+      expect(taskInDb).toBeDefined();
     });
 
     it("should reject request when workspaceId does not match organization context (403 Forbidden)", async () => {

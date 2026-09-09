@@ -424,6 +424,8 @@ app.use(
 app.use("/finance/reports", reportingRouter);
 
 app.use('/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/api/v1/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/api/tasks', requireAuth, requireOrganization, taskRouter)
 app.use('/workspace', requireAuth, requireOrganization, workspaceRouter)
 app.use('/notes', requireAuth, requireOrganization, noteRouter)
 app.use('/settings', requireAuth, requireOrganization, settingRouter)
