@@ -252,6 +252,8 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
     next(err);
   }
 });
+
+/**
  *                 totalRequested:
  *                   type: integer
  *                   example: 3
