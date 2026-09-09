@@ -98,7 +98,6 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
-import { workspaceRouter } from "./routes/workspace";
 
 const app = express();
 const selfOrigins = new Set([

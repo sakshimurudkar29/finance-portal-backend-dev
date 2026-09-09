@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
+import { TaskService } from "../services/task.service";
+import { bulkUpdateTasksSchema } from "../validators/task.validator";
 
 export const workspaceRouter = Router();
 
