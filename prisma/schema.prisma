@@ -3009,12 +3009,7 @@ model Customer {
   mergedInto      Customer?            @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedCustomers Customer[]           @relation("MergedCustomers")
   mergeAudits     CustomerMergeAudit[] @relation("SurvivorMerges")
-  isMerged           Boolean                @default(false)
-  mergedIntoId       String?
-  mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedCustomers    Customer[]             @relation("MergedCustomers")
-  mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
-  scoreSnapshots     CustomerScoreSnapshot[]
+  scoreSnapshots  CustomerScoreSnapshot[]
   enrichmentFields   CustomerEnrichmentField[]
 
   metadata  Json?
@@ -3325,6 +3320,8 @@ model PageRevision {
 
   @@index([pageId, createdAt])
   @@index([organizationId])
+}
+
 model CustomerScoreSnapshot {
   id                 String       @id @default(cuid())
   organizationId     String
