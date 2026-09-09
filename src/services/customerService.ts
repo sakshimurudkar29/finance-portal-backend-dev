@@ -20,6 +20,7 @@ import {
   formatCustomerDTO,
 } from "./customerResolutionService";
 import { lifecycleTimelineProducer } from "./timeline/producers/lifecycle.producer";
+import { customerEnrichmentService } from "./customerEnrichment/customerEnrichmentService";
 
 export class CustomerService {
   constructor(private db: PrismaClient = defaultPrisma) {}
@@ -289,7 +290,8 @@ export class CustomerService {
   async updateCustomer(
     organizationId: string,
     customerId: string,
-    input: UpdateCustomerInput
+    input: UpdateCustomerInput,
+    userId?: string
   ): Promise<CustomerDTO> {
     const existing = await this.db.customer.findFirst({
       where: { id: customerId, organizationId },
@@ -411,6 +413,17 @@ export class CustomerService {
           input.lifecycleState,
           new Date()
         ).catch(e => console.error("Lifecycle timeline event failed:", e));
+      }
+
+      // Mark user-corrected fields in CustomerEnrichmentField to protect from provider overwrites
+      if (Object.keys(input).length > 0) {
+        await customerEnrichmentService.markUserOverrides(
+          organizationId,
+          customerId,
+          input,
+          userId,
+          this.db
+        ).catch((e) => console.error("Enrichment markUserOverrides failed:", e));
       }
 
       return formatCustomerDTO(updated);
@@ -894,6 +907,33 @@ export class CustomerService {
         // Optional
       }
 
+      // Reconcile and repoint customer enrichment fields
+      try {
+        await customerEnrichmentService.repointEnrichmentOnMerge(
+          tx,
+          organizationId,
+          survivorId,
+          loserIds
+        );
+      } catch (err) {
+        console.error("Enrichment repointing during merge failed:", err);
+      }
+
+      // If fieldOverrides were explicitly supplied in merge, record them as user overrides
+      if (input.fieldOverrides && Object.keys(input.fieldOverrides).length > 0) {
+        try {
+          await customerEnrichmentService.markUserOverrides(
+            organizationId,
+            survivorId,
+            input.fieldOverrides,
+            userId,
+            tx
+          );
+        } catch (err) {
+          console.error("Enrichment markUserOverrides during merge failed:", err);
+        }
+      }
+
       // 5. Update Survivor Customer Record
       const updatedSurvivor = await tx.customer.update({
         where: { id: survivorId },
@@ -1065,7 +1105,8 @@ export class CustomerService {
       doNotContact?: boolean;
       importantDates?: Record<string, any> | null;
       preferences?: Record<string, any> | null;
-    }
+    },
+    userId?: string
   ): Promise<any> {
     const existing = await this.db.customer.findFirst({
       where: { id: customerId, organizationId },
@@ -1095,6 +1136,16 @@ export class CustomerService {
         ...(input.preferences !== undefined && { preferences: input.preferences as any }),
       },
     });
+
+    if (Object.keys(input).length > 0) {
+      await customerEnrichmentService.markUserOverrides(
+        organizationId,
+        customerId,
+        input,
+        userId,
+        this.db
+      ).catch((e) => console.error("Enrichment markUserOverrides failed:", e));
+    }
 
     return {
       customerId: updated.id,

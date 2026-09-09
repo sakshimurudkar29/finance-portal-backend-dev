@@ -272,6 +272,9 @@ model Organization {
   customers              Customer[]
   customerMergeAudits    CustomerMergeAudit[]
   crmUpdateProposals     CrmUpdateProposal[]
+  customerScoreSnapshots CustomerScoreSnapshot[]
+  customerScoringConfigs CustomerScoringConfig[]
+  customerEnrichmentFields CustomerEnrichmentField[]
 }
 
 model Company {
@@ -316,6 +319,7 @@ model Company {
   customers      Customer[]
 
   @@index([organizationId])
+  @@index([organizationId, name])
 }
 
 model OrganizationMembership {
@@ -415,6 +419,7 @@ model User {
   ownedCustomers                Customer[]               @relation("CustomerOwner")
   customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
+  overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
 
   @@index([organizationId])
 }
@@ -569,6 +574,7 @@ model Deal {
   invoices              Invoice[]
 
   @@index([customerId])
+  @@index([organizationId, name])
 }
 
 model Project {
@@ -1407,6 +1413,7 @@ model Contact {
 
   @@index([email]) //@@unique([email, organizationId])
   @@index([organizationId])
+  @@index([organizationId, name])
   @@index([companyId])
 }
 
@@ -2987,6 +2994,8 @@ model Customer {
   mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedCustomers    Customer[]             @relation("MergedCustomers")
   mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
+  scoreSnapshots     CustomerScoreSnapshot[]
+  enrichmentFields   CustomerEnrichmentField[]
 
   metadata           Json?
   createdAt          DateTime               @default(now())
@@ -2998,6 +3007,7 @@ model Customer {
   @@unique([organizationId, normalizedPhone])
   @@unique([organizationId, externalSystem, externalId])
   @@index([organizationId])
+  @@index([organizationId, name])
   @@index([organizationId, lifecycleState])
   @@index([organizationId, canonicalType])
   @@index([organizationId, ownerId])
@@ -3064,4 +3074,75 @@ model CrmUpdateProposal {
 
   @@index([organizationId])
   @@index([targetEntityType, targetEntityId])
+}
+
+model CustomerScoreSnapshot {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  customerId         String
+  customer           Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  healthScore        Float
+  engagementScore    Float
+  trend              String       @default("NEW") // INCREASING, DECREASING, STABLE, NEW
+  trendDelta         Float        @default(0.0)
+  modelVersion       String       @default("1.0.0")
+  factors            Json
+  evidenceReferences Json?
+
+  calculatedAt       DateTime     @default(now())
+  createdAt          DateTime     @default(now())
+
+  @@index([organizationId, customerId, calculatedAt(sort: Desc)])
+  @@index([organizationId, calculatedAt])
+}
+
+model CustomerScoringConfig {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  modelVersion   String       @default("1.0.0")
+  isActive       Boolean      @default(true)
+  healthWeights  Json
+  decayLambdas   Json
+  thresholds     Json?
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, modelVersion])
+  @@index([organizationId, isActive])
+}
+
+model CustomerEnrichmentField {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  customerId       String
+  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  fieldName        String
+  fieldValue       String?
+  provider         String
+  confidence       Float        @default(1.0)
+
+  isUserOverride   Boolean      @default(false)
+  userOverriddenAt DateTime?
+  overriddenById   String?
+  overriddenBy     User?        @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+
+  fetchedAt        DateTime     @default(now())
+  expiresAt        DateTime
+
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@unique([organizationId, customerId, fieldName])
+  @@index([organizationId, customerId])
+  @@index([organizationId, expiresAt])
+  @@index([customerId, isUserOverride])
 }
