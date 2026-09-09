@@ -3311,3 +3311,4 @@ model PageRevision {
   @@index([pageId, createdAt])
   @@index([organizationId])
 }
+
