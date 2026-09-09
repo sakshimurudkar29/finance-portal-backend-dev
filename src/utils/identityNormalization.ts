@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Normalizes an email address for consistent identity resolution and storage.
  * - Trims whitespace
  * - Converts to lower case
