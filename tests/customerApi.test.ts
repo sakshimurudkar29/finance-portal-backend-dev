@@ -48,6 +48,9 @@ describe("Customer REST API Integration Tests", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) => cb(prisma));
+    jest.spyOn(prisma.customerEnrichmentField, "upsert").mockResolvedValue({} as any);
+    jest.spyOn(prisma.customerEnrichmentField, "findMany").mockResolvedValue([]);
     jest.spyOn(prisma.user, "findUnique").mockImplementation(async ({ where }: any) => {
       if (where.id === "user_alpha_1") {
         return { id: "user_alpha_1", isActive: true, isSuspended: false, organizationId: orgA } as any;
@@ -257,6 +260,202 @@ describe("Customer REST API Integration Tests", () => {
       expect(res.body.lifecycleState).toBe("ACTIVE");
       expect(res.body.matchReasons).toContain("EMAIL_MATCH");
       expect(res.body.matchReasons).toContain("EXTERNAL_ID_MATCH");
+    });
+  });
+
+  describe("POST /api/customers/preflight", () => {
+    it("should return preflight decision allow_create when no candidate exists", async () => {
+      jest.spyOn(prisma.customer, "findMany").mockResolvedValueOnce([]);
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post("/api/customers/preflight")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          email: "brandnew@corp.com",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.action).toBe("allow_create");
+      expect(res.body.matched).toBe(false);
+    });
+
+    it("should return preflight decision link_existing when high-confidence candidate exists", async () => {
+      jest.spyOn(prisma.customer, "findMany").mockResolvedValueOnce([sampleCustomer] as any);
+
+      const res = await request(app)
+        .post("/api/customers/preflight")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          email: "bruce@wayne.com",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.action).toBe("link_existing");
+      expect(res.body.matched).toBe(true);
+      expect(res.body.recommendedCustomerId).toBe("cust_api_1");
+    });
+  });
+
+  describe("POST /api/customers/:id/merge", () => {
+    it("should merge duplicate customer and return updated customer with audit record", async () => {
+      const loserCustomer = {
+        ...sampleCustomer,
+        id: "cust_loser_99",
+        name: "Bruce Duplicate",
+        email: "bruce.alt@wayne.com",
+      };
+
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce(sampleCustomer as any);
+      jest.spyOn(prisma.customer, "findMany").mockResolvedValueOnce([loserCustomer] as any);
+      jest.spyOn(prisma.deal, "updateMany").mockResolvedValueOnce({ count: 1 });
+      jest.spyOn(prisma.customer, "update").mockResolvedValueOnce({
+        ...sampleCustomer,
+        name: "Bruce Wayne Merged",
+      } as any);
+      jest.spyOn(prisma.customer, "updateMany").mockResolvedValueOnce({ count: 1 });
+      jest.spyOn(prisma.customerMergeAudit, "create").mockResolvedValueOnce({
+        id: "audit_api_1",
+        organizationId: orgA,
+        survivorId: "cust_api_1",
+        loserIds: ["cust_loser_99"],
+        fieldOverrides: null,
+        changes: [],
+        repointedCounts: { deals: 1, contacts: 0, leads: 0, timelineEvents: 0, graphNodes: 0 },
+        mergedById: "user_alpha_1",
+        mergedBy: { id: "user_alpha_1", name: "Admin Alpha", email: "alpha@test.com" },
+        createdAt: new Date(),
+      } as any);
+
+      const res = await request(app)
+        .post("/api/customers/cust_api_1/merge")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          loserIds: ["cust_loser_99"],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.customer.id).toBe("cust_api_1");
+      expect(res.body.audit.survivorId).toBe("cust_api_1");
+      expect(res.body.audit.loserIds).toContain("cust_loser_99");
+    });
+
+    it("should reject self-merge with 400", async () => {
+      const res = await request(app)
+        .post("/api/customers/cust_api_1/merge")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          loserIds: ["cust_api_1"],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("CUSTOMER_SELF_MERGE");
+    });
+  });
+
+  describe("GET /api/customers/:id/merge-audit", () => {
+    it("should get merge audit history for a customer", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce(sampleCustomer as any);
+      jest.spyOn(prisma.customerMergeAudit, "findMany").mockResolvedValueOnce([
+        {
+          id: "audit_api_1",
+          organizationId: orgA,
+          survivorId: "cust_api_1",
+          loserIds: ["cust_loser_99"],
+          fieldOverrides: null,
+          changes: [],
+          repointedCounts: { deals: 1, contacts: 0, leads: 0, timelineEvents: 0, graphNodes: 0 },
+          mergedById: "user_alpha_1",
+          mergedBy: { id: "user_alpha_1", name: "Admin Alpha", email: "alpha@test.com" },
+          createdAt: new Date(),
+        },
+      ] as any);
+
+      const res = await request(app)
+        .get("/api/customers/cust_api_1/merge-audit")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body[0].survivorId).toBe("cust_api_1");
+    });
+  });
+
+  describe("Customer Preferences & Ownership Endpoints", () => {
+    it("GET /api/customers/:id/preferences should return preferences DTO", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce({
+        ...sampleCustomer,
+        language: "en",
+        timezone: "America/New_York",
+        preferredChannel: "EMAIL",
+        consentStatus: "OPTED_IN",
+        doNotContact: false,
+        importantDates: null,
+        preferences: { promo: true },
+      } as any);
+
+      const res = await request(app)
+        .get("/api/customers/cust_api_1/preferences")
+        .set("Authorization", `Bearer ${tokenOrgA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.language).toBe("en");
+      expect(res.body.timezone).toBe("America/New_York");
+      expect(res.body.doNotContact).toBe(false);
+    });
+
+    it("PATCH /api/customers/:id/preferences should update preferences", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce(sampleCustomer as any);
+      jest.spyOn(prisma.customer, "update").mockResolvedValueOnce({
+        ...sampleCustomer,
+        language: "fr",
+        timezone: "Europe/Paris",
+        preferredChannel: "WHATSAPP",
+        consentStatus: "OPTED_IN",
+        doNotContact: false,
+      } as any);
+
+      const res = await request(app)
+        .patch("/api/customers/cust_api_1/preferences")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          language: "fr",
+          timezone: "Europe/Paris",
+          preferredChannel: "WHATSAPP",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.language).toBe("fr");
+      expect(res.body.preferredChannel).toBe("WHATSAPP");
+    });
+
+    it("PATCH /api/customers/:id/ownership should update owner and team", async () => {
+      jest.spyOn(prisma.customer, "findFirst").mockResolvedValueOnce(sampleCustomer as any);
+      jest.spyOn(prisma.user, "findFirst").mockResolvedValueOnce({
+        id: "user_alpha_1",
+        organizationId: orgA,
+      } as any);
+      jest.spyOn(prisma.customer, "update").mockResolvedValueOnce({
+        ...sampleCustomer,
+        ownerId: "user_alpha_1",
+        team: "Global Sales",
+        accountPlan: "TIER_1",
+        owner: { id: "user_alpha_1", name: "Admin Alpha", email: "alpha@test.com" },
+      } as any);
+
+      const res = await request(app)
+        .patch("/api/customers/cust_api_1/ownership")
+        .set("Authorization", `Bearer ${tokenOrgA}`)
+        .send({
+          ownerId: "user_alpha_1",
+          team: "Global Sales",
+          accountPlan: "TIER_1",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ownerId).toBe("user_alpha_1");
+      expect(res.body.team).toBe("Global Sales");
+      expect(res.body.accountPlan).toBe("TIER_1");
     });
   });
 });

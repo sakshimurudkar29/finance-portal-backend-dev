@@ -1,9 +1,11 @@
 // ────────────────────────────────────────────────────────────────────────────
-// integrationLogs.ts — Audit History & Error Monitoring Routes (D7)
+// integrationLogs.ts — Audit History, Error Monitoring & Dashboard Stats
+//                       Routes (D7 + D11)
 // ────────────────────────────────────────────────────────────────────────────
 //
-// GET /integrations/logs    — Paginated sync run history
-// GET /integrations/errors  — Paginated sync error records
+// GET /integrations/stats   — Aggregate dashboard statistics  (D11)
+// GET /integrations/logs    — Paginated sync run history       (D7)
+// GET /integrations/errors  — Paginated sync error records     (D7)
 //
 // Mounted at /integrations in app.ts, protected by requireAuth + requireOrganization.
 // ────────────────────────────────────────────────────────────────────────────
@@ -15,9 +17,10 @@ import { AppError, ErrorCode } from "../shared/error";
 import {
   getSyncLogs,
   getSyncErrors,
+  getDashboardStats,
   type SyncLogFilters,
   type SyncErrorFilters,
-} from "../services/integration/integrationAudit.service";
+} from "../services/integration/integrationLogsService";
 
 export const integrationLogsRouter = Router();
 
@@ -53,6 +56,162 @@ const SYNC_DIRECTIONS: readonly SyncDirection[] = [
 const SYNC_TRIGGERS: readonly SyncTrigger[] = [
   "MANUAL", "SCHEDULED", "WEBHOOK", "SYSTEM",
 ] as const;
+
+// ────────────────────────────────────────────────────────────────────────────
+// GET /stats — Aggregate Dashboard Statistics (D11)
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /integrations/stats:
+ *   get:
+ *     tags:
+ *       - Integration Monitoring
+ *     summary: Get aggregate dashboard statistics
+ *     description: |
+ *       Returns aggregate sync run and error statistics for the authenticated
+ *       organization. Designed for the D11 operational monitoring dashboard.
+ *       Optionally scoped to a single integration via the `integrationId` query
+ *       parameter.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: integrationId
+ *         schema:
+ *           type: string
+ *         description: Optional integration ID to scope stats to a single integration
+ *     responses:
+ *       200:
+ *         description: Aggregate dashboard statistics
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required:
+ *                 - success
+ *                 - data
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   required:
+ *                     - totalRuns
+ *                     - totalSuccessful
+ *                     - totalFailed
+ *                     - totalPartialSuccess
+ *                     - totalRunning
+ *                     - totalPending
+ *                     - totalCancelled
+ *                     - totalErrors
+ *                     - unresolvedErrors
+ *                     - activeIntegrations
+ *                     - totalRecordsSynced
+ *                     - totalRecordsFailed
+ *                     - failureRate
+ *                     - lastSyncAt
+ *                   properties:
+ *                     totalRuns:
+ *                       type: integer
+ *                       description: Total sync runs recorded
+ *                       example: 142
+ *                     totalSuccessful:
+ *                       type: integer
+ *                       description: Runs completed with SUCCESS status
+ *                       example: 120
+ *                     totalFailed:
+ *                       type: integer
+ *                       description: Runs completed with FAILED status
+ *                       example: 8
+ *                     totalPartialSuccess:
+ *                       type: integer
+ *                       description: Runs completed with PARTIAL_SUCCESS status
+ *                       example: 6
+ *                     totalRunning:
+ *                       type: integer
+ *                       description: Runs currently in RUNNING status
+ *                       example: 2
+ *                     totalPending:
+ *                       type: integer
+ *                       description: Runs in PENDING status
+ *                       example: 3
+ *                     totalCancelled:
+ *                       type: integer
+ *                       description: Runs that were CANCELLED
+ *                       example: 3
+ *                     totalErrors:
+ *                       type: integer
+ *                       description: Total individual SyncError records
+ *                       example: 24
+ *                     unresolvedErrors:
+ *                       type: integer
+ *                       description: SyncError records with resolved = false
+ *                       example: 12
+ *                     activeIntegrations:
+ *                       type: integer
+ *                       description: Distinct integrations with at least one sync run
+ *                       example: 5
+ *                     totalRecordsSynced:
+ *                       type: integer
+ *                       description: Sum of successfulRecords across all runs
+ *                       example: 14523
+ *                     totalRecordsFailed:
+ *                       type: integer
+ *                       description: Sum of failedRecords across all runs
+ *                       example: 87
+ *                     failureRate:
+ *                       type: number
+ *                       format: float
+ *                       nullable: true
+ *                       description: Percentage of FAILED runs (0-100). null when totalRuns is 0
+ *                       example: 5.63
+ *                     lastSyncAt:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *                       description: ISO-8601 timestamp of the most recent sync run start
+ *                       example: "2026-09-01T10:30:00.000Z"
+ *       401:
+ *         description: Unauthorized — missing or invalid bearer token
+ *       403:
+ *         description: Organization context required
+ */
+integrationLogsRouter.get(
+  "/stats",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const organizationId = req.user?.organizationId;
+      if (!organizationId) {
+        throw new AppError(
+          ErrorCode.ORGANIZATION_REQUIRED,
+          "Organization context is required to view dashboard stats.",
+          403,
+        );
+      }
+
+      const integrationId =
+        typeof req.query.integrationId === "string"
+          ? req.query.integrationId
+          : undefined;
+
+      logger.debug(
+        { organizationId, integrationId },
+        "Fetching integration dashboard stats",
+      );
+
+      const stats = await getDashboardStats(organizationId, integrationId);
+
+      res.status(200).json({
+        success: true,
+        data: stats,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 // ────────────────────────────────────────────────────────────────────────────
 // GET /logs — Sync Run History

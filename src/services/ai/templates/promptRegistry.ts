@@ -37,7 +37,18 @@ Reference specific evidence IDs from the context to support your insights.
 {{customerContext}}
 
 ### Output Requirement:
-Respond strictly in JSON matching the exact schema for Customer360InsightsResponse.`,
+Respond strictly in JSON matching the exact schema below.
+{
+  "insights": [
+    {
+      "insightId": "string (unique)",
+      "type": "RISK | OPPORTUNITY | NEXT_BEST_ACTION | CHURN_WARNING | SUMMARY",
+      "text": "string (the actual insight text)",
+      "confidence": 0.95,
+      "evidenceIds": ["string"]
+    }
+  ]
+}`,
   },
   LEAD_ASSIGNMENT_SCORING_TEMPLATE: {
     key: "LEAD_ASSIGNMENT_SCORING_TEMPLATE",
@@ -517,7 +528,22 @@ Your task is to analyze the following customer context and meeting metadata to g
 {{meetingMetadata}}
 
 ### Output Requirement:
-Respond strictly in valid JSON matching exactly the requested meeting preparation schema, including accountSummary, openDeals, risks, stakeholders, lastCommitments, and suggestedAgenda.`,
+Respond strictly in JSON matching exactly the requested meeting preparation schema:
+{
+  "summary": "string",
+  "risks": [
+    { "description": "string", "severity": "HIGH | MEDIUM | LOW", "evidenceIds": ["string"] }
+  ],
+  "stakeholders": [
+    { "name": "string", "role": "string", "sentiment": "POSITIVE | NEUTRAL | NEGATIVE", "evidenceIds": ["string"] }
+  ],
+  "commitments": [
+    { "commitment": "string", "status": "PENDING | COMPLETED", "evidenceIds": ["string"] }
+  ],
+  "agenda": [
+    { "topic": "string", "durationInMinutes": 10 }
+  ]
+}`,
   },
 };
 

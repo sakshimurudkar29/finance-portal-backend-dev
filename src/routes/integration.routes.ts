@@ -16,6 +16,7 @@ import {
   rotateCredentialsHandler,
   syncIntegrationHandler,
   testIntegrationHandler,
+  testConnectionPreflightHandler,
   updateIntegrationHandler,
 } from "../controllers/integration.controller";
 import {
@@ -270,6 +271,63 @@ integrationRouter.post(
 
 /**
  * @openapi
+ * /api/integrations/test-connection:
+ *   post:
+ *     tags: [Integrations]
+ *     summary: Pre-flight connection test — validate credentials without saving
+ *     description: Tests provider connectivity using supplied credentials without creating an integration record. Useful for "Test Connection" buttons in setup wizards.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [provider]
+ *             properties:
+ *               provider:
+ *                 type: string
+ *                 enum: [STRIPE, RAZORPAY, HUBSPOT, SALESFORCE, ZOHO, SLACK, GOOGLE_WORKSPACE, META_WHATSAPP, CUSTOM_API, CUSTOM_WEBHOOK]
+ *               apiKey:
+ *                 type: string
+ *               accessToken:
+ *                 type: string
+ *               refreshToken:
+ *                 type: string
+ *               webhookSecret:
+ *                 type: string
+ *               clientId:
+ *                 type: string
+ *               clientSecret:
+ *                 type: string
+ *               password:
+ *                 type: string
+ *               customSecrets:
+ *                 type: object
+ *               config:
+ *                 type: object
+ *                 description: Provider-specific config (e.g. instanceUrl for Salesforce, phoneNumberId for WhatsApp)
+ *     responses:
+ *       200:
+ *         description: Connection test result (success or failure with diagnostics)
+ *       400:
+ *         description: Missing provider or required credentials
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ */
+integrationRouter.post(
+  "/test-connection",
+  requireAuth,
+  requireOrganization,
+  testConnectionPreflightHandler
+);
+
+/**
+ * @openapi
+ * /api/integrations/{id}:
  * /api/v1/integrations/{id}:
  *   get:
  *     tags: [Integrations]

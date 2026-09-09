@@ -8,6 +8,7 @@ import fs from "fs";
 import swaggerUi from "swagger-ui-express";
 import { contactRouter } from "./routes/contact";
 import { customerGraphRouter } from "./routes/customerGraph";
+import { customerRelationshipsRouter } from "./routes/customerRelationships";
 import { invoiceRouter } from "./routes/finance/invoice";
 import { paymentRouter } from "./routes/payment";
 import { runPaymentRecoveryJob } from "./services/payment/paymentRecovery.service";
@@ -64,6 +65,8 @@ import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
 import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { aiExtractionRouter } from "./routes/aiExtraction";
+import { customer360AiRouter } from "./routes/ai/customer360Ai";
+import aiProposalsRouter from "./routes/ai/proposals.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -91,6 +94,9 @@ import { processLeadSignalEvents } from "./services/intelligenceWorker.service";
 import "./services/webhook/webhookModuleRegistry";
 import { integrationsRouter } from "./routes/integrations";
 import { integrationLogsRouter } from "./routes/integrationLogs";
+import { schemaMappingRouter } from "./routes/schemaMapping";
+import { transformationRouter } from "./routes/transformation";
+import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
 
 const app = express();
@@ -336,6 +342,12 @@ app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
+app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
+app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
+
+// app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
+app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
+app.use("/api/customers", requireAuth, requireOrganization, customerRelationshipsRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
@@ -358,6 +370,7 @@ app.use("/automation", requireAuth, requireOrganization, automationRouter);
 app.use("/insights", requireAuth, requireOrganization, insightsRouter);
 app.use("/ai/infrastructure", requireAuth, requireOrganization, aiInfrastructureRouter);
 app.use("/ai", requireAuth, requireOrganization, aiExtractionRouter);
+app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/ollama", requireAuth, ollamaRouter);
 app.use("/payments", paymentRouter);
 
@@ -448,6 +461,11 @@ app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
+app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
+app.use("/integrations", requireAuth, requireOrganization, schemaMappingRouter);
+app.use("/integrations", requireAuth, requireOrganization, transformationRouter);
+app.use("/integrations", requireAuth, requireOrganization, syncExecutionRouter);
 app.use("/api/v1/integrations", integrationRouter);
 app.use("/api/integrations", integrationRouter);
 app.use("/integrations", integrationRouter);
@@ -456,6 +474,8 @@ app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
 app.use("/", timelineRouter);
 
+// Unified Workspace MVP
+app.use("/workspace", requireAuth, requireOrganization, workspaceRouter);
 
 app.use(errorHandler);
 

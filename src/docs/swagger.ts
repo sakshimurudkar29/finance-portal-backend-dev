@@ -114,17 +114,17 @@ const swaggerDefinition = {
       },
       DiscoveredField: {
         type: "object",
+        description: "Schema field descriptor returned by the schema discovery endpoint",
+        required: ["path", "nestedPath", "label", "type", "nullable", "required"],
         properties: {
-          name: { type: "string" },
-          label: { type: "string" },
-          dataType: { type: "string" },
-          normalizedType: { type: "string" },
-          isRequired: { type: "boolean" },
-          isReadOnly: { type: "boolean" },
-          isCustom: { type: "boolean" },
-          nullable: { type: "boolean" },
-          path: { type: "string" },
-          sampleValue: { nullable: true },
+          path: { type: "string", description: "Dot-separated field path (unique per entity)" },
+          nestedPath: { type: "string", description: "Full nested dot-path for deeply nested fields" },
+          label: { type: "string", description: "Human-readable field label" },
+          type: { type: "string", description: "Detected data type", enum: ["string", "number", "boolean", "date", "array", "object", "null", "lookup"] },
+          nullable: { type: "boolean", description: "Whether the field can be null" },
+          required: { type: "boolean", description: "Whether the field is required" },
+          sampleValue: { nullable: true, description: "Representative sample value from provider data" },
+          description: { type: "string", nullable: true, description: "Optional field description" },
         },
       },
       IntegrationMapping: {
@@ -762,6 +762,8 @@ const swaggerDefinition = {
     { name: "Settings", description: "Per-user application preferences" },
     { name: "Templates", description: "Email template management" },
     { name: "AI Extraction", description: "Ad-hoc and lead-scoped AI risk/timeline extraction (B-12 Risk Engine)" },
+    { name: "Integration Monitoring", description: "Sync run history, error records, and aggregate dashboard statistics (D7/D11)" },
+    { name: "Workspace", description: "Unified Workspace pages, blocks, and database APIs" },
   ],
 };
 
