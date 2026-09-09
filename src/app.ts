@@ -97,6 +97,7 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
+import { workspaceRouter } from "./routes/workspace";
 
 const app = express();
 const selfOrigins = new Set([
@@ -420,6 +421,8 @@ app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
 app.use("/", timelineRouter);
 
+// Unified Workspace MVP
+app.use("/workspace", requireAuth, requireOrganization, workspaceRouter);
 
 app.use(errorHandler);
 

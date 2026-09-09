@@ -1,0 +1,137 @@
+import { prisma } from "../../lib/prisma";
+import { AppError } from "../../shared/error";
+import type { Prisma } from "@prisma/client";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface CreatePageInput {
+  title: string;
+  icon?: string;
+  coverImage?: string;
+  parentId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------
+
+export class WorkspacePageService {
+  /**
+   * Create a new workspace page.
+   *
+   * If `parentId` is supplied the parent page must belong to the same
+   * organization — a cross-tenant parent reference is rejected with 404.
+   */
+  async createPage(
+    data: CreatePageInput,
+    organizationId: string,
+    userId: string,
+  ) {
+    // Validate parent ownership when nesting
+    if (data.parentId) {
+      const parent = await prisma.workspacePage.findFirst({
+        where: { id: data.parentId, organizationId },
+        select: { id: true },
+      });
+      if (!parent) {
+        throw AppError.notFound(
+          "Parent page not found or belongs to another organization.",
+        );
+      }
+    }
+
+    return prisma.workspacePage.create({
+      data: {
+        title: data.title,
+        icon: data.icon,
+        coverImage: data.coverImage,
+        parentId: data.parentId,
+        createdById: userId,
+        organizationId,
+      },
+      include: {
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+  }
+
+  /**
+   * Fetch a single page with its blocks (ordered by position), immediate
+   * child pages, and the embedded database (if any).
+   */
+  async getPageById(id: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+      include: {
+        blocks: { orderBy: { position: "asc" } },
+        children: {
+          where: { isArchived: false },
+          select: { id: true, title: true, icon: true, createdAt: true },
+          orderBy: { createdAt: "asc" },
+        },
+        database: true,
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    return page;
+  }
+
+  /**
+   * Return the organizational page tree.
+   *
+   * For performance the tree is **depth-limited** (default 3 levels).
+   * Root pages (parentId === null, not archived) are fetched first, then
+   * nested children are loaded recursively up to `maxDepth`.
+   */
+  async getPageTree(organizationId: string, maxDepth = 3) {
+    // Build a nested include object up to `maxDepth` levels
+    const buildChildrenInclude = (
+      depth: number,
+    ): Prisma.WorkspacePageInclude | undefined => {
+      if (depth <= 0) return undefined;
+      const nested = buildChildrenInclude(depth - 1);
+      return {
+        children: {
+          where: { isArchived: false },
+          select: {
+            id: true,
+            title: true,
+            icon: true,
+            parentId: true,
+            createdAt: true,
+            ...(nested ? { include: nested } : {}),
+          } as Prisma.WorkspacePageSelect,
+          orderBy: { createdAt: "asc" as const },
+        },
+      };
+    };
+
+    const childrenInclude = buildChildrenInclude(maxDepth);
+
+    return prisma.workspacePage.findMany({
+      where: {
+        organizationId,
+        parentId: null,
+        isArchived: false,
+      },
+      select: {
+        id: true,
+        title: true,
+        icon: true,
+        parentId: true,
+        createdAt: true,
+        ...(childrenInclude ?? {}),
+      },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+}
+
+export const workspacePageService = new WorkspacePageService();

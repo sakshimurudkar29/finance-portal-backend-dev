@@ -272,6 +272,15 @@ model Organization {
   customers              Customer[]
   customerMergeAudits    CustomerMergeAudit[]
   crmUpdateProposals     CrmUpdateProposal[]
+
+  // ── Workspace MVP ──
+  workspacePages     WorkspacePage[]
+  workspaceBlocks    WorkspaceBlock[]
+  workspaceDatabases WorkspaceDatabase[]
+  databaseRows       DatabaseRow[]
+  pagePermissions    PagePermission[]
+  workspaceComments  WorkspaceComment[]
+  pageRevisions      PageRevision[]
 }
 
 model Company {
@@ -415,6 +424,12 @@ model User {
   ownedCustomers                Customer[]               @relation("CustomerOwner")
   customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
+
+  // ── Workspace MVP ──
+  createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
+  workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
+  pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]   @relation("PagePermissionUser")
 
   @@index([organizationId])
 }
@@ -2941,58 +2956,58 @@ enum CustomerLifecycleState {
 }
 
 model Customer {
-  id                 String                 @id @default(cuid())
-  organizationId     String
-  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  canonicalType      CustomerCanonicalType  @default(INDIVIDUAL)
-  name               String
-  email              String?
-  normalizedEmail    String?
-  phone              String?
-  normalizedPhone    String?
+  canonicalType   CustomerCanonicalType @default(INDIVIDUAL)
+  name            String
+  email           String?
+  normalizedEmail String?
+  phone           String?
+  normalizedPhone String?
 
-  externalId         String?
-  externalSystem     String?
+  externalId     String?
+  externalSystem String?
 
-  ownerId            String?
-  owner              User?                  @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+  owner   User?   @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   lifecycleState     CustomerLifecycleState @default(PROSPECT)
   identityConfidence Float                  @default(1.0)
 
-  companyId          String?
-  company            Company?               @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
-  contactId          String?
-  contact            Contact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
-  leadId             String?
-  lead               Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadId String?
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
   // Preferences & Consent
-  doNotContact       Boolean                @default(false)
-  preferredChannel   String?
-  language           String?
-  timezone           String?
-  consentStatus      String?
-  importantDates     Json?
-  team               String?
-  accountPlan        String?
-  preferences        Json?
+  doNotContact     Boolean @default(false)
+  preferredChannel String?
+  language         String?
+  timezone         String?
+  consentStatus    String?
+  importantDates   Json?
+  team             String?
+  accountPlan      String?
+  preferences      Json?
 
   // Merge tracking
-  isMerged           Boolean                @default(false)
-  mergedIntoId       String?
-  mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedCustomers    Customer[]             @relation("MergedCustomers")
-  mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
+  isMerged        Boolean              @default(false)
+  mergedIntoId    String?
+  mergedInto      Customer?            @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedCustomers Customer[]           @relation("MergedCustomers")
+  mergeAudits     CustomerMergeAudit[] @relation("SurvivorMerges")
 
-  metadata           Json?
-  createdAt          DateTime               @default(now())
-  updatedAt          DateTime               @updatedAt
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  deals              Deal[]
+  deals Deal[]
 
   @@unique([organizationId, normalizedEmail])
   @@unique([organizationId, normalizedPhone])
@@ -3009,22 +3024,22 @@ model Customer {
 }
 
 model CustomerMergeAudit {
-  id              String       @id @default(cuid())
-  organizationId  String
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  survivorId      String
-  survivor        Customer     @relation("SurvivorMerges", fields: [survivorId], references: [id], onDelete: Cascade)
+  survivorId String
+  survivor   Customer @relation("SurvivorMerges", fields: [survivorId], references: [id], onDelete: Cascade)
 
   loserIds        String[]
   fieldOverrides  Json?
   changes         Json
   repointedCounts Json?
 
-  mergedById      String?
-  mergedBy        User?        @relation("CustomerMergeAudits", fields: [mergedById], references: [id], onDelete: SetNull)
+  mergedById String?
+  mergedBy   User?   @relation("CustomerMergeAudits", fields: [mergedById], references: [id], onDelete: SetNull)
 
-  createdAt       DateTime     @default(now())
+  createdAt DateTime @default(now())
 
   @@index([organizationId, survivorId])
   @@index([organizationId, createdAt])
@@ -3056,12 +3071,243 @@ model CrmUpdateProposal {
   reviewedById     String?
   reviewedAt       DateTime?
 
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  reviewedBy       User?             @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([targetEntityType, targetEntityId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Unified Workspace MVP — Day 1 Foundation
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum WorkspaceBlockType {
+  TEXT
+  HEADING
+  BULLET_LIST
+  NUMBERED_LIST
+  TODO
+  IMAGE
+  CODE
+  QUOTE
+  DIVIDER
+  TABLE
+  EMBED
+  DATABASE
+}
+
+enum DatabasePropertyType {
+  TEXT
+  NUMBER
+  SELECT
+  MULTI_SELECT
+  DATE
+  CHECKBOX
+  URL
+  EMAIL
+  PHONE
+  RELATION
+  FORMULA
+}
+
+enum DatabaseViewType {
+  TABLE
+  BOARD
+  CALENDAR
+  GALLERY
+  LIST
+}
+
+enum PagePermissionLevel {
+  FULL_ACCESS
+  EDITOR
+  COMMENTER
+  VIEWER
+}
+
+model WorkspacePage {
+  id         String  @id @default(cuid())
+  title      String
+  icon       String?
+  coverImage String?
+  isArchived Boolean @default(false)
+
+  parentId String?
+  parent   WorkspacePage?  @relation("PageToSubPages", fields: [parentId], references: [id], onDelete: Cascade)
+  children WorkspacePage[] @relation("PageToSubPages")
+
+  createdById String
+  createdBy   User   @relation("WorkspacePageCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  blocks      WorkspaceBlock[]
+  database    WorkspaceDatabase?
+  permissions PagePermission[]
+  comments    WorkspaceComment[]
+  revisions   PageRevision[]
+
+  @@index([organizationId])
+  @@index([organizationId, parentId])
+  @@index([createdById])
+}
+
+model WorkspaceBlock {
+  id       String             @id @default(cuid())
+  type     WorkspaceBlockType
+  content  Json               @default("{}")
+  position Float              @default(0)
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  comments WorkspaceComment[] @relation("BlockComments")
+
+  @@index([pageId, position])
+  @@index([organizationId])
+}
+
+model WorkspaceDatabase {
+  id   String @id @default(cuid())
+  name String
+
+  pageId String        @unique
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  properties DatabaseProperty[]
+  rows       DatabaseRow[]
+  views      DatabaseView[]
+
+  @@index([organizationId])
+}
+
+model DatabaseProperty {
+  id      String               @id @default(cuid())
+  name    String
+  type    DatabasePropertyType
+  options Json                 @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+}
+
+model DatabaseRow {
+  id   String @id @default(cuid())
+  data Json   @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+  @@index([organizationId])
+}
+
+model DatabaseView {
+  id     String           @id @default(cuid())
+  name   String           @default("Default View")
+  type   DatabaseViewType @default(TABLE)
+  config Json             @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+}
+
+model PagePermission {
+  id    String              @id @default(cuid())
+  level PagePermissionLevel @default(VIEWER)
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("PagePermissionUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([pageId, userId])
+  @@index([organizationId])
+}
+
+model WorkspaceComment {
+  id         String    @id @default(cuid())
+  content    String
+  resolvedAt DateTime?
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  blockId String?
+  block   WorkspaceBlock? @relation("BlockComments", fields: [blockId], references: [id], onDelete: SetNull)
+
+  authorId String
+  author   User   @relation("WorkspaceCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pageId])
+  @@index([blockId])
+  @@index([organizationId])
+}
+
+model PageRevision {
+  id       String @id @default(cuid())
+  snapshot Json
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  editedById String
+  editedBy   User   @relation("PageRevisionEditedBy", fields: [editedById], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([pageId, createdAt])
+  @@index([organizationId])
 }

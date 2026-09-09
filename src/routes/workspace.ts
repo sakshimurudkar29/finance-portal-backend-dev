@@ -1,0 +1,208 @@
+import { Router } from "express";
+import { z } from "zod";
+import { workspacePageService } from "../services/workspace/WorkspacePageService";
+import { AppError } from "../shared/error";
+
+export const workspaceRouter = Router();
+
+// ---------------------------------------------------------------------------
+// Validation schemas
+// ---------------------------------------------------------------------------
+
+const createPageSchema = z.object({
+  title: z.string().min(1, "Title is required").max(500),
+  icon: z.string().max(100).optional(),
+  coverImage: z.string().url("Must be a valid URL").optional(),
+  parentId: z.string().cuid("Invalid parent page ID").optional(),
+});
+
+const pageIdParamSchema = z.object({
+  id: z.string().cuid("Invalid page ID"),
+});
+
+const treeQuerySchema = z.object({
+  maxDepth: z.coerce.number().int().min(1).max(10).optional(),
+});
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/pages:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Create a new workspace page
+ *     description: |
+ *       Creates a new page within the authenticated user's organization.
+ *       Optionally nest under an existing page by supplying `parentId`.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - title
+ *             properties:
+ *               title:
+ *                 type: string
+ *                 example: "Sprint 42 Planning"
+ *               icon:
+ *                 type: string
+ *                 example: "📋"
+ *               coverImage:
+ *                 type: string
+ *                 format: uri
+ *                 example: "https://images.unsplash.com/photo-sprint42"
+ *               parentId:
+ *                 type: string
+ *                 description: CUID of the parent page for nesting
+ *                 example: "clxyz1234abcd"
+ *     responses:
+ *       201:
+ *         description: Page created successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   $ref: '#/components/schemas/WorkspacePage'
+ *       400:
+ *         description: Validation error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Parent page not found
+ */
+workspaceRouter.post("/pages", async (req, res, next) => {
+  try {
+    const body = createPageSchema.parse(req.body);
+    const page = await workspacePageService.createPage(
+      body,
+      req.user!.organizationId!,
+      req.user!.userId,
+    );
+    res.status(201).json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/tree:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get the organizational page tree
+ *     description: |
+ *       Returns all root-level pages with nested children up to `maxDepth`
+ *       levels (default 3, max 10). Archived pages are excluded.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: maxDepth
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 10
+ *           default: 3
+ *         description: Maximum nesting depth to return
+ *     responses:
+ *       200:
+ *         description: Page tree retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/WorkspacePageTreeNode'
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/pages/tree", async (req, res, next) => {
+  try {
+    const { maxDepth } = treeQuerySchema.parse(req.query);
+    const tree = await workspacePageService.getPageTree(
+      req.user!.organizationId!,
+      maxDepth,
+    );
+    res.json({ success: true, data: tree });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get a workspace page by ID
+ *     description: |
+ *       Retrieves a single page including its content blocks (ordered by
+ *       position), immediate child pages, embedded database, and creator info.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: CUID of the page
+ *     responses:
+ *       200:
+ *         description: Page retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   $ref: '#/components/schemas/WorkspacePage'
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Page not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+workspaceRouter.get("/pages/:id", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const page = await workspacePageService.getPageById(
+      id,
+      req.user!.organizationId!,
+    );
+    res.json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
