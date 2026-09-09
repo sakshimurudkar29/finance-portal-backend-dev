@@ -215,7 +215,7 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
  *   post:
  *     tags:
  *       - Workspace Tasks
- *     summary: Bulk update selected tasks (1 to 100 tasks) in a single request with per-task reporting
+ *     summary: Bulk update selected tasks (1 to 20 tasks) in a single request with per-task reporting
  *     description: |
  *       Allows updating status, priority, assignee, due dates or related fields across multiple
  *       selected tasks in one single API request. Validates organization ownership, workspace context,
@@ -236,7 +236,7 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
  *                 items:
  *                   type: string
  *                 minItems: 1
- *                 maxItems: 100
+ *                 maxItems: 20
  *                 example: ["task-1", "task-2", "task-3"]
  *               update:
  *                 type: object

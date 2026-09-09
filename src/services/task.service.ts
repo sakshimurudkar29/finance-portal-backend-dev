@@ -548,8 +548,8 @@ export class TaskService {
       throw AppError.badRequest("taskIds array must contain at least 1 task ID");
     }
 
-    if (taskIds.length > 100) {
-      throw AppError.badRequest("Bulk update supports a maximum of 100 tasks at once");
+    if (taskIds.length > 20) {
+      throw AppError.badRequest("Bulk update supports a maximum of 20 tasks at once");
     }
 
     this.validateWorkspaceContext(organizationId, input.workspaceId || workspaceContext);

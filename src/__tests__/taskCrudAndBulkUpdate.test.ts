@@ -569,15 +569,15 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
       expect(res.body.results.every((r: any) => r.success === true)).toBe(true);
     });
 
-    it("should bulk update 100 tasks successfully in ONE request", async () => {
-      const hundredTaskIds: string[] = [];
-      for (let i = 1; i <= 100; i++) {
-        const id = `task_batch_100_${i}`;
-        hundredTaskIds.push(id);
+    it("should bulk update 20 tasks successfully in ONE request", async () => {
+      const twentyTaskIds: string[] = [];
+      for (let i = 1; i <= 20; i++) {
+        const id = `task_batch_20_${i}`;
+        twentyTaskIds.push(id);
         storedTasks.push({
           id,
           organizationId: orgA,
-          title: `Batch 100 Task ${i}`,
+          title: `Batch 20 Task ${i}`,
           status: "TODO",
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -588,7 +588,7 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
         .post("/workspace/tasks/bulk-update")
         .set("Authorization", `Bearer ${tokenOrgA}`)
         .send({
-          taskIds: hundredTaskIds,
+          taskIds: twentyTaskIds,
           update: {
             status: "DONE",
           },
@@ -596,15 +596,15 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.totalRequested).toBe(100);
-      expect(res.body.totalUpdated).toBe(100);
+      expect(res.body.totalRequested).toBe(20);
+      expect(res.body.totalUpdated).toBe(20);
       expect(res.body.totalFailed).toBe(0);
-      expect(res.body.results.length).toBe(100);
+      expect(res.body.results.length).toBe(20);
     });
 
-    it("should reject bulk update exceeding 100 tasks limit (400 Bad Request)", async () => {
+    it("should reject bulk update exceeding 20 tasks limit with 21 tasks (400 Bad Request)", async () => {
       const overLimitIds: string[] = [];
-      for (let i = 1; i <= 101; i++) {
+      for (let i = 1; i <= 21; i++) {
         overLimitIds.push(`task_overlimit_${i}`);
       }
 
@@ -617,6 +617,7 @@ describe("Task CRUD & Workspace Bulk Update Test Suite", () => {
         });
 
       expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain("Maximum 20 tasks can be updated at once");
     });
 
     it("should report per-task success/failure on mixed valid, non-existent, and cross-organization tasks", async () => {
