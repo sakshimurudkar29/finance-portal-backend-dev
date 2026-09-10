@@ -4,6 +4,8 @@ import { workspacePageService } from "../services/workspace/WorkspacePageService
 import { AppError } from "../shared/error";
 import { TaskService } from "../services/task.service";
 import { bulkUpdateTasksSchema } from "../validators/task.validator";
+import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
+import { WorkspaceBlockType } from "@prisma/client";
 
 export const workspaceRouter = Router();
 
@@ -24,6 +26,25 @@ const pageIdParamSchema = z.object({
 
 const treeQuerySchema = z.object({
   maxDepth: z.coerce.number().int().min(1).max(10).optional(),
+});
+
+const createBlockSchema = z.object({
+  type: z.nativeEnum(WorkspaceBlockType),
+  content: z.any().optional(),
+  position: z.number().optional(),
+  parentBlockId: z.string().cuid("Invalid parent block ID").optional(),
+});
+
+const updateBlockSchema = z.object({
+  type: z.nativeEnum(WorkspaceBlockType).optional(),
+  content: z.any().optional(),
+});
+
+const reorderBlocksSchema = z.object({
+  updates: z.array(z.object({
+    id: z.string().cuid(),
+    position: z.number(),
+  })),
 });
 
 // ---------------------------------------------------------------------------
@@ -215,7 +236,7 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
  *   post:
  *     tags:
  *       - Workspace Tasks
- *     summary: Bulk update selected tasks (1 to 100 tasks) in a single request with per-task reporting
+ *     summary: Bulk update selected tasks (1 to 20 tasks) in a single request with per-task reporting
  *     description: |
  *       Allows updating status, priority, assignee, due dates or related fields across multiple
  *       selected tasks in one single API request. Validates organization ownership, workspace context,
@@ -236,7 +257,7 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
  *                 items:
  *                   type: string
  *                 minItems: 1
- *                 maxItems: 100
+ *                 maxItems: 20
  *                 example: ["task-1", "task-2", "task-3"]
  *               update:
  *                 type: object
@@ -322,4 +343,194 @@ workspaceRouter.post("/tasks/bulk-update", async (req, res, next) => {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/blocks:
+ *   post:
+ *     tags:
+ *       - Workspace Blocks
+ *     summary: Create a block
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - type
+ *             properties:
+ *               type:
+ *                 type: string
+ *               content:
+ *                 type: object
+ *               position:
+ *                 type: number
+ *               parentBlockId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:pageId/blocks", async (req, res, next) => {
+  try {
+    const pageId = req.params.pageId;
+    const body = createBlockSchema.parse(req.body);
+    const block = await workspaceBlockService.createBlock(
+      { ...body, pageId },
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: block });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/blocks/reorder:
+ *   patch:
+ *     tags:
+ *       - Workspace Blocks
+ *     summary: Reorder blocks
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - updates
+ *             properties:
+ *               updates:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     position:
+ *                       type: number
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/pages/:pageId/blocks/reorder", async (req, res, next) => {
+  try {
+    const pageId = req.params.pageId;
+    const body = reorderBlocksSchema.parse(req.body);
+    const result = await workspaceBlockService.reorderBlocks(
+      pageId,
+      body.updates,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/blocks/{blockId}:
+ *   patch:
+ *     tags:
+ *       - Workspace Blocks
+ *     summary: Update a block
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: blockId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               type:
+ *                 type: string
+ *               content:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/pages/:pageId/blocks/:blockId", async (req, res, next) => {
+  try {
+    const blockId = req.params.blockId;
+    const body = updateBlockSchema.parse(req.body);
+    const block = await workspaceBlockService.updateBlock(
+      blockId,
+      body,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: block });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/blocks/{blockId}:
+ *   delete:
+ *     tags:
+ *       - Workspace Blocks
+ *     summary: Delete a block
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: blockId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.delete("/pages/:pageId/blocks/:blockId", async (req, res, next) => {
+  try {
+    const blockId = req.params.blockId;
+    const result = await workspaceBlockService.deleteBlock(
+      blockId,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 

@@ -60,7 +60,7 @@ export const bulkUpdateTasksSchema = z.object({
   taskIds: z
     .array(z.string().min(1, "Task ID cannot be empty"))
     .min(1, "At least 1 task ID is required")
-    .max(100, "Maximum 100 tasks can be updated at once"),
+    .max(20, "Maximum 20 tasks can be updated at once"),
   update: updateTaskSchema.optional(),
   data: updateTaskSchema.optional(),
   workspaceId: z.string().optional(),
