@@ -203,6 +203,7 @@ model Organization {
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
+  agents                 Agent[]
   automationWorkflows    AutomationWorkflow[]
   activities             Activity[]
   auditLogs              AuditLog[]
@@ -435,6 +436,10 @@ model User {
   // ── Workspace MVP ──
   createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
   workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
+
+  // ── Agent Registry ──
+  createdAgents         Agent[]        @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[] @relation("CreatedAgentVersions")
   pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
   pagePermissions       PagePermission[]   @relation("PagePermissionUser")
 
@@ -3436,3 +3441,121 @@ model CustomerEnrichmentField {
   @@index([organizationId, expiresAt])
   @@index([customerId, isUserOverride])
 }
+
+// ── Agent Runtime & Registry Enums & Models ──
+
+enum AgentRiskTier {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AgentPermissionLevel {
+  READ_ONLY
+  SUGGEST
+  EXECUTE_WITH_APPROVAL
+  EXECUTE_WITHIN_LIMITS
+  AUTONOMOUS
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+  DEPRECATED
+}
+
+enum AgentPolicyType {
+  SECURITY
+  DATA_PRIVACY
+  EXECUTION_LIMIT
+  MODEL_SAFETY
+}
+
+model Agent {
+  id              String               @id @default(cuid())
+  name            String
+  slug            String               @unique
+  purpose         String
+  riskTier        AgentRiskTier        @default(MEDIUM)
+  permissionLevel AgentPermissionLevel @default(SUGGEST)
+  status          AgentStatus          @default(ACTIVE)
+
+  allowedTools    String[]
+  dataScope       Json                 @default("[]")
+  modelPolicy     Json                 @default("{}")
+  memoryPolicy    Json                 @default("{}")
+
+  organizationId  String?
+  organization    Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById     String?
+  createdBy       User?                @relation("CreatedAgents", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  versions        AgentVersion[]
+  permissions     AgentPermission[]
+  policies        AgentPolicy[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([riskTier])
+}
+
+model AgentVersion {
+  id           String   @id @default(cuid())
+  agentId      String
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  version      String
+  changelog    String?
+  modelPolicy  Json     @default("{}")
+  memoryPolicy Json     @default("{}")
+  allowedTools String[]
+  dataScope    Json     @default("[]")
+  isPublished  Boolean  @default(true)
+
+  createdById  String?
+  createdBy    User?    @relation("CreatedAgentVersions", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt    DateTime @default(now())
+
+  @@unique([agentId, version])
+  @@index([agentId])
+}
+
+model AgentPermission {
+  id              String               @id @default(cuid())
+  agentId         String
+  agent           Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  permissionLevel AgentPermissionLevel @default(SUGGEST)
+  resource        String               @default("*")
+  actions         String[]
+  limits          Json?
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @default(now()) @updatedAt
+
+  @@index([agentId])
+}
+
+model AgentPolicy {
+  id         String          @id @default(cuid())
+  agentId    String
+  agent      Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  name       String          @default("Default Security Policy")
+  policyType AgentPolicyType @default(SECURITY)
+  rules      Json            @default("{}")
+  isEnforced Boolean         @default(true)
+
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @default(now()) @updatedAt
+
+  @@index([agentId])
+}
+
