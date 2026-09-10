@@ -274,15 +274,15 @@ model Organization {
   crmUpdateProposals     CrmUpdateProposal[]
 
   // ── Workspace MVP ──
-  workspacePages     WorkspacePage[]
-  workspaceBlocks    WorkspaceBlock[]
-  workspaceDatabases WorkspaceDatabase[]
-  databaseRows       DatabaseRow[]
-  pagePermissions    PagePermission[]
-  workspaceComments  WorkspaceComment[]
-  pageRevisions      PageRevision[]
-  customerScoreSnapshots CustomerScoreSnapshot[]
-  customerScoringConfigs CustomerScoringConfig[]
+  workspacePages           WorkspacePage[]
+  workspaceBlocks          WorkspaceBlock[]
+  workspaceDatabases       WorkspaceDatabase[]
+  databaseRows             DatabaseRow[]
+  pagePermissions          PagePermission[]
+  workspaceComments        WorkspaceComment[]
+  pageRevisions            PageRevision[]
+  customerScoreSnapshots   CustomerScoreSnapshot[]
+  customerScoringConfigs   CustomerScoringConfig[]
   customerEnrichmentFields CustomerEnrichmentField[]
 }
 
@@ -377,58 +377,58 @@ model User {
   country      String?
   pinCode      String?
 
-  isActive                      Boolean                  @default(true)
-  isSuspended                   Boolean                  @default(false)
-  isOffline                     Boolean                  @default(false)
-  createdAt                     DateTime                 @default(now())
-  updatedAt                     DateTime                 @updatedAt
+  isActive                      Boolean                   @default(true)
+  isSuspended                   Boolean                   @default(false)
+  isOffline                     Boolean                   @default(false)
+  createdAt                     DateTime                  @default(now())
+  updatedAt                     DateTime                  @updatedAt
   roleId                        String
   organizationId                String?
-  activities                    Activity[]               @relation("UserActivities")
+  activities                    Activity[]                @relation("UserActivities")
   auditLogs                     AuditLog[]
   chatSessions                  ChatSession[]
   assignedDeals                 Deal[]
-  dealAssignmentsBy             DealAssignment[]         @relation("DealAssignedBy")
-  dealAssignmentsTo             DealAssignment[]         @relation("DealAssignedTo")
+  dealAssignmentsBy             DealAssignment[]          @relation("DealAssignedBy")
+  dealAssignmentsTo             DealAssignment[]          @relation("DealAssignedTo")
   dealNotes                     DealNote[]
   sentEmails                    Email[]
   employee                      Employee?
   fileUploads                   FileUpload[]
   submittedExpenses             FinanceExpense[]
-  assignedLeads                 Lead[]                   @relation("LeadAssignedTo")
-  leadActivities                LeadActivity[]           @relation("LeadActivityCreatedBy")
-  leadAssignments               LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
-  assignedLeadAssignments       LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
-  assignmentHistoryAssigned     LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedTo")
-  assignmentHistoryCreated      LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedBy")
-  createdLeadNotes              LeadNote[]               @relation("LeadNoteCreatedBy")
+  assignedLeads                 Lead[]                    @relation("LeadAssignedTo")
+  leadActivities                LeadActivity[]            @relation("LeadActivityCreatedBy")
+  leadAssignments               LeadAssignment[]          @relation("LeadAssignmentAssignedBy")
+  assignedLeadAssignments       LeadAssignment[]          @relation("LeadAssignmentAssignedTo")
+  assignmentHistoryAssigned     LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedTo")
+  assignmentHistoryCreated      LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedBy")
+  createdLeadNotes              LeadNote[]                @relation("LeadNoteCreatedBy")
   memberships                   OrganizationMembership[]
   dashboardLayouts              DashboardLayout[]
   projectMemberships            ProjectMember[]
-  sentTeamMessages              TeamMessage[]            @relation("TeamMessageSender")
-  receivedTeamMessages          TeamMessage[]            @relation("TeamMessageReceiver")
+  sentTeamMessages              TeamMessage[]             @relation("TeamMessageSender")
+  receivedTeamMessages          TeamMessage[]             @relation("TeamMessageReceiver")
   refreshTokens                 RefreshToken[]
   savedLeadFilters              SavedFilter[]
-  assignedTasks                 Task[]                   @relation("TaskAssignedTo")
-  taskComments                  TaskComment[]            @relation("TaskCommentAuthor")
-  taskActivities                TaskActivity[]           @relation("TaskActivityActor")
-  assignedWhatsAppConversations WhatsAppConversation[]   @relation("WhatsAppAssignedTo")
-  createdCalls                  Call[]                   @relation("CallCreatedBy")
-  createdCallNotes              CallNote[]               @relation("CallNoteCreatedBy")
-  organization                  Organization?            @relation(fields: [organizationId], references: [id])
-  role                          Role                     @relation(fields: [roleId], references: [id])
-  createdLeadImports            LeadImportJob[]          @relation("LeadImportCreatedBy")
-  notifications                 Notification[]           @relation("UserNotifications")
+  assignedTasks                 Task[]                    @relation("TaskAssignedTo")
+  taskComments                  TaskComment[]             @relation("TaskCommentAuthor")
+  taskActivities                TaskActivity[]            @relation("TaskActivityActor")
+  assignedWhatsAppConversations WhatsAppConversation[]    @relation("WhatsAppAssignedTo")
+  createdCalls                  Call[]                    @relation("CallCreatedBy")
+  createdCallNotes              CallNote[]                @relation("CallNoteCreatedBy")
+  organization                  Organization?             @relation(fields: [organizationId], references: [id])
+  role                          Role                      @relation(fields: [roleId], references: [id])
+  createdLeadImports            LeadImportJob[]           @relation("LeadImportCreatedBy")
+  notifications                 Notification[]            @relation("UserNotifications")
   emailAccounts                 EmailAccount[]
-  remindersCreated              Reminder[]               @relation("ReminderCreatedBy")
-  remindersAssigned             Reminder[]               @relation("ReminderAssignedTo")
-  leadFollowUpsCreated          LeadFollowUp[]           @relation("LeadFollowUpCreatedBy")
-  leadFollowUpsAssigned         LeadFollowUp[]           @relation("LeadFollowUpAssignedTo")
+  remindersCreated              Reminder[]                @relation("ReminderCreatedBy")
+  remindersAssigned             Reminder[]                @relation("ReminderAssignedTo")
+  leadFollowUpsCreated          LeadFollowUp[]            @relation("LeadFollowUpCreatedBy")
+  leadFollowUpsAssigned         LeadFollowUp[]            @relation("LeadFollowUpAssignedTo")
   notes                         Note[]
   settings                      UserSetting[]
   AnalysisSession               AnalysisSession[]
-  ownedCustomers                Customer[]               @relation("CustomerOwner")
-  customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
+  ownedCustomers                Customer[]                @relation("CustomerOwner")
+  customerMergeAudits           CustomerMergeAudit[]      @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
   overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
 
@@ -1516,14 +1516,14 @@ model TaskDependency {
 }
 
 model TaskComment {
-  id             String   @id @default(cuid())
-  taskId         String
-  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  authorId       String
-  author         User     @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  content        String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([taskId])
   @@index([authorId])
@@ -1531,16 +1531,16 @@ model TaskComment {
 }
 
 model TaskActivity {
-  id             String   @id @default(cuid())
-  taskId         String
-  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  actorId        String?
-  actor          User?    @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
-  type           String   // TASK_CREATED, TASK_ASSIGNED, TASK_UNASSIGNED, STATUS_CHANGED, PRIORITY_CHANGED, DUE_DATE_CHANGED, COMMENT_ADDED, COMMENT_UPDATED, COMMENT_DELETED, SUBTASK_CREATED, SUBTASK_UPDATED, SUBTASK_DELETED, DEPENDENCY_ADDED, DEPENDENCY_REMOVED
-  oldValue       String?
-  newValue       String?
-  metadata       Json?
-  createdAt      DateTime @default(now())
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     User?    @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  type      String // TASK_CREATED, TASK_ASSIGNED, TASK_UNASSIGNED, STATUS_CHANGED, PRIORITY_CHANGED, DUE_DATE_CHANGED, COMMENT_ADDED, COMMENT_UPDATED, COMMENT_DELETED, SUBTASK_CREATED, SUBTASK_UPDATED, SUBTASK_DELETED, DEPENDENCY_ADDED, DEPENDENCY_REMOVED
+  oldValue  String?
+  newValue  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
 
   @@index([taskId])
   @@index([actorId])
@@ -3044,13 +3044,13 @@ model Customer {
   preferences      Json?
 
   // Merge tracking
-  isMerged        Boolean              @default(false)
-  mergedIntoId    String?
-  mergedInto      Customer?            @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedCustomers Customer[]           @relation("MergedCustomers")
-  mergeAudits     CustomerMergeAudit[] @relation("SurvivorMerges")
-  scoreSnapshots  CustomerScoreSnapshot[]
-  enrichmentFields   CustomerEnrichmentField[]
+  isMerged         Boolean                   @default(false)
+  mergedIntoId     String?
+  mergedInto       Customer?                 @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedCustomers  Customer[]                @relation("MergedCustomers")
+  mergeAudits      CustomerMergeAudit[]      @relation("SurvivorMerges")
+  scoreSnapshots   CustomerScoreSnapshot[]
+  enrichmentFields CustomerEnrichmentField[]
 
   metadata  Json?
   createdAt DateTime @default(now())
@@ -3219,6 +3219,10 @@ model WorkspaceBlock {
   pageId String
   page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
 
+  parentBlockId String?
+  parentBlock   WorkspaceBlock?  @relation("NestedBlocks", fields: [parentBlockId], references: [id], onDelete: Cascade)
+  nestedBlocks  WorkspaceBlock[] @relation("NestedBlocks")
+
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -3363,23 +3367,23 @@ model PageRevision {
 }
 
 model CustomerScoreSnapshot {
-  id                 String       @id @default(cuid())
-  organizationId     String
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  customerId         String
-  customer           Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   healthScore        Float
   engagementScore    Float
-  trend              String       @default("NEW") // INCREASING, DECREASING, STABLE, NEW
-  trendDelta         Float        @default(0.0)
-  modelVersion       String       @default("1.0.0")
+  trend              String @default("NEW") // INCREASING, DECREASING, STABLE, NEW
+  trendDelta         Float  @default(0.0)
+  modelVersion       String @default("1.0.0")
   factors            Json
   evidenceReferences Json?
 
-  calculatedAt       DateTime     @default(now())
-  createdAt          DateTime     @default(now())
+  calculatedAt DateTime @default(now())
+  createdAt    DateTime @default(now())
 
   @@index([organizationId, customerId, calculatedAt(sort: Desc)])
   @@index([organizationId, calculatedAt])
@@ -3390,42 +3394,42 @@ model CustomerScoringConfig {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  modelVersion   String       @default("1.0.0")
-  isActive       Boolean      @default(true)
-  healthWeights  Json
-  decayLambdas   Json
-  thresholds     Json?
+  modelVersion  String  @default("1.0.0")
+  isActive      Boolean @default(true)
+  healthWeights Json
+  decayLambdas  Json
+  thresholds    Json?
 
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([organizationId, modelVersion])
   @@index([organizationId, isActive])
 }
 
 model CustomerEnrichmentField {
-  id               String       @id @default(cuid())
-  organizationId   String
-  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  customerId       String
-  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
-  fieldName        String
-  fieldValue       String?
-  provider         String
-  confidence       Float        @default(1.0)
+  fieldName  String
+  fieldValue String?
+  provider   String
+  confidence Float   @default(1.0)
 
-  isUserOverride   Boolean      @default(false)
+  isUserOverride   Boolean   @default(false)
   userOverriddenAt DateTime?
   overriddenById   String?
-  overriddenBy     User?        @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+  overriddenBy     User?     @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
 
-  fetchedAt        DateTime     @default(now())
-  expiresAt        DateTime
+  fetchedAt DateTime @default(now())
+  expiresAt DateTime
 
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([organizationId, customerId, fieldName])
   @@index([organizationId, customerId])
