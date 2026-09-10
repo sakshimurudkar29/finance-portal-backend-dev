@@ -5,7 +5,9 @@ import { AppError } from "../shared/error";
 import { TaskService } from "../services/task.service";
 import { bulkUpdateTasksSchema } from "../validators/task.validator";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
-import { WorkspaceBlockType } from "@prisma/client";
+import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
+import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
+import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
 
@@ -45,6 +47,39 @@ const reorderBlocksSchema = z.object({
     id: z.string().cuid(),
     position: z.number(),
   })),
+});
+
+// Day 3 — Database CRUD schemas
+const createDatabaseSchema = z.object({
+  name: z.string().min(1, "Name is required").max(100),
+});
+
+const addPropertySchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  type: z.nativeEnum(DatabasePropertyType),
+  options: z.any().optional(),
+});
+
+const createRowSchema = z.object({
+  data: z.any(),
+});
+
+const updateRowSchema = z.object({
+  data: z.any(),
+});
+
+// Day 4 — Import schemas
+const databaseIdParamSchema = z.object({
+  databaseId: z.string().cuid("Invalid database ID"),
+});
+
+const importPreviewSchema = z.object({
+  data: z.array(z.any()).min(1, "Data array must not be empty"),
+});
+
+const importCommitSchema = z.object({
+  schema: z.record(z.nativeEnum(DatabasePropertyType)),
+  rows: z.array(z.any()),
 });
 
 // ---------------------------------------------------------------------------
@@ -533,4 +568,376 @@ workspaceRouter.delete("/pages/:pageId/blocks/:blockId", async (req, res, next) 
   }
 });
 
+// ---------------------------------------------------------------------------
+// Day 3 — Database CRUD Routes
+// ---------------------------------------------------------------------------
 
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/database:
+ *   post:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Create an inline database
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *             properties:
+ *               name:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:pageId/database", async (req, res, next) => {
+  try {
+    const pageId = req.params.pageId;
+    const body = createDatabaseSchema.parse(req.body);
+    const db = await workspaceDatabaseService.createDatabase(
+      pageId,
+      body.name,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: db });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{pageId}/database:
+ *   get:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Get database by pageId
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: pageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:pageId/database", async (req, res, next) => {
+  try {
+    const pageId = req.params.pageId;
+    const db = await workspaceDatabaseService.getDatabaseByPageId(
+      pageId,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: db });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/databases/{databaseId}/properties:
+ *   post:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Add a column property
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: databaseId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *               - type
+ *             properties:
+ *               name:
+ *                 type: string
+ *               type:
+ *                 type: string
+ *               options:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/databases/:databaseId/properties", async (req, res, next) => {
+  try {
+    const databaseId = req.params.databaseId;
+    const body = addPropertySchema.parse(req.body);
+    const property = await workspaceDatabaseService.addProperty(
+      databaseId,
+      body.name,
+      body.type,
+      body.options,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: property });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/databases/{databaseId}/rows:
+ *   post:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Create a database row
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: databaseId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               data:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/databases/:databaseId/rows", async (req, res, next) => {
+  try {
+    const databaseId = req.params.databaseId;
+    const body = createRowSchema.parse(req.body);
+    const row = await workspaceDatabaseService.createRow(
+      databaseId,
+      body.data,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: row });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/databases/rows/{rowId}:
+ *   patch:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Update row cell values
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: rowId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               data:
+ *                 type: object
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/databases/rows/:rowId", async (req, res, next) => {
+  try {
+    const rowId = req.params.rowId;
+    const body = updateRowSchema.parse(req.body);
+    const row = await workspaceDatabaseService.updateRow(
+      rowId,
+      body.data,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: row });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/databases/rows/{rowId}:
+ *   delete:
+ *     tags:
+ *       - Workspace Database
+ *     summary: Delete a row
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: rowId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.delete("/databases/rows/:rowId", async (req, res, next) => {
+  try {
+    const rowId = req.params.rowId;
+    const result = await workspaceDatabaseService.deleteRow(
+      rowId,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Day 4 — Import Preview & Commit Routes
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/databases/{databaseId}/import/preview:
+ *   post:
+ *     tags:
+ *       - Workspace Databases
+ *     summary: Preview an import to infer schema
+ *     description: |
+ *       Reads the first 5 rows of the provided JSON array to infer column types.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: databaseId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - data
+ *             properties:
+ *               data:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                 description: JSON array of objects representing rows
+ *     responses:
+ *       200:
+ *         description: Schema inferred successfully
+ *       400:
+ *         description: Validation error
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+    const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const { data } = importPreviewSchema.parse(req.body);
+
+    const schema = await workspaceImportService.previewImport(data);
+    res.status(200).json({ success: true, data: schema });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/databases/{databaseId}/import/commit:
+ *   post:
+ *     tags:
+ *       - Workspace Databases
+ *     summary: Commit an import to a database
+ *     description: |
+ *       Bulk creates database properties and rows based on the user-confirmed schema.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: databaseId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - schema
+ *               - rows
+ *             properties:
+ *               schema:
+ *                 type: object
+ *                 additionalProperties:
+ *                   type: string
+ *               rows:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *     responses:
+ *       200:
+ *         description: Import committed successfully
+ *       400:
+ *         description: Validation error
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+    const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const { schema, rows } = importCommitSchema.parse(req.body);
+
+    const result = await workspaceImportService.commitImport(
+      databaseId,
+      user.organizationId,
+      schema,
+      rows
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
