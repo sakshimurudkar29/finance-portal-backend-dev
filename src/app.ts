@@ -67,6 +67,7 @@ import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { aiExtractionRouter } from "./routes/aiExtraction";
 import { customer360AiRouter } from "./routes/ai/customer360Ai";
 import aiProposalsRouter from "./routes/ai/proposals.routes";
+import agentsRouter from "./routes/ai/agents.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -344,6 +345,7 @@ app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
+app.use("/api/agents", agentsRouter);
 
 // app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
