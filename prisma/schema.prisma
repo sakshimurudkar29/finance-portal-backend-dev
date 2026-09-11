@@ -204,6 +204,10 @@ model Organization {
   updatedAt                 DateTime  @updatedAt
 
   agents                 Agent[]
+  toolPolicies           ToolPolicy[]
+  agentApprovals         AgentApprovalRequest[]
+  executionLedgers       AgentExecutionLedger[]
+  agentMemories          AgentMemory[]
   automationWorkflows    AutomationWorkflow[]
   activities             Activity[]
   auditLogs              AuditLog[]
@@ -437,9 +441,13 @@ model User {
   createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
   workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
 
-  // ── Agent Registry ──
-  createdAgents         Agent[]        @relation("CreatedAgents")
-  createdAgentVersions  AgentVersion[] @relation("CreatedAgentVersions")
+  // ── Agent Registry & Runtime ──
+  createdAgents         Agent[]                @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
+  requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories         AgentMemory[]          @relation("UserAgentMemories")
   pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
   pagePermissions       PagePermission[]   @relation("PagePermissionUser")
 
@@ -3055,6 +3063,7 @@ model Customer {
   mergedCustomers  Customer[]                @relation("MergedCustomers")
   mergeAudits      CustomerMergeAudit[]      @relation("SurvivorMerges")
   scoreSnapshots   CustomerScoreSnapshot[]
+  agentMemories    AgentMemory[]
   enrichmentFields CustomerEnrichmentField[]
 
   metadata  Json?
@@ -3499,6 +3508,10 @@ model Agent {
   versions        AgentVersion[]
   permissions     AgentPermission[]
   policies        AgentPolicy[]
+  toolPolicies     ToolPolicy[]
+  approvalRequests AgentApprovalRequest[]
+  executionLedgers AgentExecutionLedger[]
+  memories        AgentMemory[]
 
   @@index([organizationId])
   @@index([status])
@@ -3558,4 +3571,197 @@ model AgentPolicy {
 
   @@index([agentId])
 }
+
+// ── Day 2: Tool Registry, Tool Policies & Approval Request Models ──
+
+enum ToolCategory {
+  CRM
+  COMMUNICATION
+  CALENDAR
+  TASKS
+  WORKFLOWS
+  INTEGRATIONS
+  REPORTS
+  SYSTEM
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  EXECUTED
+  FAILED
+}
+
+model ToolDefinition {
+  id               String               @id @default(cuid())
+  name             String               @unique
+  displayName      String
+  category         ToolCategory         @default(CRM)
+  description      String
+  riskTier         AgentRiskTier        @default(MEDIUM)
+  isSensitive      Boolean              @default(false)
+  parametersSchema Json                 @default("{}")
+  outputSchema     Json?
+  isActive         Boolean              @default(true)
+
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  policies         ToolPolicy[]
+  approvalRequests AgentApprovalRequest[]
+
+  @@index([category])
+  @@index([riskTier])
+}
+
+model ToolPolicy {
+  id                 String               @id @default(cuid())
+  toolId             String
+  tool               ToolDefinition       @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  agentId            String?
+  agent              Agent?               @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  organizationId     String?
+  organization       Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  permissionLevel    AgentPermissionLevel @default(SUGGEST)
+  requireApproval    Boolean              @default(false)
+  maxDailyExecutions Int?
+  allowedActions     String[]
+  rules              Json                 @default("{}")
+
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@index([toolId])
+  @@index([agentId])
+  @@index([organizationId])
+}
+
+model AgentApprovalRequest {
+  id              String         @id @default(cuid())
+  agentId         String
+  agent           Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolId          String?
+  tool            ToolDefinition? @relation(fields: [toolId], references: [id], onDelete: SetNull)
+
+  toolName        String
+  action          String
+  actionPreview   Json           @default("{}")
+  evidence        Json           @default("{}")
+  impact          String         @default("Standard sensitive action request")
+  status          ApprovalStatus @default(PENDING)
+
+  requestedById   String?
+  requestedBy     User?          @relation("RequestedApprovals", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedById     String?
+  decidedBy       User?          @relation("DecidedApprovals", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt       DateTime?
+  rejectionReason String?
+
+  expiresAt       DateTime
+  organizationId  String?
+  organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  executionLedgers AgentExecutionLedger[]
+
+  @@index([agentId])
+  @@index([status])
+  @@index([organizationId])
+  @@index([expiresAt])
+}
+
+// ── Day 3: Execution Ledger & Scoped Memory Models ──
+
+enum ExecutionInitiator {
+  USER
+  SCHEDULED_CRON
+  WORKFLOW_EVENT
+  API_SYSTEM
+}
+
+enum ExecutionLedgerStatus {
+  SUCCESS
+  FAILED
+  SUGGESTION_ONLY
+  APPROVAL_REQUIRED
+  BLOCKED
+}
+
+model AgentExecutionLedger {
+  id                String                @id @default(cuid())
+  agentId           String
+  agent             Agent                 @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agentVersion      String                @default("1.0.0")
+
+  initiatorType     ExecutionInitiator    @default(USER)
+  initiatorUserId   String?
+  initiatorUser     User?                 @relation("InitiatedAgentExecutions", fields: [initiatorUserId], references: [id], onDelete: SetNull)
+
+  organizationId    String?
+  organization      Organization?         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  modelUsed         String                @default("gemini-2.5-pro")
+  promptInput       Json                  @default("{}")
+  executionPlan     Json                  @default("[]")
+  toolCalls         Json                  @default("[]")
+  outputResult      Json                  @default("{}")
+
+  approvalRequestId String?
+  approvalRequest   AgentApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
+
+  status            ExecutionLedgerStatus @default(SUCCESS)
+  errorMessage      String?
+  durationMs        Int?
+
+  executedAt        DateTime              @default(now())
+
+  @@index([agentId])
+  @@index([status])
+  @@index([organizationId])
+  @@index([executedAt])
+}
+
+enum MemoryScope {
+  ORGANIZATION
+  USER
+  CUSTOMER
+  AGENT
+}
+
+model AgentMemory {
+  id             String        @id @default(cuid())
+  scope          MemoryScope   @default(AGENT)
+
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation("UserAgentMemories", fields: [userId], references: [id], onDelete: Cascade)
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  agentId        String?
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  memoryKey      String
+  memoryValue    Json
+  category       String        @default("fact")
+  retentionDays  Int           @default(30)
+  expiresAt      DateTime?
+  isDeleted      Boolean       @default(false)
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([scope])
+  @@index([organizationId])
+  @@index([userId])
+  @@index([customerId])
+  @@index([agentId])
+  @@index([memoryKey])
+}
+
 
