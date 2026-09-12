@@ -7,6 +7,7 @@ import { bulkUpdateTasksSchema } from "../validators/task.validator";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
 import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
+import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -80,6 +81,13 @@ const importPreviewSchema = z.object({
 const importCommitSchema = z.object({
   schema: z.record(z.nativeEnum(DatabasePropertyType)),
   rows: z.array(z.any()),
+});
+
+// Day 5 — Global Search schema
+const searchQuerySchema = z.object({
+  q: z.string().min(1, "Search query is required").max(500),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 // ---------------------------------------------------------------------------
@@ -939,5 +947,144 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Day 5 — Global Search
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/search:
+ *   get:
+ *     tags:
+ *       - Workspace Search
+ *     summary: Global workspace search
+ *     description: |
+ *       Performs a permission-filtered, case-insensitive search across
+ *       Workspace Pages (by title), Blocks (by JSON content), and
+ *       Databases (by name) within the authenticated user's organization.
+ *
+ *       Results are grouped by entity type and support cursor-free
+ *       page/limit pagination.  The user will only see entities they
+ *       have created or have an explicit `PagePermission` entry for.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         required: true
+ *         schema:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 500
+ *         description: The search term (case-insensitive partial match)
+ *         example: "Sprint Planning"
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         description: 1-based page number
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 20
+ *         description: Maximum results per entity group
+ *     responses:
+ *       200:
+ *         description: Search results grouped by entity type
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     query:
+ *                       type: string
+ *                       example: "Sprint Planning"
+ *                     page:
+ *                       type: integer
+ *                       example: 1
+ *                     limit:
+ *                       type: integer
+ *                       example: 20
+ *                     results:
+ *                       type: object
+ *                       properties:
+ *                         pages:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 3
+ *                         blocks:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 12
+ *                         databases:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 1
+ *                     totalResults:
+ *                       type: integer
+ *                       example: 16
+ *       400:
+ *         description: Validation error (missing or invalid query parameter)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized — missing or invalid Bearer token
+ */
+workspaceRouter.get("/search", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(
+        AppError.unauthorized(
+          "Authentication and organization context required",
+        ),
+      );
+    }
+
+    const { q, page, limit } = searchQuerySchema.parse(req.query);
+
+    const results = await workspaceSearchService.searchWorkspace(
+      { q, page, limit },
+      user.organizationId,
+      user.userId,
+    );
+
+    return res.status(200).json({ success: true, data: results });
+  } catch (err) {
+    return next(err);
   }
 });

@@ -58,6 +58,18 @@ const swaggerDefinition = {
           code: { type: "string", example: "custom" },
         },
       },
+      WorkspaceSearchResultItem: {
+        type: "object",
+        properties: {
+          id: { type: "string", example: "clxyz1234abcd" },
+          type: { type: "string", enum: ["page", "block", "database"], example: "page" },
+          title: { type: "string", example: "Sprint 42 Planning" },
+          snippet: { type: "string", nullable: true, example: "Meeting notes for sprint…" },
+          pageId: { type: "string", nullable: true, example: "clxyz1234abcd" },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
       Integration: {
         type: "object",
         properties: {
