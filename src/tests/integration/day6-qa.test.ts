@@ -23,7 +23,7 @@ describe("Day 6 QA - Workspace Integration & Security", () => {
     jest.clearAllMocks();
     
     // Mock user context lookup (middleware relies on this)
-    jest.spyOn(prisma.user, "findUnique").mockImplementation(async ({ where }: any) => {
+    jest.spyOn(prisma.user, "findUnique").mockImplementation((async ({ where }: any) => {
       if (where.id === "user_a") {
         return { id: "user_a", isActive: true, isSuspended: false, organizationId: orgA } as any;
       }
@@ -31,7 +31,7 @@ describe("Day 6 QA - Workspace Integration & Security", () => {
         return { id: "user_b", isActive: true, isSuspended: false, organizationId: orgB } as any;
       }
       return null;
-    });
+    }) as any);
   });
 
   afterAll(() => {
