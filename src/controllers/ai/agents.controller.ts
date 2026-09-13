@@ -1,0 +1,220 @@
+import { Request, Response, NextFunction } from 'express';
+import { AgentRegistryService } from '../../services/ai/agentRegistry.service';
+import { AgentExecutionService } from '../../services/ai/agentExecution.service';
+import { AgentRiskTier, AgentPermissionLevel, AgentStatus } from '@prisma/client';
+import { AppError, ErrorCode } from '../../shared/error';
+
+export class AgentsController {
+  static async listAgents(req: Request, res: Response, next: NextFunction) {
+    try {
+      const organizationId = req.user?.organizationId || (req.query.organizationId as string);
+      const riskTier = req.query.riskTier as AgentRiskTier;
+      const permissionLevel = req.query.permissionLevel as AgentPermissionLevel;
+      const status = req.query.status as AgentStatus;
+      const search = req.query.search as string;
+
+      const agents = await AgentRegistryService.listAgents({
+        organizationId: organizationId || undefined,
+        riskTier,
+        permissionLevel,
+        status,
+        search,
+      });
+
+      return res.status(200).json({
+        success: true,
+        count: agents.length,
+        data: agents,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async getAgent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const agent = await AgentRegistryService.getAgentById(id);
+
+      return res.status(200).json({
+        success: true,
+        data: agent,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async createAgent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const {
+        name,
+        slug,
+        purpose,
+        riskTier,
+        permissionLevel,
+        status,
+        allowedTools,
+        dataScope,
+        modelPolicy,
+        memoryPolicy,
+        initialVersion,
+        changelog,
+        policies,
+        permissions,
+      } = req.body;
+
+      if (!name || !purpose) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Fields "name" and "purpose" are required.', 400);
+      }
+
+      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const createdById = req.user?.userId || null;
+
+      const agent = await AgentRegistryService.createAgent({
+        name,
+        slug,
+        purpose,
+        riskTier,
+        permissionLevel,
+        status,
+        allowedTools,
+        dataScope,
+        modelPolicy,
+        memoryPolicy,
+        organizationId,
+        createdById,
+        initialVersion,
+        changelog,
+        policies,
+        permissions,
+      });
+
+      return res.status(201).json({
+        success: true,
+        data: agent,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async updateAgent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const {
+        name,
+        purpose,
+        riskTier,
+        permissionLevel,
+        status,
+        allowedTools,
+        dataScope,
+        modelPolicy,
+        memoryPolicy,
+        createVersionSnapshot,
+        versionNumber,
+        changelog,
+      } = req.body;
+
+      const updated = await AgentRegistryService.updateAgent(id, {
+        name,
+        purpose,
+        riskTier,
+        permissionLevel,
+        status,
+        allowedTools,
+        dataScope,
+        modelPolicy,
+        memoryPolicy,
+        createVersionSnapshot,
+        versionNumber,
+        changelog,
+        updatedById: req.user?.userId || null,
+      });
+
+      return res.status(200).json({
+        success: true,
+        data: updated,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async createVersion(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const { version, changelog, modelPolicy, memoryPolicy, allowedTools, dataScope, isPublished } = req.body;
+
+      if (!version) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Field "version" is required (e.g. "1.1.0").', 400);
+      }
+
+      const versionSnapshot = await AgentRegistryService.createAgentVersion(id, {
+        version,
+        changelog,
+        modelPolicy,
+        memoryPolicy,
+        allowedTools,
+        dataScope,
+        isPublished,
+        createdById: req.user?.userId || null,
+      });
+
+      return res.status(201).json({
+        success: true,
+        data: versionSnapshot,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async listVersions(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const versions = await AgentRegistryService.listAgentVersions(id);
+
+      return res.status(200).json({
+        success: true,
+        count: versions.length,
+        data: versions,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async executeAgent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { agentId, toolName, action, parameters, context } = req.body;
+
+      if (!agentId || !action) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Fields "agentId" and "action" are required for execution.', 400);
+      }
+
+      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const userId = req.user?.userId || null;
+
+      const result = await AgentExecutionService.execute({
+        agentId,
+        toolName,
+        action,
+        parameters,
+        context,
+        organizationId,
+        userId,
+      });
+
+      const statusCode = result.status === 'BLOCKED' ? 403 : 200;
+
+      return res.status(statusCode).json({
+        success: result.status !== 'BLOCKED',
+        data: result,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+}
