@@ -48,6 +48,12 @@ enum TaskPriority {
   HIGH
 }
 
+enum AttachmentTargetType {
+  PAGE
+  TASK
+  PROJECT
+}
+
 enum ReminderStatus {
   PENDING
   SNOOZED
@@ -83,6 +89,13 @@ enum ProjectStatus {
   ACTIVE
   ON_HOLD
   COMPLETED
+}
+
+enum ProjectMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
 }
 
 enum ActivityEntityType {
@@ -203,6 +216,11 @@ model Organization {
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
+  agents                 Agent[]
+  toolPolicies           ToolPolicy[]
+  agentApprovals         AgentApprovalRequest[]
+  executionLedgers       AgentExecutionLedger[]
+  agentMemories          AgentMemory[]
   automationWorkflows    AutomationWorkflow[]
   activities             Activity[]
   auditLogs              AuditLog[]
@@ -272,9 +290,19 @@ model Organization {
   customers              Customer[]
   customerMergeAudits    CustomerMergeAudit[]
   crmUpdateProposals     CrmUpdateProposal[]
-  customerScoreSnapshots CustomerScoreSnapshot[]
-  customerScoringConfigs CustomerScoringConfig[]
+
+  // ── Workspace MVP ──
+  workspacePages           WorkspacePage[]
+  workspaceBlocks          WorkspaceBlock[]
+  workspaceDatabases       WorkspaceDatabase[]
+  databaseRows             DatabaseRow[]
+  pagePermissions          PagePermission[]
+  workspaceComments        WorkspaceComment[]
+  pageRevisions            PageRevision[]
+  customerScoreSnapshots   CustomerScoreSnapshot[]
+  customerScoringConfigs   CustomerScoringConfig[]
   customerEnrichmentFields CustomerEnrichmentField[]
+  attachments            Attachment[]
 }
 
 model Company {
@@ -368,58 +396,75 @@ model User {
   country      String?
   pinCode      String?
 
-  isActive                      Boolean                  @default(true)
-  isSuspended                   Boolean                  @default(false)
-  isOffline                     Boolean                  @default(false)
-  createdAt                     DateTime                 @default(now())
-  updatedAt                     DateTime                 @updatedAt
+  isActive                      Boolean                   @default(true)
+  isSuspended                   Boolean                   @default(false)
+  isOffline                     Boolean                   @default(false)
+  createdAt                     DateTime                  @default(now())
+  updatedAt                     DateTime                  @updatedAt
   roleId                        String
   organizationId                String?
-  activities                    Activity[]               @relation("UserActivities")
+  activities                    Activity[]                @relation("UserActivities")
   auditLogs                     AuditLog[]
   chatSessions                  ChatSession[]
   assignedDeals                 Deal[]
-  dealAssignmentsBy             DealAssignment[]         @relation("DealAssignedBy")
-  dealAssignmentsTo             DealAssignment[]         @relation("DealAssignedTo")
+  dealAssignmentsBy             DealAssignment[]          @relation("DealAssignedBy")
+  dealAssignmentsTo             DealAssignment[]          @relation("DealAssignedTo")
   dealNotes                     DealNote[]
   sentEmails                    Email[]
   employee                      Employee?
   fileUploads                   FileUpload[]
   submittedExpenses             FinanceExpense[]
-  assignedLeads                 Lead[]                   @relation("LeadAssignedTo")
-  leadActivities                LeadActivity[]           @relation("LeadActivityCreatedBy")
-  leadAssignments               LeadAssignment[]         @relation("LeadAssignmentAssignedBy")
-  assignedLeadAssignments       LeadAssignment[]         @relation("LeadAssignmentAssignedTo")
-  assignmentHistoryAssigned     LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedTo")
-  assignmentHistoryCreated      LeadAssignmentHistory[]  @relation("AssignmentHistoryAssignedBy")
-  createdLeadNotes              LeadNote[]               @relation("LeadNoteCreatedBy")
+  assignedLeads                 Lead[]                    @relation("LeadAssignedTo")
+  leadActivities                LeadActivity[]            @relation("LeadActivityCreatedBy")
+  leadAssignments               LeadAssignment[]          @relation("LeadAssignmentAssignedBy")
+  assignedLeadAssignments       LeadAssignment[]          @relation("LeadAssignmentAssignedTo")
+  assignmentHistoryAssigned     LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedTo")
+  assignmentHistoryCreated      LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedBy")
+  createdLeadNotes              LeadNote[]                @relation("LeadNoteCreatedBy")
   memberships                   OrganizationMembership[]
   dashboardLayouts              DashboardLayout[]
   projectMemberships            ProjectMember[]
-  sentTeamMessages              TeamMessage[]            @relation("TeamMessageSender")
-  receivedTeamMessages          TeamMessage[]            @relation("TeamMessageReceiver")
+  sentTeamMessages              TeamMessage[]             @relation("TeamMessageSender")
+  receivedTeamMessages          TeamMessage[]             @relation("TeamMessageReceiver")
   refreshTokens                 RefreshToken[]
   savedLeadFilters              SavedFilter[]
-  assignedTasks                 Task[]                   @relation("TaskAssignedTo")
-  assignedWhatsAppConversations WhatsAppConversation[]   @relation("WhatsAppAssignedTo")
-  createdCalls                  Call[]                   @relation("CallCreatedBy")
-  createdCallNotes              CallNote[]               @relation("CallNoteCreatedBy")
-  organization                  Organization?            @relation(fields: [organizationId], references: [id])
-  role                          Role                     @relation(fields: [roleId], references: [id])
-  createdLeadImports            LeadImportJob[]          @relation("LeadImportCreatedBy")
-  notifications                 Notification[]           @relation("UserNotifications")
+  assignedTasks                 Task[]                    @relation("TaskAssignedTo")
+  taskComments                  TaskComment[]             @relation("TaskCommentAuthor")
+  taskActivities                TaskActivity[]            @relation("TaskActivityActor")
+  assignedWhatsAppConversations WhatsAppConversation[]    @relation("WhatsAppAssignedTo")
+  createdCalls                  Call[]                    @relation("CallCreatedBy")
+  createdCallNotes              CallNote[]                @relation("CallNoteCreatedBy")
+  organization                  Organization?             @relation(fields: [organizationId], references: [id])
+  role                          Role                      @relation(fields: [roleId], references: [id])
+  createdLeadImports            LeadImportJob[]           @relation("LeadImportCreatedBy")
+  notifications                 Notification[]            @relation("UserNotifications")
   emailAccounts                 EmailAccount[]
-  remindersCreated              Reminder[]               @relation("ReminderCreatedBy")
-  remindersAssigned             Reminder[]               @relation("ReminderAssignedTo")
-  leadFollowUpsCreated          LeadFollowUp[]           @relation("LeadFollowUpCreatedBy")
-  leadFollowUpsAssigned         LeadFollowUp[]           @relation("LeadFollowUpAssignedTo")
+  remindersCreated              Reminder[]                @relation("ReminderCreatedBy")
+  remindersAssigned             Reminder[]                @relation("ReminderAssignedTo")
+  leadFollowUpsCreated          LeadFollowUp[]            @relation("LeadFollowUpCreatedBy")
+  leadFollowUpsAssigned         LeadFollowUp[]            @relation("LeadFollowUpAssignedTo")
   notes                         Note[]
   settings                      UserSetting[]
   AnalysisSession               AnalysisSession[]
-  ownedCustomers                Customer[]               @relation("CustomerOwner")
-  customerMergeAudits           CustomerMergeAudit[]     @relation("CustomerMergeAudits")
+  ownedCustomers                Customer[]                @relation("CustomerOwner")
+  customerMergeAudits           CustomerMergeAudit[]      @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
   overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
+
+  // ── Workspace MVP ──
+  createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
+  workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
+
+  // ── Agent Registry & Runtime ──
+  createdAgents         Agent[]                @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
+  requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories         AgentMemory[]          @relation("UserAgentMemories")
+  pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]   @relation("PagePermissionUser")
+  attachmentsCreated    Attachment[]       @relation("AttachmentCreatedBy")
 
   @@index([organizationId])
 }
@@ -450,6 +495,7 @@ model FileUpload {
   organizationId String
   uploadedById   String
   clientId       String?
+  projectId      String?
   fileName       String
   fileType       String
   fileSize       Int
@@ -470,10 +516,14 @@ model FileUpload {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   uploadedBy   User         @relation(fields: [uploadedById], references: [id])
   client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  attachments  Attachment[]
 
   @@index([organizationId])
   @@index([uploadedById])
   @@index([clientId])
+  @@index([projectId])
+  @@index([organizationId, projectId])
   @@index([createdAt])
   @@index([status])
 }
@@ -593,6 +643,10 @@ model Project {
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   milestones   ProjectMilestone[]
   members      ProjectMember[]
+  tasks        Task[]
+  pages        WorkspacePage[]
+  files        FileUpload[]
+  attachments  Attachment[]
 
   @@index([clientId])
   @@index([organizationId])
@@ -612,12 +666,19 @@ model ProjectMilestone {
 }
 
 model ProjectMember {
-  id        String @id @default(cuid())
+  id        String            @id @default(cuid())
   projectId String
   userId    String
+  role      ProjectMemberRole @default(MEMBER)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([projectId])
 }
 
 model DealActivity {
@@ -1456,9 +1517,16 @@ model Task {
   dealId         String?
   deal           Deal?            @relation(fields: [dealId], references: [id])
   projectId      String?
+  project        Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  parentTaskId   String?
+  parentTask     Task?            @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks       Task[]           @relation("TaskSubtasks")
   reminders      TaskReminder[]
   dependsOn      TaskDependency[] @relation("DependentTask")
   dependencies   TaskDependency[] @relation("DependencyTask")
+  comments       TaskComment[]
+  activities     TaskActivity[]
+  attachments    Attachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1466,6 +1534,8 @@ model Task {
   @@index([organizationId])
   @@index([assignedToId])
   @@index([status])
+  @@index([projectId])
+  @@index([parentTaskId])
 }
 
 model TaskReminder {
@@ -1490,6 +1560,38 @@ model TaskDependency {
   createdAt DateTime @default(now())
 
   @@unique([dependentId, dependencyId])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+model TaskActivity {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     User?    @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  type      String // TASK_CREATED, TASK_ASSIGNED, TASK_UNASSIGNED, STATUS_CHANGED, PRIORITY_CHANGED, DUE_DATE_CHANGED, COMMENT_ADDED, COMMENT_UPDATED, COMMENT_DELETED, SUBTASK_CREATED, SUBTASK_UPDATED, SUBTASK_DELETED, DEPENDENCY_ADDED, DEPENDENCY_REMOVED
+  oldValue  String?
+  newValue  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([actorId])
+  @@index([createdAt])
 }
 
 // Personal notes shown in the Notes workspace. Notes are isolated by both
@@ -2948,60 +3050,61 @@ enum CustomerLifecycleState {
 }
 
 model Customer {
-  id                 String                 @id @default(cuid())
-  organizationId     String
-  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  canonicalType      CustomerCanonicalType  @default(INDIVIDUAL)
-  name               String
-  email              String?
-  normalizedEmail    String?
-  phone              String?
-  normalizedPhone    String?
+  canonicalType   CustomerCanonicalType @default(INDIVIDUAL)
+  name            String
+  email           String?
+  normalizedEmail String?
+  phone           String?
+  normalizedPhone String?
 
-  externalId         String?
-  externalSystem     String?
+  externalId     String?
+  externalSystem String?
 
-  ownerId            String?
-  owner              User?                  @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId String?
+  owner   User?   @relation("CustomerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   lifecycleState     CustomerLifecycleState @default(PROSPECT)
   identityConfidence Float                  @default(1.0)
 
-  companyId          String?
-  company            Company?               @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
-  contactId          String?
-  contact            Contact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
-  leadId             String?
-  lead               Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadId String?
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
   // Preferences & Consent
-  doNotContact       Boolean                @default(false)
-  preferredChannel   String?
-  language           String?
-  timezone           String?
-  consentStatus      String?
-  importantDates     Json?
-  team               String?
-  accountPlan        String?
-  preferences        Json?
+  doNotContact     Boolean @default(false)
+  preferredChannel String?
+  language         String?
+  timezone         String?
+  consentStatus    String?
+  importantDates   Json?
+  team             String?
+  accountPlan      String?
+  preferences      Json?
 
   // Merge tracking
-  isMerged           Boolean                @default(false)
-  mergedIntoId       String?
-  mergedInto         Customer?              @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedCustomers    Customer[]             @relation("MergedCustomers")
-  mergeAudits        CustomerMergeAudit[]   @relation("SurvivorMerges")
-  scoreSnapshots     CustomerScoreSnapshot[]
-  enrichmentFields   CustomerEnrichmentField[]
+  isMerged         Boolean                   @default(false)
+  mergedIntoId     String?
+  mergedInto       Customer?                 @relation("MergedCustomers", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedCustomers  Customer[]                @relation("MergedCustomers")
+  mergeAudits      CustomerMergeAudit[]      @relation("SurvivorMerges")
+  scoreSnapshots   CustomerScoreSnapshot[]
+  agentMemories    AgentMemory[]
+  enrichmentFields CustomerEnrichmentField[]
 
-  metadata           Json?
-  createdAt          DateTime               @default(now())
-  updatedAt          DateTime               @updatedAt
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  deals              Deal[]
+  deals Deal[]
 
   @@unique([organizationId, normalizedEmail])
   @@unique([organizationId, normalizedPhone])
@@ -3019,22 +3122,22 @@ model Customer {
 }
 
 model CustomerMergeAudit {
-  id              String       @id @default(cuid())
-  organizationId  String
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  survivorId      String
-  survivor        Customer     @relation("SurvivorMerges", fields: [survivorId], references: [id], onDelete: Cascade)
+  survivorId String
+  survivor   Customer @relation("SurvivorMerges", fields: [survivorId], references: [id], onDelete: Cascade)
 
   loserIds        String[]
   fieldOverrides  Json?
   changes         Json
   repointedCounts Json?
 
-  mergedById      String?
-  mergedBy        User?        @relation("CustomerMergeAudits", fields: [mergedById], references: [id], onDelete: SetNull)
+  mergedById String?
+  mergedBy   User?   @relation("CustomerMergeAudits", fields: [mergedById], references: [id], onDelete: SetNull)
 
-  createdAt       DateTime     @default(now())
+  createdAt DateTime @default(now())
 
   @@index([organizationId, survivorId])
   @@index([organizationId, createdAt])
@@ -3066,34 +3169,275 @@ model CrmUpdateProposal {
   reviewedById     String?
   reviewedAt       DateTime?
 
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  reviewedBy       User?             @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([targetEntityType, targetEntityId])
 }
 
-model CustomerScoreSnapshot {
-  id                 String       @id @default(cuid())
-  organizationId     String
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+// ═══════════════════════════════════════════════════════════════════════════════
+// Unified Workspace MVP — Day 1 Foundation
+// ═══════════════════════════════════════════════════════════════════════════════
 
-  customerId         String
-  customer           Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+enum WorkspaceBlockType {
+  TEXT
+  HEADING
+  BULLET_LIST
+  NUMBERED_LIST
+  TODO
+  IMAGE
+  CODE
+  QUOTE
+  DIVIDER
+  TABLE
+  EMBED
+  DATABASE
+}
+
+enum DatabasePropertyType {
+  TEXT
+  NUMBER
+  SELECT
+  MULTI_SELECT
+  DATE
+  CHECKBOX
+  URL
+  EMAIL
+  PHONE
+  RELATION
+  FORMULA
+}
+
+enum DatabaseViewType {
+  TABLE
+  BOARD
+  CALENDAR
+  GALLERY
+  LIST
+}
+
+enum PagePermissionLevel {
+  FULL_ACCESS
+  EDITOR
+  COMMENTER
+  VIEWER
+}
+
+model WorkspacePage {
+  id         String  @id @default(cuid())
+  title      String
+  icon       String?
+  coverImage String?
+  isArchived Boolean @default(false)
+
+  parentId String?
+  parent   WorkspacePage?  @relation("PageToSubPages", fields: [parentId], references: [id], onDelete: Cascade)
+  children WorkspacePage[] @relation("PageToSubPages")
+
+  createdById String
+  createdBy   User   @relation("WorkspacePageCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  blocks      WorkspaceBlock[]
+  database    WorkspaceDatabase?
+  permissions PagePermission[]
+  comments    WorkspaceComment[]
+  revisions   PageRevision[]
+  attachments Attachment[]
+
+  @@index([organizationId])
+  @@index([organizationId, parentId])
+  @@index([createdById])
+  @@index([projectId])
+  @@index([organizationId, projectId])
+}
+
+model WorkspaceBlock {
+  id       String             @id @default(cuid())
+  type     WorkspaceBlockType
+  content  Json               @default("{}")
+  position Float              @default(0)
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  parentBlockId String?
+  parentBlock   WorkspaceBlock?  @relation("NestedBlocks", fields: [parentBlockId], references: [id], onDelete: Cascade)
+  nestedBlocks  WorkspaceBlock[] @relation("NestedBlocks")
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  comments WorkspaceComment[] @relation("BlockComments")
+
+  @@index([pageId, position])
+  @@index([organizationId])
+}
+
+model WorkspaceDatabase {
+  id   String @id @default(cuid())
+  name String
+
+  pageId String        @unique
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  properties DatabaseProperty[]
+  rows       DatabaseRow[]
+  views      DatabaseView[]
+
+  @@index([organizationId])
+}
+
+model DatabaseProperty {
+  id      String               @id @default(cuid())
+  name    String
+  type    DatabasePropertyType
+  options Json                 @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+}
+
+model DatabaseRow {
+  id   String @id @default(cuid())
+  data Json   @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+  @@index([organizationId])
+}
+
+model DatabaseView {
+  id     String           @id @default(cuid())
+  name   String           @default("Default View")
+  type   DatabaseViewType @default(TABLE)
+  config Json             @default("{}")
+
+  databaseId String
+  database   WorkspaceDatabase @relation(fields: [databaseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([databaseId])
+}
+
+model PagePermission {
+  id    String              @id @default(cuid())
+  level PagePermissionLevel @default(VIEWER)
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("PagePermissionUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([pageId, userId])
+  @@index([organizationId])
+}
+
+model WorkspaceComment {
+  id         String    @id @default(cuid())
+  content    String
+  resolvedAt DateTime?
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  blockId String?
+  block   WorkspaceBlock? @relation("BlockComments", fields: [blockId], references: [id], onDelete: SetNull)
+
+  authorId String
+  author   User   @relation("WorkspaceCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pageId])
+  @@index([blockId])
+  @@index([organizationId])
+}
+
+model PageRevision {
+  id       String @id @default(cuid())
+  snapshot Json
+
+  pageId String
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  editedById String
+  editedBy   User   @relation("PageRevisionEditedBy", fields: [editedById], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([pageId, createdAt])
+  @@index([organizationId])
+}
+
+model CustomerScoreSnapshot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   healthScore        Float
   engagementScore    Float
-  trend              String       @default("NEW") // INCREASING, DECREASING, STABLE, NEW
-  trendDelta         Float        @default(0.0)
-  modelVersion       String       @default("1.0.0")
+  trend              String @default("NEW") // INCREASING, DECREASING, STABLE, NEW
+  trendDelta         Float  @default(0.0)
+  modelVersion       String @default("1.0.0")
   factors            Json
   evidenceReferences Json?
 
-  calculatedAt       DateTime     @default(now())
-  createdAt          DateTime     @default(now())
+  calculatedAt DateTime @default(now())
+  createdAt    DateTime @default(now())
 
   @@index([organizationId, customerId, calculatedAt(sort: Desc)])
   @@index([organizationId, calculatedAt])
@@ -3104,45 +3448,393 @@ model CustomerScoringConfig {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  modelVersion   String       @default("1.0.0")
-  isActive       Boolean      @default(true)
-  healthWeights  Json
-  decayLambdas   Json
-  thresholds     Json?
+  modelVersion  String  @default("1.0.0")
+  isActive      Boolean @default(true)
+  healthWeights Json
+  decayLambdas  Json
+  thresholds    Json?
 
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([organizationId, modelVersion])
   @@index([organizationId, isActive])
 }
 
 model CustomerEnrichmentField {
-  id               String       @id @default(cuid())
-  organizationId   String
-  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  customerId       String
-  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
-  fieldName        String
-  fieldValue       String?
-  provider         String
-  confidence       Float        @default(1.0)
+  fieldName  String
+  fieldValue String?
+  provider   String
+  confidence Float   @default(1.0)
 
-  isUserOverride   Boolean      @default(false)
+  isUserOverride   Boolean   @default(false)
   userOverriddenAt DateTime?
   overriddenById   String?
-  overriddenBy     User?        @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+  overriddenBy     User?     @relation("EnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
 
-  fetchedAt        DateTime     @default(now())
-  expiresAt        DateTime
+  fetchedAt DateTime @default(now())
+  expiresAt DateTime
 
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([organizationId, customerId, fieldName])
   @@index([organizationId, customerId])
   @@index([organizationId, expiresAt])
   @@index([customerId, isUserOverride])
+}
+
+model Attachment {
+  id             String               @id @default(cuid())
+  organizationId String
+  fileUploadId   String
+  entityType     AttachmentTargetType
+  entityId       String
+  createdById    String?
+  isArchived     Boolean              @default(false)
+  archivedAt     DateTime?
+  metadata       Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  taskId         String?
+  pageId         String?
+  projectId      String?
+
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fileUpload     FileUpload           @relation(fields: [fileUploadId], references: [id], onDelete: Cascade)
+  createdBy      User?                @relation("AttachmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  task           Task?                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  page           WorkspacePage?       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  project        Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([fileUploadId, entityType, entityId])
+  @@index([organizationId])
+  @@index([fileUploadId])
+  @@index([entityType, entityId])
+  @@index([organizationId, entityType, entityId])
+  @@index([isArchived])
+  @@index([taskId])
+  @@index([pageId])
+  @@index([projectId])
+}
+
+// ── Agent Runtime & Registry Enums & Models ──
+
+enum AgentRiskTier {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AgentPermissionLevel {
+  READ_ONLY
+  SUGGEST
+  EXECUTE_WITH_APPROVAL
+  EXECUTE_WITHIN_LIMITS
+  AUTONOMOUS
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+  DEPRECATED
+}
+
+enum AgentPolicyType {
+  SECURITY
+  DATA_PRIVACY
+  EXECUTION_LIMIT
+  MODEL_SAFETY
+}
+
+model Agent {
+  id              String               @id @default(cuid())
+  name            String
+  slug            String               @unique
+  purpose         String
+  riskTier        AgentRiskTier        @default(MEDIUM)
+  permissionLevel AgentPermissionLevel @default(SUGGEST)
+  status          AgentStatus          @default(ACTIVE)
+
+  allowedTools    String[]
+  dataScope       Json                 @default("[]")
+  modelPolicy     Json                 @default("{}")
+  memoryPolicy    Json                 @default("{}")
+
+  organizationId  String?
+  organization    Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById     String?
+  createdBy       User?                @relation("CreatedAgents", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  versions        AgentVersion[]
+  permissions     AgentPermission[]
+  policies        AgentPolicy[]
+  toolPolicies     ToolPolicy[]
+  approvalRequests AgentApprovalRequest[]
+  executionLedgers AgentExecutionLedger[]
+  memories        AgentMemory[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([riskTier])
+}
+
+model AgentVersion {
+  id           String   @id @default(cuid())
+  agentId      String
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  version      String
+  changelog    String?
+  modelPolicy  Json     @default("{}")
+  memoryPolicy Json     @default("{}")
+  allowedTools String[]
+  dataScope    Json     @default("[]")
+  isPublished  Boolean  @default(true)
+
+  createdById  String?
+  createdBy    User?    @relation("CreatedAgentVersions", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt    DateTime @default(now())
+
+  @@unique([agentId, version])
+  @@index([agentId])
+}
+
+model AgentPermission {
+  id              String               @id @default(cuid())
+  agentId         String
+  agent           Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  permissionLevel AgentPermissionLevel @default(SUGGEST)
+  resource        String               @default("*")
+  actions         String[]
+  limits          Json?
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @default(now()) @updatedAt
+
+  @@index([agentId])
+}
+
+model AgentPolicy {
+  id         String          @id @default(cuid())
+  agentId    String
+  agent      Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  name       String          @default("Default Security Policy")
+  policyType AgentPolicyType @default(SECURITY)
+  rules      Json            @default("{}")
+  isEnforced Boolean         @default(true)
+
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @default(now()) @updatedAt
+
+  @@index([agentId])
+}
+
+// ── Day 2: Tool Registry, Tool Policies & Approval Request Models ──
+
+enum ToolCategory {
+  CRM
+  COMMUNICATION
+  CALENDAR
+  TASKS
+  WORKFLOWS
+  INTEGRATIONS
+  REPORTS
+  SYSTEM
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  EXECUTED
+  FAILED
+}
+
+model ToolDefinition {
+  id               String               @id @default(cuid())
+  name             String               @unique
+  displayName      String
+  category         ToolCategory         @default(CRM)
+  description      String
+  riskTier         AgentRiskTier        @default(MEDIUM)
+  isSensitive      Boolean              @default(false)
+  parametersSchema Json                 @default("{}")
+  outputSchema     Json?
+  isActive         Boolean              @default(true)
+
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  policies         ToolPolicy[]
+  approvalRequests AgentApprovalRequest[]
+
+  @@index([category])
+  @@index([riskTier])
+}
+
+model ToolPolicy {
+  id                 String               @id @default(cuid())
+  toolId             String
+  tool               ToolDefinition       @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  agentId            String?
+  agent              Agent?               @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  organizationId     String?
+  organization       Organization?        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  permissionLevel    AgentPermissionLevel @default(SUGGEST)
+  requireApproval    Boolean              @default(false)
+  maxDailyExecutions Int?
+  allowedActions     String[]
+  rules              Json                 @default("{}")
+
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@index([toolId])
+  @@index([agentId])
+  @@index([organizationId])
+}
+
+model AgentApprovalRequest {
+  id              String         @id @default(cuid())
+  agentId         String
+  agent           Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolId          String?
+  tool            ToolDefinition? @relation(fields: [toolId], references: [id], onDelete: SetNull)
+
+  toolName        String
+  action          String
+  actionPreview   Json           @default("{}")
+  evidence        Json           @default("{}")
+  impact          String         @default("Standard sensitive action request")
+  status          ApprovalStatus @default(PENDING)
+
+  requestedById   String?
+  requestedBy     User?          @relation("RequestedApprovals", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedById     String?
+  decidedBy       User?          @relation("DecidedApprovals", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt       DateTime?
+  rejectionReason String?
+
+  expiresAt       DateTime
+  organizationId  String?
+  organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  executionLedgers AgentExecutionLedger[]
+
+  @@index([agentId])
+  @@index([status])
+  @@index([organizationId])
+  @@index([expiresAt])
+}
+
+// ── Day 3: Execution Ledger & Scoped Memory Models ──
+
+enum ExecutionInitiator {
+  USER
+  SCHEDULED_CRON
+  WORKFLOW_EVENT
+  API_SYSTEM
+}
+
+enum ExecutionLedgerStatus {
+  SUCCESS
+  FAILED
+  SUGGESTION_ONLY
+  APPROVAL_REQUIRED
+  BLOCKED
+}
+
+model AgentExecutionLedger {
+  id                String                @id @default(cuid())
+  agentId           String
+  agent             Agent                 @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agentVersion      String                @default("1.0.0")
+
+  initiatorType     ExecutionInitiator    @default(USER)
+  initiatorUserId   String?
+  initiatorUser     User?                 @relation("InitiatedAgentExecutions", fields: [initiatorUserId], references: [id], onDelete: SetNull)
+
+  organizationId    String?
+  organization      Organization?         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  modelUsed         String                @default("gemini-2.5-pro")
+  promptInput       Json                  @default("{}")
+  executionPlan     Json                  @default("[]")
+  toolCalls         Json                  @default("[]")
+  outputResult      Json                  @default("{}")
+
+  approvalRequestId String?
+  approvalRequest   AgentApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
+
+  status            ExecutionLedgerStatus @default(SUCCESS)
+  errorMessage      String?
+  durationMs        Int?
+
+  executedAt        DateTime              @default(now())
+
+  @@index([agentId])
+  @@index([status])
+  @@index([organizationId])
+  @@index([executedAt])
+}
+
+enum MemoryScope {
+  ORGANIZATION
+  USER
+  CUSTOMER
+  AGENT
+}
+
+model AgentMemory {
+  id             String        @id @default(cuid())
+  scope          MemoryScope   @default(AGENT)
+
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation("UserAgentMemories", fields: [userId], references: [id], onDelete: Cascade)
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  agentId        String?
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  memoryKey      String
+  memoryValue    Json
+  category       String        @default("fact")
+  retentionDays  Int           @default(30)
+  expiresAt      DateTime?
+  isDeleted      Boolean       @default(false)
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([scope])
+  @@index([organizationId])
+  @@index([userId])
+  @@index([customerId])
+  @@index([agentId])
+  @@index([memoryKey])
 }

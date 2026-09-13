@@ -1,83 +1,498 @@
-import express from "express"
-import { z } from "zod";
-import { prisma } from "../lib/prisma";
-import { TaskPriority, TaskStatus, AutomationTrigger } from "@prisma/client";
-import { runAutomation } from "../services/automation.service";
-import { notifyTaskAssigned } from "../services/notificationEvent.service";
+import express, { Request, Response, NextFunction } from "express";
+import { TaskService } from "../services/task.service";
+import { TaskActivityService } from "../services/taskActivity.service";
+import {
+  createTaskSchema,
+  listTasksQuerySchema,
+  updateTaskSchema,
+  bulkUpdateTasksSchema,
+  createCommentSchema,
+  updateCommentSchema,
+  listCommentsQuerySchema,
+  createSubtaskSchema,
+  updateSubtaskSchema,
+  listSubtasksQuerySchema,
+  createDependencySchema,
+  listActivityQuerySchema,
+} from "../validators/task.validator";
 import { AppError } from "../shared/error";
 
 export const taskRouter = express.Router();
 
+/**
+ * Controller handler for creating a task.
+ */
+async function handleCreateTask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
 
-const createTaskSchema = z.object({
-  title: z.string().min(1),
-  description: z.string().optional().nullable(),
-  assignedToId: z.string().optional().nullable(),
-  dueDate: z.string().datetime().optional(),
-  priority: z.nativeEnum(TaskPriority).optional(),
-  status: z.nativeEnum(TaskStatus).optional(),
-  leadId: z.string().optional().nullable(),
-  dealId: z.string().optional().nullable(),
-  projectId: z.string().optional().nullable(),
-  reminderMinutes: z.number().int().positive().optional(),
-  reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
-  dependsOnIds: z.array(z.string()).optional(),
-});
-const listTaskSchema = z.object({
-  assignedToId: z.string().optional(),
-  status: z.nativeEnum(TaskStatus).optional(),
-  dueDate: z.string().optional(),
-  priority: z.nativeEnum(TaskPriority).optional(),
-});
-const updateTaskSchema = z.object({
-  title: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  assignedToId: z.string().nullable().optional(),
-  dueDate: z.string().optional(),
-  priority: z.nativeEnum(TaskPriority).optional(),
-  status: z.nativeEnum(TaskStatus).optional(),
-  leadId: z.string().nullable().optional(),
-  dealId: z.string().nullable().optional(),
-  projectId: z.string().nullable().optional(),
-  reminderMinutes: z.number().int().positive().optional(),
-  reminderType: z.enum(["EMAIL", "SMS", "PUSH"]).optional(),
-  dependsOnIds: z.array(z.string()).optional(),
-});
+    const input = createTaskSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
 
-async function validateTaskRelations(
-  organizationId: string,
-  relations: {
-    assignedToId?: string | null;
-    leadId?: string | null;
-    dealId?: string | null;
-    projectId?: string | null;
+    const task = await TaskService.createTask(
+      user.organizationId,
+      input,
+      user.userId,
+      input.workspaceId || workspaceHeader
+    );
+
+    return res.status(201).json(task);
+  } catch (err) {
+    return next(err);
   }
-) {
-  const checks = await Promise.all([
-    relations.assignedToId
-      ? prisma.user.findFirst({ where: { id: relations.assignedToId, organizationId }, select: { id: true } })
-      : null,
-    relations.leadId
-      ? prisma.lead.findFirst({ where: { id: relations.leadId, organizationId }, select: { id: true } })
-      : null,
-    relations.dealId
-      ? prisma.deal.findFirst({ where: { id: relations.dealId, organizationId }, select: { id: true } })
-      : null,
-    relations.projectId
-      ? prisma.project.findFirst({ where: { id: relations.projectId, organizationId }, select: { id: true } })
-      : null,
-  ]);
-
-  const [assignee, lead, deal, project] = checks;
-  if (relations.assignedToId && !assignee) throw AppError.badRequest("Invalid assignee for this organization");
-  if (relations.leadId && !lead) throw AppError.badRequest("Invalid lead for this organization");
-  if (relations.dealId && !deal) throw AppError.badRequest("Invalid deal for this organization");
-  if (relations.projectId && !project) throw AppError.badRequest("Invalid project for this organization");
 }
 
 /**
+ * Controller handler for listing tasks.
+ */
+async function handleListTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = listTasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const tasks = await TaskService.listTasks(
+      user.organizationId,
+      query,
+      user.userId,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(tasks);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for getting a single task.
+ */
+async function handleGetTaskById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+    const task = await TaskService.getTaskById(
+      user.organizationId,
+      req.params.id || req.params.taskId,
+      workspaceHeader
+    );
+
+    return res.status(200).json(task);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for updating a single task.
+ */
+async function handleUpdateTask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = updateTaskSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const task = await TaskService.updateTask(
+      user.organizationId,
+      req.params.id || req.params.taskId,
+      input,
+      user.userId,
+      input.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(task);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for deleting a single task.
+ */
+async function handleDeleteTask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+    const result = await TaskService.deleteTask(
+      user.organizationId,
+      req.params.id || req.params.taskId,
+      workspaceHeader,
+      user.userId
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for bulk updating tasks.
+ */
+async function handleBulkUpdateTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = bulkUpdateTasksSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const result = await TaskService.bulkUpdateTasks(
+      user.organizationId,
+      input,
+      user.userId,
+      input.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// COMMENTS HANDLERS
+// ────────────────────────────────────────────────────────────────────────────
+
+async function handleCreateComment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = createCommentSchema.parse(req.body);
+    const comment = await TaskService.createComment(
+      user.organizationId,
+      req.params.taskId,
+      user.userId,
+      input
+    );
+
+    return res.status(201).json(comment);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleListComments(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = listCommentsQuerySchema.parse(req.query);
+    const result = await TaskService.listComments(
+      user.organizationId,
+      req.params.taskId,
+      query
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleGetCommentById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const comment = await TaskService.getCommentById(
+      user.organizationId,
+      req.params.taskId,
+      req.params.commentId
+    );
+
+    return res.status(200).json(comment);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleUpdateComment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = updateCommentSchema.parse(req.body);
+    const comment = await TaskService.updateComment(
+      user.organizationId,
+      req.params.taskId,
+      req.params.commentId,
+      user.userId,
+      user.role,
+      input
+    );
+
+    return res.status(200).json(comment);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleDeleteComment(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const result = await TaskService.deleteComment(
+      user.organizationId,
+      req.params.taskId,
+      req.params.commentId,
+      user.userId,
+      user.role
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// SUBTASKS HANDLERS
+// ────────────────────────────────────────────────────────────────────────────
+
+async function handleCreateSubtask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = createSubtaskSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const subtask = await TaskService.createSubtask(
+      user.organizationId,
+      req.params.taskId,
+      input,
+      user.userId,
+      input.workspaceId || workspaceHeader
+    );
+
+    return res.status(201).json(subtask);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleListSubtasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = listSubtasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const subtasks = await TaskService.listSubtasks(
+      user.organizationId,
+      req.params.taskId,
+      query,
+      user.userId,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(subtasks);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleGetSubtaskById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+    const subtask = await TaskService.getSubtaskById(
+      user.organizationId,
+      req.params.taskId,
+      req.params.subtaskId,
+      workspaceHeader
+    );
+
+    return res.status(200).json(subtask);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleUpdateSubtask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = updateSubtaskSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const subtask = await TaskService.updateSubtask(
+      user.organizationId,
+      req.params.taskId,
+      req.params.subtaskId,
+      input,
+      user.userId,
+      input.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(subtask);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleDeleteSubtask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+    const result = await TaskService.deleteSubtask(
+      user.organizationId,
+      req.params.taskId,
+      req.params.subtaskId,
+      workspaceHeader,
+      user.userId
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// DEPENDENCIES HANDLERS
+// ────────────────────────────────────────────────────────────────────────────
+
+async function handleCreateDependency(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const input = createDependencySchema.parse(req.body);
+    const result = await TaskService.createDependency(
+      user.organizationId,
+      req.params.taskId,
+      input,
+      user.userId
+    );
+
+    return res.status(201).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleListDependencies(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const result = await TaskService.listDependencies(
+      user.organizationId,
+      req.params.taskId
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function handleDeleteDependency(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const result = await TaskService.deleteDependency(
+      user.organizationId,
+      req.params.taskId,
+      req.params.dependencyId,
+      user.userId
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// ACTIVITY TIMELINE HANDLER
+// ────────────────────────────────────────────────────────────────────────────
+
+async function handleListActivities(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = listActivityQuerySchema.parse(req.query);
+    const result = await TaskActivityService.listActivities(
+      user.organizationId,
+      req.params.taskId,
+      query
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// OpenAPI Routes Documentation & Handlers
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
  * @openapi
- * /tasks/create:
+ * /tasks:
  *   post:
  *     tags: [Tasks]
  *     summary: Create a new task
@@ -93,6 +508,7 @@ async function validateTaskRelations(
  *             properties:
  *               title:
  *                 type: string
+ *                 example: "Follow up with client"
  *               description:
  *                 type: string
  *                 nullable: true
@@ -105,9 +521,11 @@ async function validateTaskRelations(
  *               priority:
  *                 type: string
  *                 enum: [LOW, MEDIUM, HIGH]
+ *                 default: MEDIUM
  *               status:
  *                 type: string
  *                 enum: [TODO, IN_PROGRESS, DONE]
+ *                 default: TODO
  *               leadId:
  *                 type: string
  *                 nullable: true
@@ -117,94 +535,35 @@ async function validateTaskRelations(
  *               projectId:
  *                 type: string
  *                 nullable: true
+ *               parentTaskId:
+ *                 type: string
+ *                 nullable: true
+ *               reminderMinutes:
+ *                 type: integer
+ *               reminderType:
+ *                 type: string
+ *                 enum: [EMAIL, SMS, PUSH]
+ *               dependsOnIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
  *     responses:
  *       201:
- *         description: Task created
+ *         description: Task created successfully
  *       400:
- *         description: Invalid input
+ *         description: Validation error or invalid relation IDs
+ *       401:
+ *         description: Unauthorized
  */
-
-taskRouter.post("/create", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId!;
-
-    const input = createTaskSchema.parse(req.body);
-
-    await validateTaskRelations(organizationId, input);
-
-   const task = await prisma.task.create({
-      data: {
-        organizationId,
-        title: input.title,
-        description: input.description ?? null,
-        assignedToId: input.assignedToId ?? null,
-        dueDate: input.dueDate ? new Date(input.dueDate) : null,
-        priority: input.priority ?? TaskPriority.MEDIUM,
-        status: input.status ?? TaskStatus.TODO,
-        leadId: input.leadId ?? null,
-        dealId: input.dealId ?? null,
-        projectId: input.projectId ?? null,
-      },
-      include: {
-        assignedTo: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-    });
-
-    // Add reminder if provided
-    if (input.reminderMinutes && input.reminderType) {
-      await prisma.taskReminder.create({
-        data: {
-          taskId: task.id,
-          minutesBefore: input.reminderMinutes,
-          reminderType: input.reminderType,
-        },
-      });
-    }
-
-    // Add dependencies if provided
-    if (input.dependsOnIds && input.dependsOnIds.length > 0) {
-      await prisma.taskDependency.createMany({
-        data: input.dependsOnIds.map((depId) => ({
-          dependentId: task.id,
-          dependencyId: depId,
-        })),
-        skipDuplicates: true,
-      });
-    }
-
-    const taskWithRelations = await prisma.task.findFirst({
-      where: { id: task.id },
-      include: {
-        assignedTo: { select: { id: true, name: true, email: true } },
-        reminders: true,
-        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
-      },
-    });
-// Notify assignee about the new task
-    if (input.assignedToId && input.assignedToId !== user.userId) {
-      await notifyTaskAssigned({
-        userId: input.assignedToId,
-        organizationId,
-        taskId: task.id,
-        taskTitle: task.title,
-        actor: { id: user.userId },
-      });
-    }
-    return res.status(201).json(taskWithRelations);
-  } catch (err) {
-    return next(err);
-  }
-});
+taskRouter.post("/", handleCreateTask);
+taskRouter.post("/create", handleCreateTask);
 
 /**
  * @openapi
- * /tasks/get-tasks:
+ * /tasks:
  *   get:
  *     tags: [Tasks]
- *     summary: Get all tasks
+ *     summary: List tasks for the authenticated organization
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -218,55 +577,514 @@ taskRouter.post("/create", async (req, res, next) => {
  *           type: string
  *           enum: [TODO, IN_PROGRESS, DONE]
  *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *           enum: [LOW, MEDIUM, HIGH]
+ *       - in: query
  *         name: dueDate
  *         schema:
  *           type: string
  *           format: date-time
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: parentTaskId
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: List of tasks
+ *       401:
+ *         description: Unauthorized
  */
+taskRouter.get("/", handleListTasks);
+taskRouter.get("/get-tasks", handleListTasks);
 
+/**
+ * Bulk update alias under /tasks/bulk-update
+ */
+taskRouter.post("/bulk-update", handleBulkUpdateTasks);
 
-taskRouter.get("/get-tasks", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId!;
-
-    const input = listTaskSchema.parse(req.query);
-
-   const tasks = await prisma.task.findMany({
-      where: {
-        organizationId,
-        ...(input.assignedToId && { assignedToId: input.assignedToId }),
-        ...(input.status && { status: input.status }),
-        ...(input.priority && { priority: input.priority }),
-        ...(input.dueDate && {
-          dueDate: { gte: new Date(input.dueDate) },
-        }),
-      },
-      include: {
-        assignedTo: { select: { id: true, name: true, email: true } },
-        reminders: true,
-        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    return res.json(tasks);
-  } catch (err) {
-    return next(err);
-  }
-});
+// ────────────────────────────────────────────────────────────────────────────
+// Task Comments Endpoints
+// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * @openapi
- * /tasks/get-task/{id}:
+ * /tasks/{taskId}/comments:
+ *   post:
+ *     tags: [Tasks]
+ *     summary: Add a comment to a task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [content]
+ *             properties:
+ *               content:
+ *                 type: string
+ *                 example: "Reviewed requirements with client."
+ *     responses:
+ *       201:
+ *         description: Comment created successfully
+ *       400:
+ *         description: Validation error
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.post("/:taskId/comments", handleCreateComment);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/comments:
  *   get:
  *     tags: [Tasks]
- *     summary: Get task by id
+ *     summary: List comments for a task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of comments with pagination
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.get("/:taskId/comments", handleListComments);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/comments/{commentId}:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get a specific comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Comment details
+ *       404:
+ *         description: Comment not found
+ */
+taskRouter.get("/:taskId/comments/:commentId", handleGetCommentById);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/comments/{commentId}:
+ *   patch:
+ *     tags: [Tasks]
+ *     summary: Update a task comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [content]
+ *             properties:
+ *               content:
+ *                 type: string
+ *                 example: "Updated comment notes."
+ *     responses:
+ *       200:
+ *         description: Comment updated
+ *       403:
+ *         description: Forbidden (not comment author or admin)
+ *       404:
+ *         description: Comment not found
+ */
+taskRouter.patch("/:taskId/comments/:commentId", handleUpdateComment);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/comments/{commentId}:
+ *   delete:
+ *     tags: [Tasks]
+ *     summary: Delete a task comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Comment deleted
+ *       403:
+ *         description: Forbidden (not comment author or admin)
+ *       404:
+ *         description: Comment not found
+ */
+taskRouter.delete("/:taskId/comments/:commentId", handleDeleteComment);
+
+// ────────────────────────────────────────────────────────────────────────────
+// Subtasks Endpoints
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /tasks/{taskId}/subtasks:
+ *   post:
+ *     tags: [Tasks]
+ *     summary: Create a subtask under a parent task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [title]
+ *             properties:
+ *               title:
+ *                 type: string
+ *                 example: "Draft slide deck"
+ *               description:
+ *                 type: string
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE]
+ *               assignedToId:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *     responses:
+ *       201:
+ *         description: Subtask created
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Parent task not found
+ */
+taskRouter.post("/:taskId/subtasks", handleCreateSubtask);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/subtasks:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: List subtasks of a parent task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: List of subtasks
+ *       404:
+ *         description: Parent task not found
+ */
+taskRouter.get("/:taskId/subtasks", handleListSubtasks);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/subtasks/{subtaskId}:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get a subtask by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: subtaskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Subtask details
+ *       404:
+ *         description: Subtask not found
+ */
+taskRouter.get("/:taskId/subtasks/:subtaskId", handleGetSubtaskById);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/subtasks/{subtaskId}:
+ *   patch:
+ *     tags: [Tasks]
+ *     summary: Update a subtask
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: subtaskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE]
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *     responses:
+ *       200:
+ *         description: Subtask updated
+ *       404:
+ *         description: Subtask not found
+ */
+taskRouter.patch("/:taskId/subtasks/:subtaskId", handleUpdateSubtask);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/subtasks/{subtaskId}:
+ *   delete:
+ *     tags: [Tasks]
+ *     summary: Delete a subtask
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: subtaskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Subtask deleted
+ *       404:
+ *         description: Subtask not found
+ */
+taskRouter.delete("/:taskId/subtasks/:subtaskId", handleDeleteSubtask);
+
+// ────────────────────────────────────────────────────────────────────────────
+// Dependencies Endpoints
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /tasks/{taskId}/dependencies:
+ *   post:
+ *     tags: [Tasks]
+ *     summary: Add a dependency relationship (taskId depends on dependencyId)
+ *     description: Enforces server-side cycle detection and tenant scoping.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [dependencyId]
+ *             properties:
+ *               dependencyId:
+ *                 type: string
+ *                 example: "task_target_123"
+ *     responses:
+ *       201:
+ *         description: Dependency created successfully
+ *       400:
+ *         description: Validation error, self-dependency, duplicate, or circular cycle detected
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.post("/:taskId/dependencies", handleCreateDependency);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/dependencies:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: List dependencies for a task
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Task dependencies (dependsOn and dependedOnBy)
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.get("/:taskId/dependencies", handleListDependencies);
+
+/**
+ * @openapi
+ * /tasks/{taskId}/dependencies/{dependencyId}:
+ *   delete:
+ *     tags: [Tasks]
+ *     summary: Remove a dependency relationship
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: dependencyId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Dependency removed successfully
+ *       404:
+ *         description: Dependency not found
+ */
+taskRouter.delete("/:taskId/dependencies/:dependencyId", handleDeleteDependency);
+
+// ────────────────────────────────────────────────────────────────────────────
+// Activity Timeline Endpoint
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /tasks/{taskId}/activity:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get task activity timeline
+ *     description: Returns paginated timeline of activities for the specified task, sorted newest first.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: Paginated activity timeline
+ *       404:
+ *         description: Task not found
+ */
+taskRouter.get("/:taskId/activity", handleListActivities);
+
+// ────────────────────────────────────────────────────────────────────────────
+// Single Task Routes
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /tasks/{id}:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get task by ID
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -281,41 +1099,15 @@ taskRouter.get("/get-tasks", async (req, res, next) => {
  *       404:
  *         description: Task not found
  */
-
-
-taskRouter.get("/get-task/:id", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId!;
-
-    const task = await prisma.task.findFirst({
-      where: {
-        id: req.params.id,
-        organizationId,
-      },
-      include: {
-        assignedTo: { select: { id: true, name: true, email: true } },
-        reminders: true,
-        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
-      },
-    });
-
-    if (!task) {
-      return res.status(404).json({ error: "Task not found" });
-    }
-
-    return res.json(task);
-  } catch (err) {
-    return next(err);
-  }
-});
+taskRouter.get("/:id", handleGetTaskById);
+taskRouter.get("/get-task/:id", handleGetTaskById);
 
 /**
  * @openapi
- * /tasks/update-task/{id}:
+ * /tasks/{id}:
  *   patch:
  *     tags: [Tasks]
- *     summary: Update task
+ *     summary: Update single task
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -357,121 +1149,26 @@ taskRouter.get("/get-task/:id", async (req, res, next) => {
  *               projectId:
  *                 type: string
  *                 nullable: true
+ *               parentTaskId:
+ *                 type: string
+ *                 nullable: true
  *     responses:
  *       200:
- *         description: Task updated
+ *         description: Task updated successfully
  *       400:
- *         description: Invalid related record or request body
+ *         description: Validation error
  *       404:
  *         description: Task not found
  */
-
-
-taskRouter.patch("/update-task/:id", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId!;
-
-    const input = updateTaskSchema.parse(req.body);
-
-    const existingTask = await prisma.task.findFirst({
-      where: {
-        id: req.params.id,
-        organizationId,
-      },
-    });
-
-    if (!existingTask) {
-      return res.status(404).json({ error: "Task not found" });
-    }
-
-    await validateTaskRelations(organizationId, input);
-
-  const { reminderMinutes, reminderType, dependsOnIds, ...taskData } = input;
-
-    const task = await prisma.task.update({
-      where: { id: existingTask.id },
-      data: {
-        ...taskData,
-        dueDate: taskData.dueDate ? new Date(taskData.dueDate) : undefined,
-      },
-      include: {
-        assignedTo: true,
-      },
-    });
-
-    // Update reminder if provided
-    if (reminderMinutes && reminderType) {
-      await prisma.taskReminder.deleteMany({ where: { taskId: task.id } });
-      await prisma.taskReminder.create({
-        data: {
-          taskId: task.id,
-          minutesBefore: reminderMinutes,
-          reminderType,
-        },
-      });
-    }
-
-    // Update dependencies if provided
-    if (dependsOnIds && dependsOnIds.length > 0) {
-      await prisma.taskDependency.deleteMany({ where: { dependentId: task.id } });
-      await prisma.taskDependency.createMany({
-        data: dependsOnIds.map((depId) => ({
-          dependentId: task.id,
-          dependencyId: depId,
-        })),
-        skipDuplicates: true,
-      });
-    }
-
-    if (task.dueDate && new Date(task.dueDate).getTime() < Date.now()) {
-      try {
-        await runAutomation(AutomationTrigger.TASK_OVERDUE, {
-          taskId: task.id,
-          organizationId,
-        });
-      } catch (e) {
-        console.error("Automation failed:", e);
-      }
-    }
-
-   const taskWithRelations = await prisma.task.findFirst({
-      where: { id: task.id },
-      include: {
-        assignedTo: { select: { id: true, name: true, email: true } },
-        reminders: true,
-        dependsOn: { include: { dependency: { select: { id: true, title: true, status: true } } } },
-      },
-    });
-
-    // Notify new assignee if the task was (re)assigned to someone else
-    if (
-      input.assignedToId &&
-      input.assignedToId !== existingTask.assignedToId &&
-      input.assignedToId !== user.userId
-    ) {
-      await notifyTaskAssigned({
-        userId: input.assignedToId,
-        organizationId,
-        taskId: task.id,
-        taskTitle: task.title,
-        actor: { id: user.userId },
-      });
-    }
-
-    return res.json(taskWithRelations);
-  } catch (err) {
-    return next(err);
-  }
-});
+taskRouter.patch("/:id", handleUpdateTask);
+taskRouter.patch("/update-task/:id", handleUpdateTask);
 
 /**
  * @openapi
- * /tasks/delete-task/{id}:
+ * /tasks/{id}:
  *   delete:
  *     tags: [Tasks]
  *     summary: Delete a task
- *     description: Deletes a task from both task and calendar views. Related reminders and dependencies are removed by database cascades.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -486,27 +1183,6 @@ taskRouter.patch("/update-task/:id", async (req, res, next) => {
  *       404:
  *         description: Task not found
  */
-taskRouter.delete("/delete-task/:id", async (req, res, next) => {
-  try {
-    const user = req.user!;
-    const organizationId = user.organizationId;
+taskRouter.delete("/:id", handleDeleteTask);
+taskRouter.delete("/delete-task/:id", handleDeleteTask);
 
-    if (!organizationId) {
-      return next(AppError.badRequest("Organization ID missing"));
-    }
-
-    const task = await prisma.task.findFirst({
-      where: { id: req.params.id, organizationId },
-      select: { id: true },
-    });
-
-    if (!task) {
-      return next(AppError.notFound("Task not found"));
-    }
-
-    await prisma.task.delete({ where: { id: task.id } });
-    return res.json({ success: true, message: "Task deleted successfully" });
-  } catch (err) {
-    return next(err);
-  }
-});

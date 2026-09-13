@@ -1,45 +1,23 @@
-import { Router } from "express";
-import { z } from "zod";
+import { Router, Request, Response, NextFunction } from "express";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { generateCSV } from "../utils/csv";
+import { ProjectContainerService } from "../services/projectContainer.service";
+import {
+  createProjectSchema,
+  updateProjectSchema,
+  createProjectTaskSchema,
+  listProjectTasksQuerySchema,
+  createProjectPageSchema,
+  listProjectPagesQuerySchema,
+  linkProjectFileSchema,
+  listProjectFilesQuerySchema,
+  addProjectMemberSchema,
+  updateProjectMemberSchema,
+} from "../validators/project.validator";
+import { ProjectMemberRole } from "@prisma/client";
 
 export const projectRouter = Router();
-
-
-const createProjectSchema = z.object({
-  name: z.string(),
-  description: z.string().optional(),
-  clientId: z.string().optional(),
-  status: z.enum([
-  "PLANNING",
-  "ACTIVE",
-  "ON_HOLD",
-  "COMPLETED",
-]).optional(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-});
-
-const updateProjectSchema = z.object({
-  name: z.string().optional(),
-  description: z.string().optional(),
-  clientId: z.string().optional(),
-  status: z.enum([
-  "PLANNING",
-  "ACTIVE",
-  "ON_HOLD",
-  "COMPLETED",
-]).optional(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-});
-
-
-
-const addMemberSchema = z.object({
-  userId: z.string(),
-});
 
 async function validateClient(clientId: string, organizationId: string) {
   const client = await prisma.client.findFirst({
@@ -54,10 +32,99 @@ async function validateClient(clientId: string, organizationId: string) {
   }
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT CRUD
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Controller handler for project creation.
+ */
+async function handleCreateProject(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const body = createProjectSchema.parse(req.body);
+
+    if (body.clientId) {
+      await validateClient(body.clientId, organizationId);
+    }
+
+    const project = await prisma.project.create({
+      data: {
+        organizationId,
+        name: body.name,
+        description: body.description,
+        clientId: body.clientId,
+        status: body.status,
+        startDate: body.startDate ? new Date(body.startDate) : undefined,
+        endDate: body.endDate ? new Date(body.endDate) : undefined,
+      },
+    });
+
+    // Automatically add creator as OWNER member if userId is present
+    if (req.user?.userId) {
+      await prisma.projectMember.create({
+        data: {
+          projectId: project.id,
+          userId: req.user.userId,
+          role: ProjectMemberRole.OWNER,
+        },
+      }).catch(() => {
+        // Safe ignore on seed or concurrent tests
+      });
+    }
+
+    return res.status(201).json(project);
+  } catch (err) {
+    return next(err);
+  }
+}
 
 /**
  * @openapi
  * /projects/create:
+ *   post:
+ *     tags:
+ *       - Projects
+ *     summary: Create a new project (legacy alias)
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *             properties:
+ *               name:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               clientId:
+ *                 type: string
+ *               status:
+ *                 type: string
+ *                 enum: [NEW, PLANNING, ACTIVE, ON_HOLD, COMPLETED]
+ *               startDate:
+ *                 type: string
+ *                 format: date-time
+ *               endDate:
+ *                 type: string
+ *                 format: date-time
+ *     responses:
+ *       201:
+ *         description: Project created successfully
+ */
+projectRouter.post("/create", handleCreateProject);
+
+/**
+ * @openapi
+ * /projects:
  *   post:
  *     tags:
  *       - Projects
@@ -81,43 +148,18 @@ async function validateClient(clientId: string, organizationId: string) {
  *                 type: string
  *               status:
  *                 type: string
+ *                 enum: [NEW, PLANNING, ACTIVE, ON_HOLD, COMPLETED]
  *               startDate:
  *                 type: string
+ *                 format: date-time
  *               endDate:
  *                 type: string
+ *                 format: date-time
  *     responses:
  *       201:
  *         description: Project created successfully
  */
-projectRouter.post("/create", async (req, res, next) => {
-  try {
-    const body = createProjectSchema.parse(req.body);
-
-    if (body.clientId) {
-      await validateClient(body.clientId, req.user!.organizationId!);
-    }
-
-    const project = await prisma.project.create({
-      data: {
-        organizationId: req.user!.organizationId!,
-        name: body.name,
-        description: body.description,
-        clientId: body.clientId,
-        status: body.status,
-        startDate: body.startDate
-          ? new Date(body.startDate)
-          : undefined,
-        endDate: body.endDate
-          ? new Date(body.endDate)
-          : undefined,
-      },
-    });
-
-    return res.status(201).json(project);
-  } catch (err) {
-    return next(err);
-  }
-});
+projectRouter.post("/", handleCreateProject);
 
 /**
  * @openapi
@@ -134,9 +176,26 @@ projectRouter.post("/create", async (req, res, next) => {
  */
 projectRouter.get("/", async (req, res, next) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
     const projects = await prisma.project.findMany({
       where: {
-        organizationId: req.user!.organizationId!,
+        organizationId,
+      },
+      include: {
+        client: true,
+        _count: {
+          select: {
+            tasks: true,
+            pages: true,
+            files: true,
+            members: true,
+            milestones: true,
+          },
+        },
       },
       orderBy: {
         createdAt: "desc",
@@ -207,14 +266,13 @@ projectRouter.get("/export", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /projects/{id}:
  *   get:
  *     tags:
  *       - Projects
- *     summary: Get project by id
+ *     summary: Get project by ID with relation summary
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -226,25 +284,28 @@ projectRouter.get("/export", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Project fetched successfully
+ *       404:
+ *         description: Project not found
  */
 projectRouter.get("/:id", async (req, res, next) => {
   try {
-    const project = await prisma.project.findUnique({
-      where: {
-        id: req.params.id,
-      },
-      include: {
-        milestones: true,
-        members: true,
-      },
-    });
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
 
-    return res.json(project);
+    const result = await ProjectContainerService.getProjectDetails(
+      organizationId,
+      req.params.id,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result.data);
   } catch (err) {
     return next(err);
   }
 });
-
 
 /**
  * @openapi
@@ -276,38 +337,57 @@ projectRouter.get("/:id", async (req, res, next) => {
  *                 type: string
  *               status:
  *                 type: string
+ *                 enum: [NEW, PLANNING, ACTIVE, ON_HOLD, COMPLETED]
  *               startDate:
  *                 type: string
+ *                 format: date-time
  *               endDate:
  *                 type: string
+ *                 format: date-time
  *     responses:
  *       200:
  *         description: Project updated successfully
+ *       404:
+ *         description: Project not found
  */
 projectRouter.patch("/:id", async (req, res, next) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    await ProjectContainerService.validateProjectAccess(
+      organizationId,
+      req.params.id,
+      req.user?.userId,
+      req.user?.role,
+      ProjectMemberRole.ADMIN
+    );
+
     const body = updateProjectSchema.parse(req.body);
 
     if (body.clientId) {
-      await validateClient(body.clientId, req.user!.organizationId!);
+      await validateClient(body.clientId, organizationId);
+    }
+
+    const data: any = {};
+    if (body.name !== undefined) data.name = body.name;
+    if (body.description !== undefined) data.description = body.description;
+    if (body.clientId !== undefined) data.clientId = body.clientId;
+    if (body.status !== undefined) data.status = body.status;
+    if (body.startDate !== undefined) {
+      data.startDate = body.startDate ? new Date(body.startDate) : null;
+    }
+    if (body.endDate !== undefined) {
+      data.endDate = body.endDate ? new Date(body.endDate) : null;
     }
 
     const project = await prisma.project.update({
       where: {
         id: req.params.id,
       },
-      data: {
-        name: body.name,
-        description: body.description,
-        clientId: body.clientId,
-        status: body.status,
-        startDate: body.startDate
-          ? new Date(body.startDate)
-          : undefined,
-        endDate: body.endDate
-          ? new Date(body.endDate)
-          : undefined,
-      },
+      data,
     });
 
     return res.json(project);
@@ -315,7 +395,6 @@ projectRouter.patch("/:id", async (req, res, next) => {
     return next(err);
   }
 });
-
 
 /**
  * @openapi
@@ -335,9 +414,24 @@ projectRouter.patch("/:id", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Project deleted successfully
+ *       404:
+ *         description: Project not found
  */
 projectRouter.delete("/:id", async (req, res, next) => {
   try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    await ProjectContainerService.validateProjectAccess(
+      organizationId,
+      req.params.id,
+      req.user?.userId,
+      req.user?.role,
+      ProjectMemberRole.OWNER
+    );
+
     await prisma.project.delete({
       where: {
         id: req.params.id,
@@ -346,12 +440,642 @@ projectRouter.delete("/:id", async (req, res, next) => {
 
     return res.json({
       success: true,
+      message: "Project deleted successfully",
     });
   } catch (err) {
     return next(err);
   }
 });
 
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT ↔ TASKS (First-Class Container)
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /projects/{projectId}/tasks:
+ *   post:
+ *     tags:
+ *       - Project Tasks
+ *     summary: Create a task under a project (inherits projectId)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - title
+ *             properties:
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               assignedToId:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH]
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE]
+ *     responses:
+ *       201:
+ *         description: Task created and linked to project
+ *       404:
+ *         description: Project not found
+ */
+async function handleCreateProjectTask(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const body = createProjectTaskSchema.parse(req.body);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const task = await ProjectContainerService.createProjectTask(
+      organizationId,
+      projectId,
+      body,
+      req.user!.userId,
+      req.user?.role,
+      body.workspaceId || workspaceHeader
+    );
+
+    return res.status(201).json(task);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.post("/:projectId/tasks", handleCreateProjectTask);
+
+/**
+ * @openapi
+ * /projects/{projectId}/tasks:
+ *   get:
+ *     tags:
+ *       - Project Tasks
+ *     summary: List tasks belonging to a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [TODO, IN_PROGRESS, DONE]
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *           enum: [LOW, MEDIUM, HIGH]
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of project tasks
+ *       404:
+ *         description: Project not found
+ */
+async function handleListProjectTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const query = listProjectTasksQuerySchema.parse(req.query);
+
+    const result = await ProjectContainerService.listProjectTasks(
+      organizationId,
+      projectId,
+      query,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.get("/:projectId/tasks", handleListProjectTasks);
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT ↔ PAGES (Documentation Container)
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /projects/{projectId}/pages:
+ *   post:
+ *     tags:
+ *       - Project Pages
+ *     summary: Create a documentation page under a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - title
+ *             properties:
+ *               title:
+ *                 type: string
+ *               icon:
+ *                 type: string
+ *               coverImage:
+ *                 type: string
+ *               parentId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Project page created successfully
+ *       404:
+ *         description: Project not found
+ */
+async function handleCreateProjectPage(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const body = createProjectPageSchema.parse(req.body);
+
+    const result = await ProjectContainerService.createProjectPage(
+      organizationId,
+      projectId,
+      body,
+      req.user!.userId,
+      req.user?.role
+    );
+
+    return res.status(201).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.post("/:projectId/pages", handleCreateProjectPage);
+
+/**
+ * @openapi
+ * /projects/{projectId}/pages:
+ *   get:
+ *     tags:
+ *       - Project Pages
+ *     summary: List pages belonging to a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: parentId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *     responses:
+ *       200:
+ *         description: List of project pages
+ *       404:
+ *         description: Project not found
+ */
+async function handleListProjectPages(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const query = listProjectPagesQuerySchema.parse(req.query);
+
+    const result = await ProjectContainerService.listProjectPages(
+      organizationId,
+      projectId,
+      query,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.get("/:projectId/pages", handleListProjectPages);
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT ↔ FILES (File Container)
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /projects/{projectId}/files:
+ *   post:
+ *     tags:
+ *       - Project Files
+ *     summary: Link an uploaded file to a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - fileUploadId
+ *             properties:
+ *               fileUploadId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: File linked to project successfully
+ *       404:
+ *         description: Project or file not found
+ */
+async function handleLinkProjectFile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const body = linkProjectFileSchema.parse(req.body);
+
+    const result = await ProjectContainerService.linkProjectFile(
+      organizationId,
+      projectId,
+      body.fileUploadId,
+      req.user!.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.post("/:projectId/files", handleLinkProjectFile);
+
+/**
+ * @openapi
+ * /projects/{projectId}/files:
+ *   get:
+ *     tags:
+ *       - Project Files
+ *     summary: List files belonging to a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of project files
+ *       404:
+ *         description: Project not found
+ */
+async function handleListProjectFiles(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const query = listProjectFilesQuerySchema.parse(req.query);
+
+    const result = await ProjectContainerService.listProjectFiles(
+      organizationId,
+      projectId,
+      query,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.get("/:projectId/files", handleListProjectFiles);
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT MEMBERS & ROLES
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @openapi
+ * /projects/{projectId}/members:
+ *   post:
+ *     tags:
+ *       - Project Members
+ *     summary: Add member to project with role
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - userId
+ *             properties:
+ *               userId:
+ *                 type: string
+ *               role:
+ *                 type: string
+ *                 enum: [OWNER, ADMIN, MEMBER, VIEWER]
+ *                 default: MEMBER
+ *     responses:
+ *       201:
+ *         description: Member added successfully
+ *       400:
+ *         description: User does not belong to organization
+ *       404:
+ *         description: Project not found
+ */
+async function handleAddProjectMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const body = addProjectMemberSchema.parse(req.body);
+
+    const result = await ProjectContainerService.addProjectMember(
+      organizationId,
+      projectId,
+      body.userId,
+      body.role,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.status(201).json(result.data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.post("/:projectId/members", handleAddProjectMember);
+
+/**
+ * @openapi
+ * /projects/{projectId}/members:
+ *   get:
+ *     tags:
+ *       - Project Members
+ *     summary: List all members of a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: List of project members with roles
+ *       404:
+ *         description: Project not found
+ */
+async function handleListProjectMembers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+
+    const result = await ProjectContainerService.listProjectMembers(
+      organizationId,
+      projectId,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.get("/:projectId/members", handleListProjectMembers);
+
+/**
+ * @openapi
+ * /projects/{projectId}/members/{memberId}:
+ *   patch:
+ *     tags:
+ *       - Project Members
+ *     summary: Update project member role
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: memberId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - role
+ *             properties:
+ *               role:
+ *                 type: string
+ *                 enum: [OWNER, ADMIN, MEMBER, VIEWER]
+ *     responses:
+ *       200:
+ *         description: Member role updated successfully
+ *       404:
+ *         description: Project or member not found
+ */
+async function handleUpdateProjectMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+    const body = updateProjectMemberSchema.parse(req.body);
+
+    const result = await ProjectContainerService.updateProjectMember(
+      organizationId,
+      projectId,
+      req.params.memberId,
+      body.role,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result.data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.patch("/:projectId/members/:memberId", handleUpdateProjectMember);
+
+/**
+ * @openapi
+ * /projects/{projectId}/members/{memberId}:
+ *   delete:
+ *     tags:
+ *       - Project Members
+ *     summary: Remove a member from a project
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: memberId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Member removed from project
+ *       404:
+ *         description: Project or membership not found
+ */
+async function handleRemoveProjectMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const organizationId = req.user?.organizationId;
+    if (!organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const projectId = req.params.projectId || req.params.id;
+
+    const result = await ProjectContainerService.removeProjectMember(
+      organizationId,
+      projectId,
+      req.params.memberId,
+      req.user?.userId,
+      req.user?.role
+    );
+
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+projectRouter.delete("/:projectId/members/:memberId", handleRemoveProjectMember);
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROJECT MILESTONES (Legacy Compatibility)
+// ────────────────────────────────────────────────────────────────────────────
 
 /**
  * @openapi
@@ -406,7 +1130,6 @@ projectRouter.post("/:id/milestones", async (req, res, next) => {
   }
 });
 
-
 /**
  * @openapi
  * /projects/{id}/milestones:
@@ -450,7 +1173,6 @@ projectRouter.get("/:id/milestones", async (req, res, next) => {
  *     tags:
  *       - Projects
  *     summary: Update a project milestone
- *     description: Updates one or more fields of a milestone. The parent project must belong to the authenticated user's organization.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -534,7 +1256,6 @@ projectRouter.patch("/:id/milestones/:milestoneId", async (req, res, next) => {
  *     tags:
  *       - Projects
  *     summary: Delete a project milestone
- *     description: Deletes a milestone from a project. The parent project must belong to the authenticated user's organization.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -586,113 +1307,3 @@ projectRouter.delete("/:id/milestones/:milestoneId", async (req, res, next) => {
     return next(err);
   }
 });
-
-
-/**
- * @openapi
- * /projects/{id}/members:
- *   post:
- *     tags:
- *       - Projects
- *     summary: Add member to project
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - userId
- *             properties:
- *               userId:
- *                 type: string
- *     responses:
- *       201:
- *         description: Member added successfully
- */
-projectRouter.post("/:id/members", async (req, res, next) => {
-  try {
-    const body = addMemberSchema.parse(req.body);
-
-    const member = await prisma.projectMember.create({
-      data: {
-        projectId: req.params.id,
-        userId: body.userId,
-      },
-    });
-
-    return res.status(201).json(member);
-  } catch (err) {
-    return next(err);
-  }
-});
-
-/**
- * @openapi
- * /projects/{id}/members/{memberId}:
- *   delete:
- *     tags:
- *       - Projects
- *     summary: Remove a member from a project
- *     description: Removes a member from a project. The project must belong to the authenticated user's organization.
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *       - in: path
- *         name: memberId
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Member removed successfully
- *       404:
- *         description: Project or membership not found
- */
-projectRouter.delete("/:id/members/:memberId", async (req, res, next) => {
-  try {
-    const organizationId = req.user!.organizationId;
-    if (!organizationId) {
-      return next(AppError.badRequest("Organization ID missing"));
-    }
-
-    const project = await prisma.project.findFirst({
-      where: { id: req.params.id, organizationId },
-      select: { id: true },
-    });
-
-    if (!project) {
-      return next(AppError.notFound("Project not found"));
-    }
-
-    const member = await prisma.projectMember.findFirst({
-      where: { id: req.params.memberId, projectId: project.id },
-      select: { id: true },
-    });
-
-    if (!member) {
-      return next(AppError.notFound("Project member not found"));
-    }
-
-    await prisma.projectMember.delete({ where: { id: member.id } });
-
-    return res.json({ success: true, message: "Member removed from project" });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-

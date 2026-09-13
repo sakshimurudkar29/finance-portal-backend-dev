@@ -39,6 +39,7 @@ import { prisma } from "./lib/prisma";
 import { openApiSpec } from "./docs/swagger";
 import { employeeRouter } from "./routes/hr/employee";
 import { taskRouter } from "./routes/task";
+import { workspaceRouter } from "./routes/workspace";
 import { emailRouter } from "./routes/email";
 import { payslipRouter } from "./routes/hr/payslip";
 import { reportingRouter } from "./routes/finance/reporting";
@@ -59,6 +60,8 @@ import { meetingRouter } from "./routes/meeting";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
+import { attachmentRouter } from "./routes/attachment";
+import { exportRouter } from "./routes/export";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
@@ -66,6 +69,11 @@ import { aiInfrastructureRouter } from "./routes/aiInfrastructure";
 import { aiExtractionRouter } from "./routes/aiExtraction";
 import { customer360AiRouter } from "./routes/ai/customer360Ai";
 import aiProposalsRouter from "./routes/ai/proposals.routes";
+import agentsRouter from "./routes/ai/agents.routes";
+import toolsRouter from "./routes/ai/tools.routes";
+import approvalsRouter from "./routes/ai/approvals.routes";
+import ledgerRouter from "./routes/ai/ledger.routes";
+import memoryRouter from "./routes/ai/memory.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -343,6 +351,11 @@ app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
+app.use("/api/agents", agentsRouter);
+app.use("/api/tools", toolsRouter);
+app.use("/api/approvals", approvalsRouter);
+app.use("/api/agent-ledger", ledgerRouter);
+app.use("/api/agent-memory", memoryRouter);
 
 // app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
@@ -427,6 +440,32 @@ app.use(
 );
 
 app.use(
+  "/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+app.use(
+  "/workspace/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+
+app.use(
+  "/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
+);
+app.use(
+  "/workspace/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
+);
+
+app.use(
   "/documents",
   requireAuth,
   requireOrganization,
@@ -435,7 +474,10 @@ app.use(
 
 app.use("/finance/reports", reportingRouter);
 
-app.use('/tasks', requireAuth, taskRouter)
+app.use('/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/api/v1/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/api/tasks', requireAuth, requireOrganization, taskRouter)
+app.use('/workspace', requireAuth, requireOrganization, workspaceRouter)
 app.use('/notes', requireAuth, requireOrganization, noteRouter)
 app.use('/settings', requireAuth, requireOrganization, settingRouter)
 app.use('/templates', requireAuth, requireOrganization, templateRouter)
@@ -470,6 +512,8 @@ app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter
 app.use("/internal/customer-events", requireAuth, requireOrganization, customerEventsRouter);
 app.use("/", timelineRouter);
 
+// Unified Workspace MVP
+app.use("/workspace", requireAuth, requireOrganization, workspaceRouter);
 
 app.use(errorHandler);
 
