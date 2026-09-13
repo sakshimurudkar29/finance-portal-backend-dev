@@ -49,6 +49,10 @@ import { exportLeadSharePdf } from "../services/leadPdf.service";
 import { getLeadById } from "../services/lead.service";
 import { assignmentAnalytics } from "../controllers/assignmentAnalytics.controller";
 import { assignmentAnalyticsQuerySchema } from "../validators/assignmentAnalytics.validator";
+import { leadIngestionService } from "../services/lead/leadIngestion.service";
+import { leadIngestionRequestSchema, leadIngestionChannelEnum } from "../validators/leadIngestion.validator";
+import { LeadIngestionChannel } from "../contracts/leadIngestion.contract";
+import { validateWebhookSignature } from "../security/webhook";
 
 export const leadsRouter = Router();
 
@@ -264,6 +268,134 @@ function canUpdateLead(user: { role: string; userId: string; organizationId: str
  *       403:
  *         description: Forbidden.
  */
+/**
+ * @openapi
+ * /leads/ingest:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Ingest lead via canonical channel adapter pipeline
+ *     description: Accepts inbound lead payloads from any supported channel (FORMS, WEBSITE, CHAT, CALLS, WHATSAPP, REFERRALS, IMPORTS), normalizes into the canonical lead contract, resolves customer identity, enforces durable idempotency, and safely creates or enriches the lead.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/LeadIngestionRequest'
+ *     responses:
+ *       200:
+ *         description: Lead ingested or idempotently resolved successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadIngestionResponse'
+ *       400:
+ *         description: Validation error or malformed payload.
+ *       401:
+ *         description: Unauthorized.
+ *       403:
+ *         description: Forbidden.
+ */
+leadsRouter.post("/ingest", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const signatureHeader = req.headers["x-webhook-signature"] ?? req.headers["x-zyoris-signature"];
+    if (signatureHeader && typeof signatureHeader === "string") {
+      const rawBody = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+      if (!validateWebhookSignature(rawBody, signatureHeader)) {
+        return next(new AppError(ErrorCode.UNAUTHORIZED, "Invalid webhook signature.", 401));
+      }
+    }
+
+    const user = req.user!;
+    if (!canPerform(user, Action.LEAD_CREATE)) {
+      return next(AppError.forbidden("You do not have permission to create leads."));
+    }
+    const organizationId = user.organizationId!;
+    const body = leadIngestionRequestSchema.parse(req.body);
+
+    const result = await leadIngestionService.ingestLead({
+      organizationId,
+      createdById: user.userId,
+      channel: body.channel,
+      source: body.source,
+      sourceId: body.sourceId,
+      eventId: body.eventId,
+      assignedToId: body.assignedToId,
+      payload: body.payload,
+    });
+
+    return res.status(result.isNewLead ? 201 : 200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/ingest/{channel}:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Channel-specific direct lead ingestion
+ *     description: Ingests a lead directly through a specific channel adapter (FORMS, WEBSITE, CHAT, CALLS, WHATSAPP, REFERRALS, IMPORTS).
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: channel
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [forms, website, chat, calls, whatsapp, referrals, imports]
+ *         description: Ingestion channel name (case-insensitive)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Lead ingested successfully.
+ *       400:
+ *         description: Validation error.
+ */
+leadsRouter.post("/ingest/:channel", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const signatureHeader = req.headers["x-webhook-signature"] ?? req.headers["x-zyoris-signature"];
+    if (signatureHeader && typeof signatureHeader === "string") {
+      const rawBody = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+      if (!validateWebhookSignature(rawBody, signatureHeader)) {
+        return next(new AppError(ErrorCode.UNAUTHORIZED, "Invalid webhook signature.", 401));
+      }
+    }
+
+    const user = req.user!;
+    if (!canPerform(user, Action.LEAD_CREATE)) {
+      return next(AppError.forbidden("You do not have permission to create leads."));
+    }
+    const organizationId = user.organizationId!;
+    const rawChannel = req.params.channel.toUpperCase();
+    const channel = leadIngestionChannelEnum.parse(rawChannel);
+
+    const sourceId = (req.query.sourceId as string) || (req.body?.sourceId as string) || (req.body?.submissionId as string) || undefined;
+    const eventId = (req.query.eventId as string) || (req.headers["x-event-id"] as string) || undefined;
+
+    const result = await leadIngestionService.ingestLead({
+      organizationId,
+      createdById: user.userId,
+      channel,
+      sourceId,
+      eventId,
+      payload: req.body,
+    });
+
+    return res.status(result.isNewLead ? 201 : 200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 leadsRouter.post("/create-leads",
   withActivityLog({
     entityType: "LEAD",
