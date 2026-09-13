@@ -302,6 +302,8 @@ model Organization {
   customerScoreSnapshots   CustomerScoreSnapshot[]
   customerScoringConfigs   CustomerScoringConfig[]
   customerEnrichmentFields CustomerEnrichmentField[]
+  leadEnrichmentFields     LeadEnrichmentField[]
+  leadQualifications       LeadQualification[]
   attachments            Attachment[]
 }
 
@@ -450,6 +452,8 @@ model User {
   customerMergeAudits           CustomerMergeAudit[]      @relation("CustomerMergeAudits")
   reviewedProposals             CrmUpdateProposal[]
   overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
+  overriddenLeadEnrichmentFields LeadEnrichmentField[] @relation("LeadEnrichmentFieldOverrides")
+  overriddenLeadQualifications   LeadQualification[]   @relation("LeadQualificationOverrides")
 
   // ── Workspace MVP ──
   createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
@@ -1099,6 +1103,8 @@ model Lead {
   signals               LeadSignal[]
   scoreSnapshots        LeadScoreSnapshot[]
   customers             Customer[]
+  enrichmentFields      LeadEnrichmentField[]
+  qualifications        LeadQualification[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -3489,6 +3495,71 @@ model CustomerEnrichmentField {
   @@index([organizationId, customerId])
   @@index([organizationId, expiresAt])
   @@index([customerId, isUserOverride])
+}
+
+model LeadEnrichmentField {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  leadId         String
+  lead           Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  fieldName      String
+  fieldValue     String?
+  provider       String
+  confidence     Float        @default(1.0)
+
+  isUserOverride   Boolean      @default(false)
+  userOverriddenAt DateTime?
+  overriddenById   String?
+  overriddenBy     User?        @relation("LeadEnrichmentFieldOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+
+  fetchedAt      DateTime     @default(now())
+  expiresAt      DateTime
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, leadId, fieldName])
+  @@index([organizationId, leadId])
+  @@index([organizationId, expiresAt])
+  @@index([leadId, isUserOverride])
+}
+
+model LeadQualification {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  leadId         String
+  lead           Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  status          String       // QUALIFIED | UNQUALIFIED | REVIEW_NEEDED
+  score           Float        // 0 to 100
+  fitScore        Float        // 0 to 100
+  intentScore     Float        // 0 to 100
+  engagementScore Float        // 0 to 100
+  confidence      Float        @default(1.0) // 0 to 1.0
+
+  intentLevel     String       // LOW | MEDIUM | HIGH | VERY_HIGH
+  factors         Json         // FactorEvaluation[]
+  reasons         Json         // string[]
+  evidence        Json         // EvidenceReference[]
+
+  isManualOverride Boolean     @default(false)
+  overriddenById   String?
+  overriddenBy     User?       @relation("LeadQualificationOverrides", fields: [overriddenById], references: [id], onDelete: SetNull)
+  overrideReason   String?
+  overriddenAt     DateTime?
+
+  modelVersion    String       @default("1.0.0")
+  calculatedAt    DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([organizationId, leadId, calculatedAt])
+  @@index([organizationId, status])
 }
 
 model Attachment {

@@ -899,6 +899,216 @@ const swaggerDefinition = {
         type: "object",
         example: ImportLeadPayloadExample,
       },
+      LeadEnrichmentRequest: {
+        type: "object",
+        properties: {
+          provider: { type: "string", example: "mock" },
+          force: { type: "boolean", default: false, example: false },
+          fields: {
+            type: "array",
+            items: { type: "string" },
+            example: ["company", "industry", "jobTitle"],
+          },
+        },
+      },
+      LeadEnrichmentField: {
+        type: "object",
+        properties: {
+          fieldName: { type: "string", example: "company" },
+          fieldValue: { type: "string", nullable: true, example: "Acme Corp" },
+          provider: { type: "string", example: "mock" },
+          confidence: { type: "number", example: 0.95 },
+          fetchedAt: { type: "string", format: "date-time" },
+          expiresAt: { type: "string", format: "date-time" },
+          freshnessStatus: { type: "string", enum: ["FRESH", "STALE", "EXPIRED", "USER_CORRECTED", "NOT_ENRICHED"], example: "FRESH" },
+          isUserOverride: { type: "boolean", example: false },
+          explanation: { type: "string", example: "Field is fresh and within TTL." },
+        },
+      },
+      LeadEnrichmentResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              provider: { type: "string", example: "mock" },
+              enrichedFieldsCount: { type: "integer", example: 3 },
+              fields: { type: "object", example: { company: "Acme Corp", industry: "Software" } },
+              skippedUserOverrides: { type: "array", items: { type: "string" } },
+              fetchedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+      LeadEnrichmentStatusResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              overallFreshness: { type: "string", enum: ["FRESH", "STALE", "MIXED", "NOT_ENRICHED"], example: "FRESH" },
+              fields: {
+                type: "array",
+                items: { $ref: "#/components/schemas/LeadEnrichmentField" },
+              },
+              lastRefreshedAt: { type: "string", format: "date-time", nullable: true },
+              summary: {
+                type: "object",
+                properties: {
+                  totalFields: { type: "integer", example: 9 },
+                  freshCount: { type: "integer", example: 6 },
+                  staleCount: { type: "integer", example: 1 },
+                  userCorrectedCount: { type: "integer", example: 0 },
+                  notEnrichedCount: { type: "integer", example: 2 },
+                },
+              },
+            },
+          },
+        },
+      },
+      LeadQualifyRequest: {
+        type: "object",
+        properties: {
+          forceRecalculate: { type: "boolean", default: false, example: false },
+          cadence: { type: "string", example: "weekly" },
+        },
+      },
+      LeadFactorEvaluation: {
+        type: "object",
+        properties: {
+          factorId: { type: "string", example: "fit.industry" },
+          name: { type: "string", example: "ICP Fit: INDUSTRY" },
+          derivedScore: { type: "number", example: 20 },
+          maxScore: { type: "number", example: 20 },
+          weight: { type: "number", example: 20 },
+          contribution: { type: "number", example: 7 },
+          confidence: { type: "number", example: 0.9 },
+          explanation: { type: "string", example: "industry matches the configured ICP criterion." },
+          evidenceRef: { type: "string", example: "lead.lead_123.industry" },
+        },
+      },
+      LeadEvidenceReference: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["LEAD_FIELD", "ACTIVITY", "SIGNAL", "CUSTOMER_MATCH", "ENRICHMENT"], example: "LEAD_FIELD" },
+          id: { type: "string", example: "act_101" },
+          summary: { type: "string", example: "Inbound creation via channel FORMS" },
+          timestamp: { type: "string", format: "date-time" },
+        },
+      },
+      LeadQualifyResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+              score: { type: "number", example: 74.5 },
+              fitScore: { type: "number", example: 80 },
+              intentScore: { type: "number", example: 70 },
+              engagementScore: { type: "number", example: 65 },
+              confidence: { type: "number", example: 0.88 },
+              intentLevel: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+              factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+              reasons: { type: "array", items: { type: "string" }, example: ["High composite score and strong ICP fit."] },
+              evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+              isManualOverride: { type: "boolean", example: false },
+              modelVersion: { type: "string", example: "1.0.0" },
+              calculatedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+      LeadQualificationOverrideRequest: {
+        type: "object",
+        required: ["status", "reason"],
+        properties: {
+          status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+          reason: { type: "string", example: "Spoke with prospect at enterprise trade show, budget pre-approved." },
+        },
+      },
+      LeadComprehensiveIntelligenceResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              qualification: {
+                type: "object",
+                properties: {
+                  status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+                  score: { type: "number", example: 74.5 },
+                  fitScore: { type: "number", example: 80 },
+                  intentScore: { type: "number", example: 70 },
+                  engagementScore: { type: "number", example: 65 },
+                  confidence: { type: "number", example: 0.88 },
+                  intentLevel: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+                },
+              },
+              intent: {
+                type: "object",
+                properties: {
+                  level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+                  score: { type: "number", example: 70 },
+                  confidence: { type: "number", example: 0.85 },
+                  reasons: { type: "array", items: { type: "string" } },
+                  evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+                },
+              },
+              fit: {
+                type: "object",
+                properties: {
+                  score: { type: "number", example: 80 },
+                  level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH"], example: "HIGH" },
+                  factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+                  reasons: { type: "array", items: { type: "string" } },
+                },
+              },
+              engagement: {
+                type: "object",
+                properties: {
+                  score: { type: "number", example: 65 },
+                  activityCount: { type: "integer", example: 4 },
+                  lastActivityAt: { type: "string", format: "date-time" },
+                  reasons: { type: "array", items: { type: "string" } },
+                },
+              },
+              confidence: { type: "number", example: 0.88 },
+              factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+              reasons: { type: "array", items: { type: "string" } },
+              evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+              modelVersion: { type: "string", example: "1.0.0" },
+              calculatedAt: { type: "string", format: "date-time" },
+              enrichment: {
+                type: "array",
+                items: { $ref: "#/components/schemas/LeadEnrichmentField" },
+              },
+              customerAffinity: {
+                type: "object",
+                nullable: true,
+                properties: {
+                  matched: { type: "boolean", example: true },
+                  customerId: { type: "string", example: "cust_123" },
+                  customerName: { type: "string", example: "Acme Corp" },
+                  matchedBy: { type: "string", example: "EMAIL" },
+                  confidence: { type: "number", example: 1.0 },
+                },
+              },
+            },
+          },
+        },
+      },
       ProjectMemberRole: {
         type: "string",
         enum: ["OWNER", "ADMIN", "MEMBER", "VIEWER"],

@@ -53,6 +53,16 @@ import { leadIngestionService } from "../services/lead/leadIngestion.service";
 import { leadIngestionRequestSchema, leadIngestionChannelEnum } from "../validators/leadIngestion.validator";
 import { LeadIngestionChannel } from "../contracts/leadIngestion.contract";
 import { validateWebhookSignature } from "../security/webhook";
+import { leadEnrichmentService } from "../services/lead/leadEnrichment.service";
+import { leadQualificationService } from "../services/lead/leadQualification.service";
+import { leadIntelligenceViewService } from "../services/lead/leadIntelligenceView.service";
+import {
+  leadEnrichmentRequestSchema,
+  leadQualifyRequestSchema,
+  leadQualificationOverrideSchema,
+  leadEnrichmentOverrideSchema,
+} from "../validators/leadEnrichment.validator";
+import { LeadEnrichmentSupportedField } from "../services/lead/enrichment/leadEnrichment.interface";
 
 export const leadsRouter = Router();
 
@@ -4787,6 +4797,389 @@ leadsRouter.get("/:id/timeline", async (req: Request, res: Response, next: NextF
 
     const timeline = await getSavedTimeline(organizationId, id);
     return res.status(200).json({ timeline });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/enrichment:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Trigger external or cached enrichment for a lead
+ *     description: Enriches person and company attributes using configured swappable providers, respects field-level freshness TTLs, strictly locks user-edited fields against overwriting, and emits outbox events.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/LeadEnrichmentRequest'
+ *     responses:
+ *       200:
+ *         description: Lead enriched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadEnrichmentResponse'
+ *       400:
+ *         description: Validation error or active doNotContact privacy restriction
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Lead not found
+ */
+const handleEnrichLead = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    if (!canPerform(user, Action.LEAD_UPDATE_ALL) && !canPerform(user, Action.LEAD_UPDATE_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to enrich leads."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const body = leadEnrichmentRequestSchema.parse(req.body || {});
+    const result = await leadEnrichmentService.enrichLead(
+      organizationId,
+      id,
+      body,
+      user.userId
+    );
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+leadsRouter.post("/:id/enrichment", handleEnrichLead);
+leadsRouter.post("/:id/enrichment/refresh", handleEnrichLead);
+
+/**
+ * @openapi
+ * /leads/{id}/enrichment-status:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get enrichment provenance and field-level freshness status for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Field-by-field enrichment freshness and provenance
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadEnrichmentStatusResponse'
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Lead not found
+ */
+const handleGetEnrichmentStatus = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    if (!canPerform(user, Action.LEAD_READ_ALL) && !canPerform(user, Action.LEAD_READ_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to view lead enrichment status."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const status = await leadEnrichmentService.getLeadEnrichmentStatus(organizationId, id);
+    return res.status(200).json({ success: true, data: status });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+leadsRouter.get("/:id/enrichment-status", handleGetEnrichmentStatus);
+leadsRouter.get("/:id/enrichment/status", handleGetEnrichmentStatus);
+
+/**
+ * @openapi
+ * /leads/{id}/enrichment/override:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Set a manual user override on an enriched field
+ *     description: Locks the field against future automated external provider overwrites.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [fieldName, fieldValue]
+ *             properties:
+ *               fieldName:
+ *                 type: string
+ *                 enum: [company, industry, companySize, jobTitle, city, state, country, pinCode, territory]
+ *               fieldValue:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Field override applied and locked successfully
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/enrichment/override", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    if (!canPerform(user, Action.LEAD_UPDATE_ALL) && !canPerform(user, Action.LEAD_UPDATE_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to override lead fields."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const body = leadEnrichmentOverrideSchema.parse(req.body);
+    const result = await leadEnrichmentService.setUserOverride(
+      organizationId,
+      id,
+      body.fieldName as LeadEnrichmentSupportedField,
+      body.fieldValue,
+      user.userId
+    );
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/qualify:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Calculate deterministic qualification score, fit, intent, and customer affinity
+ *     description: Evaluates ICP fit against org criteria, blends first-party intent signals, activity decay, and existing customer affinity without auto-converting the lead. Emits outbox signals.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/LeadQualifyRequest'
+ *     responses:
+ *       200:
+ *         description: Qualification evaluated and persisted successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadQualifyResponse'
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/qualify", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    if (!canPerform(user, Action.LEAD_UPDATE_ALL) && !canPerform(user, Action.LEAD_UPDATE_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to qualify leads."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const body = leadQualifyRequestSchema.parse(req.body || {});
+    const result = await leadQualificationService.qualifyLead(
+      organizationId,
+      id,
+      body,
+      user.userId
+    );
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/intelligence:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get comprehensive lead intelligence snapshot
+ *     description: Returns the unified intelligence contract including qualification decision, fit score, intent level, engagement decay, customer affinity, enrichment summary, confidence, factors, reasons, and evidence references.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: recalculate
+ *         schema:
+ *           type: boolean
+ *         description: If true, triggers fresh calculation instead of returning last snapshot
+ *     responses:
+ *       200:
+ *         description: Full lead intelligence payload
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadComprehensiveIntelligenceResponse'
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.get("/:id/intelligence", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    if (!canPerform(user, Action.LEAD_READ_ALL) && !canPerform(user, Action.LEAD_READ_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to view lead intelligence."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const recalculate = req.query.recalculate === "true";
+    const intelligence = await leadIntelligenceViewService.getLeadIntelligence(
+      organizationId,
+      id,
+      recalculate,
+      user.userId
+    );
+    return res.status(200).json({ success: true, data: intelligence });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/qualification/override:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Manually override lead qualification status
+ *     description: Allows authorized managers to manually override automated qualification, preserving user audit trail and reasons.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/LeadQualificationOverrideRequest'
+ *     responses:
+ *       200:
+ *         description: Qualification overridden successfully
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Forbidden (insufficient role privileges)
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.post("/:id/qualification/override", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const { id } = req.params;
+
+    // Only privileged managers can manually override qualification
+    if (!canPerform(user, Action.LEAD_UPDATE_ALL)) {
+      return next(AppError.forbidden("Only manager or admin roles can override lead qualification."));
+    }
+
+    const leadAccess = leadAccessWhere({ ...user, organizationId });
+    const lead = await prisma.lead.findFirst({
+      where: { id, ...leadAccess },
+      select: { id: true },
+    });
+    if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
+
+    const body = leadQualificationOverrideSchema.parse(req.body);
+    const result = await leadQualificationService.overrideQualification(
+      organizationId,
+      id,
+      body,
+      user.userId
+    );
+    return res.status(200).json({ success: true, data: result });
   } catch (err) {
     return next(err);
   }
