@@ -62,25 +62,33 @@ export class WorkspacePageService {
    * child pages, and the embedded database (if any).
    */
   async getPageById(id: string, organizationId: string) {
-    const page = await prisma.workspacePage.findFirst({
-      where: { id, organizationId },
-      include: {
-        blocks: { orderBy: { position: "asc" } },
-        children: {
-          where: { isArchived: false },
-          select: { id: true, title: true, icon: true, createdAt: true },
-          orderBy: { createdAt: "asc" },
+    try {
+      const page = await prisma.workspacePage.findFirst({
+        where: { id, organizationId },
+        include: {
+          blocks: { orderBy: { position: "asc" } },
+          children: {
+            where: { isArchived: false },
+            select: { id: true, title: true, icon: true, createdAt: true },
+            orderBy: { createdAt: "asc" },
+          },
+          database: true,
+          createdBy: { select: { id: true, name: true, email: true } },
         },
-        database: true,
-        createdBy: { select: { id: true, name: true, email: true } },
-      },
-    });
+      });
 
-    if (!page) {
-      throw AppError.notFound("Workspace page not found.");
+      if (!page) {
+        throw AppError.notFound("Workspace page not found.");
+      }
+
+      return page;
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      console.error("Database error fetching page details and blocks:", error);
+      throw AppError.internal("A database error occurred while fetching page details.");
     }
-
-    return page;
   }
 
   /**
