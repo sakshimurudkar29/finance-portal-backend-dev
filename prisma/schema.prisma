@@ -48,6 +48,12 @@ enum TaskPriority {
   HIGH
 }
 
+enum AttachmentTargetType {
+  PAGE
+  TASK
+  PROJECT
+}
+
 enum ReminderStatus {
   PENDING
   SNOOZED
@@ -291,6 +297,7 @@ model Organization {
   customerScoreSnapshots CustomerScoreSnapshot[]
   customerScoringConfigs CustomerScoringConfig[]
   customerEnrichmentFields CustomerEnrichmentField[]
+  attachments            Attachment[]
 }
 
 model Company {
@@ -444,6 +451,7 @@ model User {
   workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
   pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
   pagePermissions       PagePermission[]   @relation("PagePermissionUser")
+  attachmentsCreated    Attachment[]       @relation("AttachmentCreatedBy")
 
   @@index([organizationId])
 }
@@ -496,6 +504,7 @@ model FileUpload {
   uploadedBy   User         @relation(fields: [uploadedById], references: [id])
   client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
   project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  attachments  Attachment[]
 
   @@index([organizationId])
   @@index([uploadedById])
@@ -624,6 +633,7 @@ model Project {
   tasks        Task[]
   pages        WorkspacePage[]
   files        FileUpload[]
+  attachments  Attachment[]
 
   @@index([clientId])
   @@index([organizationId])
@@ -1503,6 +1513,7 @@ model Task {
   dependencies   TaskDependency[] @relation("DependencyTask")
   comments       TaskComment[]
   activities     TaskActivity[]
+  attachments    Attachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3230,6 +3241,7 @@ model WorkspacePage {
   permissions PagePermission[]
   comments    WorkspaceComment[]
   revisions   PageRevision[]
+  attachments Attachment[]
 
   @@index([organizationId])
   @@index([organizationId, parentId])
@@ -3460,3 +3472,39 @@ model CustomerEnrichmentField {
   @@index([organizationId, expiresAt])
   @@index([customerId, isUserOverride])
 }
+
+model Attachment {
+  id             String               @id @default(cuid())
+  organizationId String
+  fileUploadId   String
+  entityType     AttachmentTargetType
+  entityId       String
+  createdById    String?
+  isArchived     Boolean              @default(false)
+  archivedAt     DateTime?
+  metadata       Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  taskId         String?
+  pageId         String?
+  projectId      String?
+
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fileUpload     FileUpload           @relation(fields: [fileUploadId], references: [id], onDelete: Cascade)
+  createdBy      User?                @relation("AttachmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  task           Task?                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  page           WorkspacePage?       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  project        Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([fileUploadId, entityType, entityId])
+  @@index([organizationId])
+  @@index([fileUploadId])
+  @@index([entityType, entityId])
+  @@index([organizationId, entityType, entityId])
+  @@index([isArchived])
+  @@index([taskId])
+  @@index([pageId])
+  @@index([projectId])
+}
+
