@@ -29,6 +29,22 @@ export class WorkspacePageService {
     organizationId: string,
     userId: string,
   ) {
+    if (!data.title || typeof data.title !== 'string' || data.title.trim() === '') {
+      throw AppError.badRequest("Missing required field: title.");
+    }
+    if (!organizationId || typeof organizationId !== 'string' || organizationId.trim() === '') {
+      throw AppError.badRequest("Missing required field: organizationId.");
+    }
+    if (!userId || typeof userId !== 'string' || userId.trim() === '') {
+      throw AppError.badRequest("Missing required field: createdById.");
+    }
+    if (data.parentId !== undefined && data.parentId !== null) {
+      const validIdFormat = /^[0-9a-zA-Z-]+$/;
+      if (typeof data.parentId !== 'string' || !validIdFormat.test(data.parentId)) {
+        throw AppError.badRequest("Invalid UUID/string format for field: parentId.");
+      }
+    }
+
     // Validate parent ownership when nesting
     if (data.parentId) {
       const parent = await prisma.workspacePage.findFirst({
@@ -42,19 +58,35 @@ export class WorkspacePageService {
       }
     }
 
-    return prisma.workspacePage.create({
-      data: {
-        title: data.title,
-        icon: data.icon,
-        coverImage: data.coverImage,
-        parentId: data.parentId,
-        createdById: userId,
-        organizationId,
-      },
-      include: {
-        createdBy: { select: { id: true, name: true, email: true } },
-      },
-    });
+    try {
+      return await prisma.workspacePage.create({
+        data: {
+          title: data.title,
+          icon: data.icon,
+          coverImage: data.coverImage,
+          parentId: data.parentId,
+          createdById: userId,
+          organizationId,
+        },
+        include: {
+          createdBy: { select: { id: true, name: true, email: true } },
+        },
+      });
+    } catch (error: any) {
+      if (error?.code) {
+        console.error(`[Prisma Error] Code: ${error.code}`);
+        if (error.code === 'P2002') {
+          throw AppError.badRequest(`Unique constraint failed on field(s): ${error.meta?.target || 'unknown'}`);
+        }
+        if (error.code === 'P2003') {
+          throw AppError.badRequest(`Foreign key constraint failed on field: ${error.meta?.field_name || 'unknown'}`);
+        }
+        if (error.code === 'P2025') {
+          throw AppError.badRequest(`Record not found for a required relation.`);
+        }
+      }
+      throw AppError.internal("A database error occurred during page creation.");
+    }
   }
 
   /**
