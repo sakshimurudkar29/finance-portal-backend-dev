@@ -6,6 +6,7 @@ import { AppError } from "../../shared/error";
 import { generateCSV } from "../../utils/csv";
 import { AttachmentAuthorizationService } from "../attachment/attachmentAuthorization.service";
 import { ExportFormat, ExportRequestInput } from "../../validators/attachment.validator";
+import { AuditEventService } from "../auditEvent.service";
 
 export function escapeHtml(str: string | null | undefined): string {
   if (str === null || str === undefined) return "";
@@ -663,19 +664,41 @@ export class ExportService {
       userRole
     );
 
+    let result: ExportResult;
     switch (input.format) {
       case "csv":
-        return this.exportToCsv(data);
+        result = await this.exportToCsv(data);
+        break;
       case "xlsx":
-        return this.exportToXlsx(data);
+        result = await this.exportToXlsx(data);
+        break;
       case "markdown":
-        return this.exportToMarkdown(data);
+        result = await this.exportToMarkdown(data);
+        break;
       case "html":
-        return this.exportToHtml(data);
+        result = await this.exportToHtml(data);
+        break;
       case "pdf":
-        return this.exportToPdf(data);
+        result = await this.exportToPdf(data);
+        break;
       default:
         throw AppError.badRequest(`Unsupported export format: ${input.format}`);
     }
+
+    // Record audit event for export generation
+    await AuditEventService.record({
+      organizationId,
+      userId,
+      action: "EXPORT_GENERATED",
+      entity: input.entityType,
+      entityId: input.entityId,
+      details: {
+        format: input.format,
+        filename: result.filename,
+        fileSize: result.buffer.length,
+      },
+    });
+
+    return result;
   }
 }
