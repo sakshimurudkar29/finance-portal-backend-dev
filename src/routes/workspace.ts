@@ -147,11 +147,17 @@ const importCommitSchema = z.object({
  */
 workspaceRouter.post("/pages", async (req, res, next) => {
   try {
+    console.log("Incoming Payload:", req.body, "User:", req.user);
     const body = createPageSchema.parse(req.body);
+    
+    if (!req.user || !req.user.organizationId) {
+      return res.status(401).json({ success: false, error: "Authentication and organization context required" });
+    }
+
     const page = await workspacePageService.createPage(
       body,
-      req.user!.organizationId!,
-      req.user!.userId,
+      req.user.organizationId,
+      req.user.userId,
     );
     res.status(201).json({ success: true, data: page });
   } catch (err) {
