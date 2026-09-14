@@ -343,6 +343,7 @@ app.use(
 );
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
+app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);

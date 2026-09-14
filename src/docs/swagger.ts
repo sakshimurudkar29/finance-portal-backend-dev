@@ -1,5 +1,14 @@
 import swaggerJSDoc from "swagger-jsdoc";
 import { config } from "../shared/config";
+import {
+  FormLeadPayloadExample,
+  WebsiteLeadPayloadExample,
+  ChatLeadPayloadExample,
+  CallLeadPayloadExample,
+  WhatsAppLeadPayloadExample,
+  ReferralLeadPayloadExample,
+  ImportLeadPayloadExample,
+} from "../contracts/examples/leadIngestionExamples";
 
 const swaggerDefinition = {
   openapi: "3.0.3",
@@ -747,6 +756,358 @@ const swaggerDefinition = {
           { $ref: "#/components/schemas/MyCompanyCreateRequest" },
           { type: "object", required: ["id", "createdAt", "updatedAt"], properties: { id: { type: "string" }, createdAt: { type: "string", format: "date-time" }, updatedAt: { type: "string", format: "date-time" } } },
         ],
+      },
+      LeadIngestionChannel: {
+        type: "string",
+        enum: ["FORMS", "WEBSITE", "CHAT", "CALLS", "WHATSAPP", "REFERRALS", "IMPORTS"],
+        example: "FORMS",
+      },
+      LeadIdentityKeys: {
+        type: "object",
+        required: ["dedupeKey"],
+        properties: {
+          dedupeKey: { type: "string", example: "a3f8c9b20e11894d..." },
+          emailKey: { type: "string", format: "email", nullable: true, example: "alexander@example.com" },
+          phoneKey: { type: "string", nullable: true, example: "+15550199" },
+          externalKey: { type: "string", nullable: true, example: "forms:sub_20260913_9941" },
+        },
+      },
+      LeadConsentInfo: {
+        type: "object",
+        required: ["consentGiven", "doNotContact"],
+        properties: {
+          consentGiven: { type: "boolean", example: true },
+          consentTimestamp: { type: "string", format: "date-time", nullable: true },
+          preferredChannel: { type: "string", nullable: true, example: "EMAIL" },
+          doNotContact: { type: "boolean", example: false },
+        },
+      },
+      NormalizedLeadContract: {
+        type: "object",
+        required: ["organizationId", "channel", "source", "name", "identityKeys", "status", "tags", "receivedAt"],
+        properties: {
+          leadId: { type: "string", example: "lead_cm123" },
+          organizationId: { type: "string", example: "org_cm123" },
+          channel: { $ref: "#/components/schemas/LeadIngestionChannel" },
+          source: { type: "string", example: "WEBSITE_FORM" },
+          sourceId: { type: "string", nullable: true, example: "sub_9941" },
+          eventId: { type: "string", nullable: true, example: "evt_991823" },
+          name: { type: "string", example: "Alexander Hamilton" },
+          firstName: { type: "string", nullable: true, example: "Alexander" },
+          lastName: { type: "string", nullable: true, example: "Hamilton" },
+          email: { type: "string", format: "email", nullable: true, example: "alexander@treasury-corp.com" },
+          normalizedEmail: { type: "string", format: "email", nullable: true, example: "alexander@treasury-corp.com" },
+          phone: { type: "string", nullable: true, example: "+1 (212) 555-0199" },
+          normalizedPhone: { type: "string", nullable: true, example: "+12125550199" },
+          company: { type: "string", nullable: true, example: "Treasury Corp" },
+          industry: { type: "string", nullable: true, example: "Financial Services" },
+          companySize: { type: "string", nullable: true, example: "250-1000" },
+          jobTitle: { type: "string", nullable: true, example: "VP Operations" },
+          city: { type: "string", nullable: true, example: "New York" },
+          state: { type: "string", nullable: true, example: "NY" },
+          country: { type: "string", nullable: true, example: "United States" },
+          language: { type: "string", nullable: true, example: "en" },
+          pinCode: { type: "string", nullable: true, example: "10005" },
+          territory: { type: "string", nullable: true, example: "US-East" },
+          product: { type: "string", nullable: true, example: "Enterprise CRM" },
+          budget: { type: "number", nullable: true, example: 45000 },
+          status: { type: "string", enum: ["NEW", "CONTACTED", "QUALIFIED", "LOST", "JUNK", "CONVERTED"], example: "NEW" },
+          assignedToId: { type: "string", nullable: true, example: "usr_101" },
+          tags: { type: "array", items: { type: "string" }, example: ["Enterprise", "High-Priority"] },
+          note: { type: "string", nullable: true, example: "Requested SOC2-compliant CRM demo." },
+          identityKeys: { $ref: "#/components/schemas/LeadIdentityKeys" },
+          sourceMetadata: { type: "object", example: { formId: "contact_form_v1", utmSource: "google" } },
+          consent: { $ref: "#/components/schemas/LeadConsentInfo" },
+          receivedAt: { type: "string", format: "date-time" },
+        },
+      },
+      LeadIngestionRequest: {
+        type: "object",
+        required: ["channel", "payload"],
+        properties: {
+          channel: { $ref: "#/components/schemas/LeadIngestionChannel" },
+          payload: { type: "object", description: "Channel-specific source payload object" },
+          eventId: { type: "string", nullable: true, example: "evt_101" },
+          sourceId: { type: "string", nullable: true, example: "sub_101" },
+          source: { type: "string", nullable: true, example: "LANDING_PAGE" },
+          assignedToId: { type: "string", nullable: true, example: "usr_101" },
+        },
+      },
+      LeadIngestionResponse: {
+        type: "object",
+        required: ["leadId", "organizationId", "channel", "source", "isNewLead", "idempotencyResult", "identityResolution", "lead", "receivedAt"],
+        properties: {
+          leadId: { type: "string", example: "lead_cm123" },
+          organizationId: { type: "string", example: "org_cm123" },
+          channel: { $ref: "#/components/schemas/LeadIngestionChannel" },
+          source: { type: "string", example: "WEBSITE_FORM" },
+          sourceId: { type: "string", nullable: true, example: "sub_9941" },
+          isNewLead: { type: "boolean", example: true },
+          idempotencyResult: { type: "string", enum: ["PROCESSED", "DUPLICATE_IDEMPOTENT", "UPDATED"], example: "PROCESSED" },
+          identityResolution: {
+            type: "object",
+            properties: {
+              matched: { type: "boolean", example: false },
+              customerId: { type: "string", nullable: true },
+              contactId: { type: "string", nullable: true },
+              matchReason: { type: "string", nullable: true },
+            },
+          },
+          lead: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              email: { type: "string", nullable: true },
+              phone: { type: "string", nullable: true },
+              company: { type: "string", nullable: true },
+              status: { type: "string" },
+              source: { type: "string", nullable: true },
+              assignedToId: { type: "string", nullable: true },
+              createdAt: { type: "string", format: "date-time" },
+              updatedAt: { type: "string", format: "date-time" },
+            },
+          },
+          receivedAt: { type: "string", format: "date-time" },
+        },
+      },
+      FormLeadPayloadExample: {
+        type: "object",
+        example: FormLeadPayloadExample,
+      },
+      WebsiteLeadPayloadExample: {
+        type: "object",
+        example: WebsiteLeadPayloadExample,
+      },
+      ChatLeadPayloadExample: {
+        type: "object",
+        example: ChatLeadPayloadExample,
+      },
+      CallLeadPayloadExample: {
+        type: "object",
+        example: CallLeadPayloadExample,
+      },
+      WhatsAppLeadPayloadExample: {
+        type: "object",
+        example: WhatsAppLeadPayloadExample,
+      },
+      ReferralLeadPayloadExample: {
+        type: "object",
+        example: ReferralLeadPayloadExample,
+      },
+      ImportLeadPayloadExample: {
+        type: "object",
+        example: ImportLeadPayloadExample,
+      },
+      LeadEnrichmentRequest: {
+        type: "object",
+        properties: {
+          provider: { type: "string", example: "mock" },
+          force: { type: "boolean", default: false, example: false },
+          fields: {
+            type: "array",
+            items: { type: "string" },
+            example: ["company", "industry", "jobTitle"],
+          },
+        },
+      },
+      LeadEnrichmentField: {
+        type: "object",
+        properties: {
+          fieldName: { type: "string", example: "company" },
+          fieldValue: { type: "string", nullable: true, example: "Acme Corp" },
+          provider: { type: "string", example: "mock" },
+          confidence: { type: "number", example: 0.95 },
+          fetchedAt: { type: "string", format: "date-time" },
+          expiresAt: { type: "string", format: "date-time" },
+          freshnessStatus: { type: "string", enum: ["FRESH", "STALE", "EXPIRED", "USER_CORRECTED", "NOT_ENRICHED"], example: "FRESH" },
+          isUserOverride: { type: "boolean", example: false },
+          explanation: { type: "string", example: "Field is fresh and within TTL." },
+        },
+      },
+      LeadEnrichmentResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              provider: { type: "string", example: "mock" },
+              enrichedFieldsCount: { type: "integer", example: 3 },
+              fields: { type: "object", example: { company: "Acme Corp", industry: "Software" } },
+              skippedUserOverrides: { type: "array", items: { type: "string" } },
+              fetchedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+      LeadEnrichmentStatusResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              overallFreshness: { type: "string", enum: ["FRESH", "STALE", "MIXED", "NOT_ENRICHED"], example: "FRESH" },
+              fields: {
+                type: "array",
+                items: { $ref: "#/components/schemas/LeadEnrichmentField" },
+              },
+              lastRefreshedAt: { type: "string", format: "date-time", nullable: true },
+              summary: {
+                type: "object",
+                properties: {
+                  totalFields: { type: "integer", example: 9 },
+                  freshCount: { type: "integer", example: 6 },
+                  staleCount: { type: "integer", example: 1 },
+                  userCorrectedCount: { type: "integer", example: 0 },
+                  notEnrichedCount: { type: "integer", example: 2 },
+                },
+              },
+            },
+          },
+        },
+      },
+      LeadQualifyRequest: {
+        type: "object",
+        properties: {
+          forceRecalculate: { type: "boolean", default: false, example: false },
+          cadence: { type: "string", example: "weekly" },
+        },
+      },
+      LeadFactorEvaluation: {
+        type: "object",
+        properties: {
+          factorId: { type: "string", example: "fit.industry" },
+          name: { type: "string", example: "ICP Fit: INDUSTRY" },
+          derivedScore: { type: "number", example: 20 },
+          maxScore: { type: "number", example: 20 },
+          weight: { type: "number", example: 20 },
+          contribution: { type: "number", example: 7 },
+          confidence: { type: "number", example: 0.9 },
+          explanation: { type: "string", example: "industry matches the configured ICP criterion." },
+          evidenceRef: { type: "string", example: "lead.lead_123.industry" },
+        },
+      },
+      LeadEvidenceReference: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["LEAD_FIELD", "ACTIVITY", "SIGNAL", "CUSTOMER_MATCH", "ENRICHMENT"], example: "LEAD_FIELD" },
+          id: { type: "string", example: "act_101" },
+          summary: { type: "string", example: "Inbound creation via channel FORMS" },
+          timestamp: { type: "string", format: "date-time" },
+        },
+      },
+      LeadQualifyResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+              score: { type: "number", example: 74.5 },
+              fitScore: { type: "number", example: 80 },
+              intentScore: { type: "number", example: 70 },
+              engagementScore: { type: "number", example: 65 },
+              confidence: { type: "number", example: 0.88 },
+              intentLevel: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+              factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+              reasons: { type: "array", items: { type: "string" }, example: ["High composite score and strong ICP fit."] },
+              evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+              isManualOverride: { type: "boolean", example: false },
+              modelVersion: { type: "string", example: "1.0.0" },
+              calculatedAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+      LeadQualificationOverrideRequest: {
+        type: "object",
+        required: ["status", "reason"],
+        properties: {
+          status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+          reason: { type: "string", example: "Spoke with prospect at enterprise trade show, budget pre-approved." },
+        },
+      },
+      LeadComprehensiveIntelligenceResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          data: {
+            type: "object",
+            properties: {
+              leadId: { type: "string", example: "lead_123" },
+              organizationId: { type: "string", example: "org_123" },
+              qualification: {
+                type: "object",
+                properties: {
+                  status: { type: "string", enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"], example: "QUALIFIED" },
+                  score: { type: "number", example: 74.5 },
+                  fitScore: { type: "number", example: 80 },
+                  intentScore: { type: "number", example: 70 },
+                  engagementScore: { type: "number", example: 65 },
+                  confidence: { type: "number", example: 0.88 },
+                  intentLevel: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+                },
+              },
+              intent: {
+                type: "object",
+                properties: {
+                  level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "VERY_HIGH"], example: "HIGH" },
+                  score: { type: "number", example: 70 },
+                  confidence: { type: "number", example: 0.85 },
+                  reasons: { type: "array", items: { type: "string" } },
+                  evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+                },
+              },
+              fit: {
+                type: "object",
+                properties: {
+                  score: { type: "number", example: 80 },
+                  level: { type: "string", enum: ["LOW", "MEDIUM", "HIGH"], example: "HIGH" },
+                  factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+                  reasons: { type: "array", items: { type: "string" } },
+                },
+              },
+              engagement: {
+                type: "object",
+                properties: {
+                  score: { type: "number", example: 65 },
+                  activityCount: { type: "integer", example: 4 },
+                  lastActivityAt: { type: "string", format: "date-time" },
+                  reasons: { type: "array", items: { type: "string" } },
+                },
+              },
+              confidence: { type: "number", example: 0.88 },
+              factors: { type: "array", items: { $ref: "#/components/schemas/LeadFactorEvaluation" } },
+              reasons: { type: "array", items: { type: "string" } },
+              evidence: { type: "array", items: { $ref: "#/components/schemas/LeadEvidenceReference" } },
+              modelVersion: { type: "string", example: "1.0.0" },
+              calculatedAt: { type: "string", format: "date-time" },
+              enrichment: {
+                type: "array",
+                items: { $ref: "#/components/schemas/LeadEnrichmentField" },
+              },
+              customerAffinity: {
+                type: "object",
+                nullable: true,
+                properties: {
+                  matched: { type: "boolean", example: true },
+                  customerId: { type: "string", example: "cust_123" },
+                  customerName: { type: "string", example: "Acme Corp" },
+                  matchedBy: { type: "string", example: "EMAIL" },
+                  confidence: { type: "number", example: 1.0 },
+                },
+              },
+            },
+          },
+        },
       },
       ProjectMemberRole: {
         type: "string",
