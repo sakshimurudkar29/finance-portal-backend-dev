@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
+import { requireAuth } from "../middleware/auth";
 import { TaskService } from "../services/task.service";
 import { bulkUpdateTasksSchema } from "../validators/task.validator";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
@@ -145,19 +146,26 @@ const importCommitSchema = z.object({
  *       404:
  *         description: Parent page not found
  */
-workspaceRouter.post("/pages", async (req, res, next) => {
+workspaceRouter.post("/pages", requireAuth, async (req, res, next) => {
   try {
+    if (!req.user) {
+      throw AppError.unauthorized("Missing Bearer token");
+    }
+
     console.log("Incoming Payload:", req.body, "User:", req.user);
     const body = createPageSchema.parse(req.body);
     
-    if (!req.user || !req.user.organizationId) {
-      return res.status(401).json({ success: false, error: "Authentication and organization context required" });
+    const organizationId = req.user.organizationId;
+    const createdById = req.user.userId;
+
+    if (!organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
     }
 
     const page = await workspacePageService.createPage(
       body,
-      req.user.organizationId,
-      req.user.userId,
+      organizationId,
+      createdById,
     );
     res.status(201).json({ success: true, data: page });
   } catch (err) {
