@@ -4,6 +4,9 @@ import { AgentLedgerService } from './agentLedger.service';
 import { ToolRegistryService } from './toolRegistry.service';
 import { AgentPermissionLevel, AgentStatus, ExecutionLedgerStatus, ExecutionInitiator } from '@prisma/client';
 import { AppError, ErrorCode } from '../../shared/error';
+import { ResearchAgentService } from './agents/researchAgent.service';
+import { LeadQualificationAgentService } from './agents/leadQualificationAgent.service';
+import { SalesPrepAgentService } from './agents/salesPrepAgent.service';
 
 export interface AgentExecutionRequest {
   agentId: string;
@@ -104,11 +107,12 @@ export class AgentExecutionService {
     const modelPolicy = (agent.modelPolicy as any) || {};
     const modelUsed = modelPolicy.model || 'gemini-2.5-pro';
     const timestamp = new Date().toISOString();
+    const trackingId = `exec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     // Enforce 5 Server-Side Permission Levels
     switch (agent.permissionLevel) {
       case AgentPermissionLevel.READ_ONLY: {
-        const isReadAction = ['read', 'query', 'fetch', 'search', 'extract'].some((kw) =>
+        const isReadAction = ['read', 'query', 'fetch', 'search', 'extract', 'research'].some((kw) =>
           req.action.toLowerCase().includes(kw)
         );
 
@@ -138,7 +142,8 @@ export class AgentExecutionService {
           return response;
         }
 
-        const output = {
+        const workflowOutput = await this.dispatchWorkflow(agent, req, trackingId);
+        const output = workflowOutput || {
           result: `Read execution simulated successfully for action '${req.action}'.`,
           data: req.parameters || {},
         };
@@ -155,6 +160,10 @@ export class AgentExecutionService {
           status: ExecutionLedgerStatus.SUCCESS,
           durationMs: Date.now() - startTime,
         });
+
+        if (workflowOutput && typeof workflowOutput === 'object') {
+          workflowOutput.executionId = ledger.id;
+        }
 
         return {
           agentId: agent.id,
@@ -174,7 +183,8 @@ export class AgentExecutionService {
       }
 
       case AgentPermissionLevel.SUGGEST: {
-        const suggestion = {
+        const workflowOutput = await this.dispatchWorkflow(agent, req, trackingId);
+        const suggestion = workflowOutput || {
           proposedAction: req.action,
           toolName: req.toolName,
           proposedParameters: req.parameters,
@@ -193,6 +203,10 @@ export class AgentExecutionService {
           durationMs: Date.now() - startTime,
         });
 
+        if (workflowOutput && typeof workflowOutput === 'object') {
+          workflowOutput.executionId = ledger.id;
+        }
+
         return {
           agentId: agent.id,
           agentName: agent.name,
@@ -200,6 +214,7 @@ export class AgentExecutionService {
           permissionLevel: agent.permissionLevel,
           riskTier: agent.riskTier,
           action: req.action,
+          output: workflowOutput || undefined,
           suggestion,
           executionDetails: {
             executedAt: timestamp,
@@ -390,5 +405,65 @@ export class AgentExecutionService {
       default:
         throw new AppError(ErrorCode.INTERNAL_ERROR, `Unknown permission level '${agent.permissionLevel}'`, 500);
     }
+  }
+
+  private static async dispatchWorkflow(
+    agent: any,
+    req: AgentExecutionRequest,
+    trackingId: string
+  ): Promise<any | null> {
+    const slug = agent.slug?.toLowerCase() || '';
+    const action = req.action?.toLowerCase() || '';
+    const params = req.parameters || {};
+
+    if (slug === 'research-agent' || action === 'research' || action === 'deep_research') {
+      const entityType =
+        params.entityType || (params.leadId ? 'lead' : params.contactId ? 'contact' : params.accountId ? 'account' : 'lead');
+      const entityId = params.entityId || params.leadId || params.contactId || params.accountId;
+      if (!entityId) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Parameter "entityId" (or leadId/contactId/accountId) is required for research.', 400);
+      }
+      return await ResearchAgentService.execute(
+        {
+          entityType,
+          entityId,
+          includeExternalEnrichment: params.includeExternalEnrichment !== false,
+        },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'lead-qualification-agent' || action === 'qualify_lead' || action === 'qualify') {
+      const leadId = params.leadId || params.entityId;
+      if (!leadId) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Parameter "leadId" is required for lead qualification.', 400);
+      }
+      return await LeadQualificationAgentService.execute(
+        {
+          leadId,
+          forceRecalculate: params.forceRecalculate === true,
+        },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'sales-prep-agent' || action === 'prepare_meeting' || action === 'sales_prep' || action === 'meeting_prep') {
+      return await SalesPrepAgentService.execute(
+        {
+          customerId: params.customerId,
+          dealId: params.dealId,
+          leadId: params.leadId,
+          meetingMetadata: params.meetingMetadata || {
+            title: params.title,
+            purpose: params.purpose,
+            duration: params.duration,
+            participants: params.participants,
+          },
+        },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    return null;
   }
 }

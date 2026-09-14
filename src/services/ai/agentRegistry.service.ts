@@ -344,4 +344,78 @@ export class AgentRegistryService {
       data: { status: AgentStatus.DEPRECATED },
     });
   }
+
+  static async seedDay4Agents() {
+    const agentsToSeed = [
+      {
+        slug: 'research-agent',
+        name: 'Context & Account Research Agent',
+        purpose: 'Researches accounts, contacts, and deals using CRM records and approved external enrichment sources.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['crm_read', 'enrichment_lookup', 'notes_read'],
+        dataScope: ['crm:leads', 'crm:contacts', 'crm:customers', 'crm:deals', 'crm:activities'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'lead-qualification-agent',
+        name: 'Intelligent Lead Qualification Agent',
+        purpose: 'Qualifies inbound and outbound leads against Ideal Customer Profile (ICP), intent signals, engagement, and customer affinity.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'notes_read'],
+        dataScope: ['crm:leads', 'crm:signals', 'crm:activities', 'crm:qualifications'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'sales-prep-agent',
+        name: 'Sales Meeting Preparation & Account Planning Agent',
+        purpose: 'Prepares sales reps before customer calls with pre-meeting briefings, stakeholder maps, talking points, and risk warnings.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'customer360_read', 'calendar_manage'],
+        dataScope: ['crm:customers', 'crm:deals', 'crm:contacts', 'crm:activities', 'calendar:meetings'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+    ];
+
+    const seededAgents = [];
+    for (const def of agentsToSeed) {
+      const existing = await prisma.agent.findUnique({ where: { slug: def.slug } });
+      if (!existing) {
+        const agent = await prisma.agent.create({
+          data: {
+            slug: def.slug,
+            name: def.name,
+            purpose: def.purpose,
+            riskTier: def.riskTier,
+            permissionLevel: def.permissionLevel,
+            status: AgentStatus.ACTIVE,
+            allowedTools: def.allowedTools,
+            dataScope: def.dataScope,
+            modelPolicy: def.modelPolicy,
+            memoryPolicy: def.memoryPolicy,
+            versions: {
+              create: {
+                version: '1.0.0',
+                changelog: 'Initial production release for Day 4 core capabilities',
+                allowedTools: def.allowedTools,
+                dataScope: def.dataScope,
+                modelPolicy: def.modelPolicy,
+                memoryPolicy: def.memoryPolicy,
+              },
+            },
+          },
+        });
+        seededAgents.push(agent);
+      } else {
+        seededAgents.push(existing);
+      }
+    }
+
+    return seededAgents;
+  }
 }

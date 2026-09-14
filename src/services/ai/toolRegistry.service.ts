@@ -99,6 +99,33 @@ export class ToolRegistryService {
         isSensitive: false,
         parametersSchema: { type: 'object', properties: { reportType: { type: 'string' }, dateRange: { type: 'object' } } },
       },
+      {
+        name: 'enrichment_lookup',
+        displayName: 'External Data Enrichment Tool',
+        category: ToolCategory.INTEGRATIONS,
+        description: 'Enrich leads and companies with verified firmographics and contact details from approved external providers.',
+        riskTier: AgentRiskTier.LOW,
+        isSensitive: false,
+        parametersSchema: { type: 'object', properties: { domain: { type: 'string' }, companyName: { type: 'string' }, email: { type: 'string' } } },
+      },
+      {
+        name: 'customer360_read',
+        displayName: 'Customer 360 & Timeline Tool',
+        category: ToolCategory.CRM,
+        description: 'Query unified Customer 360 profile, interaction timelines, and relationship graphs.',
+        riskTier: AgentRiskTier.LOW,
+        isSensitive: false,
+        parametersSchema: { type: 'object', properties: { customerId: { type: 'string' }, includeTimeline: { type: 'boolean' } } },
+      },
+      {
+        name: 'notes_read',
+        displayName: 'CRM Notes & History Tool',
+        category: ToolCategory.CRM,
+        description: 'Read internal team notes, qualification logs, and call recordings.',
+        riskTier: AgentRiskTier.LOW,
+        isSensitive: false,
+        parametersSchema: { type: 'object', properties: { entityId: { type: 'string' }, entityType: { type: 'string' } } },
+      },
     ];
 
     for (const tool of defaultTools) {
