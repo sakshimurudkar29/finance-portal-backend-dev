@@ -8,6 +8,7 @@ import {
   ListProjectFilesQuery,
 } from "../validators/project.validator";
 import { ProjectMemberRole } from "@prisma/client";
+import { AuditEventService } from "./auditEvent.service";
 
 export class ProjectContainerService {
   /**
@@ -447,6 +448,19 @@ export class ProjectContainerService {
       },
     });
 
+    await AuditEventService.record({
+      organizationId,
+      userId: callerUserId || "SYSTEM",
+      action: "PROJECT_MEMBER_ADDED",
+      entity: "ProjectMember",
+      entityId: member.id,
+      details: {
+        projectId,
+        targetUserId,
+        role,
+      },
+    });
+
     return {
       success: true,
       data: member,
@@ -520,6 +534,20 @@ export class ProjectContainerService {
       },
     });
 
+    await AuditEventService.record({
+      organizationId,
+      userId: callerUserId || "SYSTEM",
+      action: "PROJECT_MEMBER_ROLE_UPDATED",
+      entity: "ProjectMember",
+      entityId: updated.id,
+      details: {
+        projectId,
+        memberId,
+        oldRole: member.role,
+        newRole,
+      },
+    });
+
     return {
       success: true,
       data: updated,
@@ -570,6 +598,19 @@ export class ProjectContainerService {
 
     await prisma.projectMember.delete({
       where: { id: memberId },
+    });
+
+    await AuditEventService.record({
+      organizationId,
+      userId: callerUserId || "SYSTEM",
+      action: "PROJECT_MEMBER_REMOVED",
+      entity: "ProjectMember",
+      entityId: memberId,
+      details: {
+        projectId,
+        removedUserId: member.userId,
+        role: member.role,
+      },
     });
 
     return {

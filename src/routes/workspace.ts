@@ -3,7 +3,14 @@ import { z } from "zod";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
 import { TaskService } from "../services/task.service";
-import { bulkUpdateTasksSchema } from "../validators/task.validator";
+import {
+  bulkUpdateTasksSchema,
+  getMyTasksQuerySchema,
+  assignmentEventsQuerySchema,
+} from "../validators/task.validator";
+import { AuditEventService } from "../services/auditEvent.service";
+import { CentralizedPermissionService } from "../services/permission/centralizedPermission.service";
+import { TaskAssignmentEventService } from "../services/taskAssignmentEvent.service";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
 import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
@@ -378,10 +385,126 @@ workspaceRouter.post("/tasks/bulk-update", async (req, res, next) => {
       user.organizationId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/my-tasks:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Get tasks assigned to current user
+ *     description: Returns paginated tasks assigned to the authenticated user within their organization and permitted projects.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: projectId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of tasks assigned to the user
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/my-tasks", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = getMyTasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const result = await TaskService.getMyTasks(
+      user.organizationId,
+      user.userId,
+      user.role,
+      query,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/assignment-events:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Query recent task assignment events
+ *     description: Query recent assignment and reassignment events within the organization for short polling.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: since
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *     responses:
+ *       200:
+ *         description: List of assignment events
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/tasks/assignment-events", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = assignmentEventsQuerySchema.parse(req.query);
+    const sinceDate = query.since ? new Date(query.since) : undefined;
+
+    const events = await TaskAssignmentEventService.getRecentAssignmentEvents({
+      organizationId: user.organizationId,
+      since: sinceDate,
+      limit: query.limit,
+    });
+
+    return res.status(200).json({ success: true, events });
   } catch (err) {
     return next(err);
   }
@@ -935,6 +1058,17 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
     const { schema, rows } = importCommitSchema.parse(req.body);
 
@@ -944,6 +1078,20 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
       schema,
       rows
     );
+
+    // Audit log for sensitive import mutation
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      action: "IMPORT_COMMITTED",
+      entity: "Database",
+      entityId: databaseId,
+      details: {
+        rowCount: rows.length,
+        propertyCount: Object.keys(schema).length,
+      },
+    });
+
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
