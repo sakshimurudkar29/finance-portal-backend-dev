@@ -59,7 +59,7 @@ export class SalesPrepAgentService {
         type: 'CRM_RECORD',
         source: 'CRM:Deal',
         title: `Deal Context: ${deal.name}`,
-        summary: `Stage: ${deal.stage}. Value: $${deal.amount || '0'}. Probability: ${deal.probability || 'N/A'}%.`,
+        summary: `Stage: ${deal.stage}. Value: $${deal.amount || '0'}.`,
         timestamp: deal.updatedAt.toISOString(),
       });
 
@@ -78,7 +78,7 @@ export class SalesPrepAgentService {
           type: 'ACTIVITY',
           source: 'CRM:DealActivity',
           title: `Recent Deal Interactions (${deal.activities.length})`,
-          summary: `Latest deal activity: ${deal.activities[0].title || deal.activities[0].type} at ${deal.activities[0].createdAt.toISOString()}`,
+          summary: `Latest deal activity: ${deal.activities[0].message || deal.activities[0].type} at ${deal.activities[0].createdAt.toISOString()}`,
           timestamp: deal.activities[0].createdAt.toISOString(),
         });
       }

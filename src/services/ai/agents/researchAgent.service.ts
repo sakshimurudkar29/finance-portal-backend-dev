@@ -83,7 +83,7 @@ export class ResearchAgentService {
           type: 'ACTIVITY',
           source: 'CRM:LeadActivity',
           title: `Recent Lead Activities (${lead.activities.length})`,
-          summary: `Latest activity: ${lead.activities[0].title || lead.activities[0].type} at ${lead.activities[0].createdAt.toISOString()}`,
+          summary: `Latest activity: ${lead.activities[0].message || lead.activities[0].type} at ${lead.activities[0].createdAt.toISOString()}`,
           timestamp: lead.activities[0].createdAt.toISOString(),
           metadata: { count: lead.activities.length },
         });
@@ -187,7 +187,7 @@ export class ResearchAgentService {
         const provider = this.enrichmentAdapter.getProvider();
         const res = await provider.enrichCompany({
           domain: domain || undefined,
-          companyName: companyName || undefined,
+          name: companyName || undefined,
           email: email || undefined,
         });
 
