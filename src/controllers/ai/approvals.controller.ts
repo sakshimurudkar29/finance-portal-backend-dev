@@ -62,4 +62,19 @@ export class ApprovalsController {
       return next(err);
     }
   }
+
+  static async executeApproval(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const executedById = req.user?.userId || null;
+      const executed = await AgentApprovalService.executeApproval(id, executedById);
+
+      return res.status(200).json({
+        success: true,
+        data: executed,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
 }
