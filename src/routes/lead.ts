@@ -22,7 +22,7 @@ import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
 import { assignLeadSchema } from "../validators/lead.validator";
 import { leadNoteSchema } from "../validators/lead.validator";
-import { ListLeadInput } from "../validators/lead.validator";
+import { ListLeadInput, leadIngestionSchema } from "../validators/lead.validator";
 import { updateLeadScoreConfigSchema } from "../validators/lead.validator";
 import { createLeadImport } from "../services/import/leadImport.service";
 import { getLeadImportStatus } from "../services/import/leadImport.service";
@@ -65,6 +65,90 @@ import {
 import { LeadEnrichmentSupportedField } from "../services/lead/enrichment/leadEnrichment.interface";
 
 export const leadsRouter = Router();
+
+/**
+ * @openapi
+ * /leads/ingest/webhook:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Ingest a lead from a third-party webhook
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [source, organizationId, idempotencyKey, payload]
+ *             properties:
+ *               source:
+ *                 type: string
+ *               organizationId:
+ *                 type: string
+ *               idempotencyKey:
+ *                 type: string
+ *               payload:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Lead created successfully
+ *       200:
+ *         description: Lead already exists (idempotency check passed)
+ *       400:
+ *         description: Bad request (validation error)
+ *       401:
+ *         description: Unauthorized
+ */
+leadsRouter.post("/ingest/webhook", async (req, res, next) => {
+  try {
+    const validated = leadIngestionSchema.parse(req.body);
+    const { source, organizationId, idempotencyKey, payload } = validated;
+
+    // Check idempotency
+    const existingLead = await prisma.lead.findFirst({
+      where: {
+        organizationId: organizationId,
+        externalId: `${organizationId}_${idempotencyKey}`,
+      },
+    });
+
+    if (existingLead) {
+      return res.status(200).json({
+        status: "success",
+        message: "Lead already exists (idempotency check passed)",
+        data: existingLead,
+      });
+    }
+
+    // Insert new lead
+    const newLead = await prisma.lead.create({
+      data: {
+        organizationId: organizationId,
+        externalId: `${organizationId}_${idempotencyKey}`,
+        source: source,
+        name: payload.name,
+        email: payload.email,
+        phone: payload.phone,
+        company: payload.company,
+        // Any other payload fields can be mapped here if needed.
+        // For audit metadata, could store in a json field, but Lead schema might not have it.
+        // We will just store the basic fields.
+      },
+    });
+
+    return res.status(201).json({
+      status: "success",
+      message: "Lead created successfully",
+      data: newLead,
+    });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, err.errors[0].message, 400, err.errors));
+    }
+    return next(err);
+  }
+});
 
 const createLeadFollowUpSchema = z.object({
   title: z.string().min(1).optional(),
