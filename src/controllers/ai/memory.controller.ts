@@ -7,7 +7,7 @@ export class MemoryController {
   static async listMemories(req: Request, res: Response, next: NextFunction) {
     try {
       const scope = req.query.scope as MemoryScope;
-      const organizationId = req.user?.organizationId || (req.query.organizationId as string);
+      const organizationId = req.user?.organizationId;
       const userId = req.query.userId as string;
       const customerId = req.query.customerId as string;
       const agentId = req.query.agentId as string;
@@ -42,7 +42,7 @@ export class MemoryController {
         throw new AppError(ErrorCode.BAD_REQUEST, 'Fields "scope", "memoryKey", and "memoryValue" are required.', 400);
       }
 
-      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const organizationId = req.user?.organizationId || null;
 
       const memory = await AgentMemoryService.saveMemory({
         scope: scope as MemoryScope,

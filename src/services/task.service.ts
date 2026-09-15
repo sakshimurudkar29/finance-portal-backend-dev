@@ -270,6 +270,10 @@ export class TaskService {
   ) {
     this.validateWorkspaceContext(organizationId, query.workspaceId || workspaceContext);
 
+    const page = query.page ?? 1;
+    const limit = Math.min(query.limit ?? 50, 100);
+    const skip = (page - 1) * limit;
+
     return prisma.task.findMany({
       where: {
         organizationId,
@@ -304,6 +308,8 @@ export class TaskService {
       orderBy: {
         createdAt: "desc",
       },
+      skip,
+      take: limit,
     });
   }
 
@@ -702,8 +708,9 @@ export class TaskService {
       existingMap.set(t.id, t);
     }
 
+    const uniqueTaskIds = Array.from(new Set(taskIds));
     const validTaskIds: string[] = [];
-    for (const id of taskIds) {
+    for (const id of uniqueTaskIds) {
       if (existingMap.has(id)) {
         validTaskIds.push(id);
       }

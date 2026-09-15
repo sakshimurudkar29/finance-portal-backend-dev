@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { prisma } from "../lib/prisma";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
 import { TaskService } from "../services/task.service";
@@ -999,7 +1000,25 @@ workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, n
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { data } = importPreviewSchema.parse(req.body);
 
     const schema = await workspaceImportService.previewImport(data);
@@ -1070,6 +1089,13 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     }
 
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { schema, rows } = importCommitSchema.parse(req.body);
 
     const result = await workspaceImportService.commitImport(

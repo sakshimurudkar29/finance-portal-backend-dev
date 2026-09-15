@@ -39,7 +39,7 @@ export class ToolsController {
     try {
       const { name } = req.params;
       const { agentId, permissionLevel, requireApproval, maxDailyExecutions, allowedActions, rules } = req.body;
-      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const organizationId = req.user?.organizationId || null;
 
       const policy = await ToolRegistryService.setToolPolicy({
         toolIdOrName: name,
