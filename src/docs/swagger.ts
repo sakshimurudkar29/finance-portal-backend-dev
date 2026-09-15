@@ -1,4 +1,4 @@
-import swaggerJSDoc from "swagger-jsdoc";
+const swaggerJSDoc = require("swagger-jsdoc");
 import { config } from "../shared/config";
 import {
   FormLeadPayloadExample,

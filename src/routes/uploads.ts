@@ -8,6 +8,8 @@ import { uploadFileToS3, getS3SignedDownloadUrl } from "../lib/s3";
 import { processUploadedFile } from "../services/uploadProcessorService";
 import { AppError, ErrorCode } from "../shared/error";
 import { logger } from "../shared/logger";
+import { ProjectContainerService } from "../services/projectContainer.service";
+import { ProjectMemberRole } from "@prisma/client";
 
 export const uploadsRouter = Router();
 
@@ -183,6 +185,16 @@ uploadsRouter.get("/:fileUploadId", async (req, res, next) => {
       return next(AppError.notFound("File upload not found.", ErrorCode.NOT_FOUND));
     }
 
+    if (fileUpload.projectId) {
+      await ProjectContainerService.validateProjectAccess(
+        organizationId,
+        fileUpload.projectId,
+        req.user!.userId,
+        req.user!.role,
+        ProjectMemberRole.VIEWER
+      );
+    }
+
     const downloadUrl = await getS3SignedDownloadUrl(fileUpload.s3Key);
 
     return res.json({
@@ -226,11 +238,22 @@ uploadsRouter.get("/:fileUploadId/download", async (req, res, next) => {
         id:       true,
         fileName: true,
         s3Key:    true,
+        projectId: true,
       },
     });
 
     if (!fileUpload) {
       return next(AppError.notFound("File upload not found.", ErrorCode.NOT_FOUND));
+    }
+
+    if (fileUpload.projectId) {
+      await ProjectContainerService.validateProjectAccess(
+        organizationId,
+        fileUpload.projectId,
+        req.user!.userId,
+        req.user!.role,
+        ProjectMemberRole.VIEWER
+      );
     }
 
     const downloadUrl = await getS3SignedDownloadUrl(fileUpload.s3Key);

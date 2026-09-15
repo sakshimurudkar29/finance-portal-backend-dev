@@ -3,6 +3,23 @@ import { z } from "zod";
 
 /**
  * --------------------------------------------------
+ * Webhook Ingestion Schema
+ * --------------------------------------------------
+ */
+export const leadIngestionSchema = z.object({
+  source: z.string().min(1, "Source is required"),
+  organizationId: z.string().min(1, "Organization ID is required"),
+  idempotencyKey: z.string().min(1, "Idempotency key is required"),
+  payload: z.object({
+    name: z.string().min(1, "Name is required"),
+    email: z.string().email("Invalid email").optional().nullable(),
+    phone: z.string().optional().nullable(),
+    company: z.string().optional().nullable(),
+  }).passthrough(),
+});
+
+/**
+ * --------------------------------------------------
  * Create Lead
  * --------------------------------------------------
  */

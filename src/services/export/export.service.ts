@@ -3,7 +3,7 @@ import * as XLSX from "xlsx";
 import { AttachmentTargetType, ProjectMemberRole } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../shared/error";
-import { generateCSV } from "../../utils/csv";
+import { generateCSV, sanitizeCsvFormula } from "../../utils/csv";
 import { AttachmentAuthorizationService } from "../attachment/attachmentAuthorization.service";
 import { ExportFormat, ExportRequestInput } from "../../validators/attachment.validator";
 import { AuditEventService } from "../auditEvent.service";
@@ -15,7 +15,8 @@ export function escapeHtml(str: string | null | undefined): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+    .replace(/'/g, "&#039;")
+    .replace(/(javascript|vbscript|data):/gi, "$1_blocked:");
 }
 
 export interface ResolvedExportData {
@@ -436,8 +437,8 @@ export class ExportService {
 
     // Sheet 1: Overview
     const overviewRows = Object.entries(data.overview).map(([Field, Value]) => ({
-      Field,
-      Value: String(Value ?? ""),
+      Field: sanitizeCsvFormula(Field),
+      Value: sanitizeCsvFormula(String(Value ?? "")),
     }));
     const overviewSheet = XLSX.utils.json_to_sheet(overviewRows);
     XLSX.utils.book_append_sheet(wb, overviewSheet, "Overview");
@@ -445,7 +446,14 @@ export class ExportService {
     // Additional sheets for each details category
     for (const [sectionName, items] of Object.entries(data.details)) {
       if (items.length > 0) {
-        const sheet = XLSX.utils.json_to_sheet(items);
+        const sanitizedItems = items.map((item) => {
+          const sanitized: Record<string, any> = {};
+          for (const [k, v] of Object.entries(item)) {
+            sanitized[k] = sanitizeCsvFormula(v);
+          }
+          return sanitized;
+        });
+        const sheet = XLSX.utils.json_to_sheet(sanitizedItems);
         const sheetName = sectionName.slice(0, 31); // Excel 31 character sheet name limit
         XLSX.utils.book_append_sheet(wb, sheet, sheetName);
       }
