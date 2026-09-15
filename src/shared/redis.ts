@@ -10,6 +10,6 @@ export const redisClient = new Redis(process.env.REDIS_URL || "redis://127.0.0.1
 });
 
 redisClient.on('error', (err) => {
-  console.warn('Redis connection failed, continuing without cache:', err.message);
-  logger.warn('Redis connection failed, continuing without cache:', err.message);
+  console.warn(`Redis connection failed, continuing without cache: ${err instanceof Error ? err.message : String(err)}`);
+  logger.warn(`Redis connection failed, continuing without cache: ${err instanceof Error ? err.message : String(err)}`);
 });
