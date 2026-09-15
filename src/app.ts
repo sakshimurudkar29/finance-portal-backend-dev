@@ -6,6 +6,7 @@ import cron from "node-cron";
 import path from "path";
 import fs from "fs";
 import swaggerUi from "swagger-ui-express";
+import "./shared/redis";
 import { contactRouter } from "./routes/contact";
 import { customerGraphRouter } from "./routes/customerGraph";
 import { customerRelationshipsRouter } from "./routes/customerRelationships";
