@@ -1,5 +1,6 @@
 import { DatabasePropertyType } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { AppError } from "../../shared/error";
 
 export class WorkspaceImportService {
   /**
@@ -82,6 +83,13 @@ export class WorkspaceImportService {
     rows: any[]
   ) {
     return await prisma.$transaction(async (tx) => {
+      const database = await tx.workspaceDatabase.findFirst({
+        where: { id: databaseId, organizationId },
+      });
+      if (!database) {
+        throw AppError.notFound("Database not found or belongs to another organization");
+      }
+
       const propertiesToCreate = Object.entries(schema).map(([name, type]) => ({
         name,
         type,

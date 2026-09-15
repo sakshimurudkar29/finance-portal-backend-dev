@@ -21,7 +21,6 @@ function mapPrismaError(err: Prisma.PrismaClientKnownRequestError): AppError {
         ErrorCode.DB_UNIQUE_CONSTRAINT,
         `A record with this ${fields} already exists.`,
         409,
-        { prismaCode: err.code, fields },
       );
     }
     case "P2025":
@@ -29,28 +28,24 @@ function mapPrismaError(err: Prisma.PrismaClientKnownRequestError): AppError {
         ErrorCode.DB_RECORD_NOT_FOUND,
         "The requested record does not exist.",
         404,
-        { prismaCode: err.code },
       );
     case "P2003":
       return new AppError(
         ErrorCode.DB_FOREIGN_KEY,
         "Operation failed due to a reference constraint.",
         400,
-        { prismaCode: err.code },
       );
     case "P2011":
       return new AppError(
         ErrorCode.VALIDATION_ERROR,
         "A required field is missing.",
         400,
-        { prismaCode: err.code },
       );
     default:
       return new AppError(
         ErrorCode.INTERNAL_ERROR,
         "A database error occurred.",
         500,
-        { prismaCode: err.code },
       );
   }
 }

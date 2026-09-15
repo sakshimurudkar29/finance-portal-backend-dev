@@ -5,7 +5,7 @@ import { ExecutionLedgerStatus, ExecutionInitiator } from '@prisma/client';
 export class LedgerController {
   static async listLedger(req: Request, res: Response, next: NextFunction) {
     try {
-      const organizationId = req.user?.organizationId || (req.query.organizationId as string);
+      const organizationId = req.user?.organizationId;
       const agentId = req.query.agentId as string;
       const status = req.query.status as ExecutionLedgerStatus;
       const initiatorType = req.query.initiatorType as ExecutionInitiator;

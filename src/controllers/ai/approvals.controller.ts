@@ -6,7 +6,7 @@ import { AppError, ErrorCode } from '../../shared/error';
 export class ApprovalsController {
   static async listApprovals(req: Request, res: Response, next: NextFunction) {
     try {
-      const organizationId = req.user?.organizationId || (req.query.organizationId as string);
+      const organizationId = req.user?.organizationId;
       const agentId = req.query.agentId as string;
       const status = req.query.status as ApprovalStatus;
       const search = req.query.search as string;

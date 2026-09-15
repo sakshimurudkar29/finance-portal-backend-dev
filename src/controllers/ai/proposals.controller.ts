@@ -32,7 +32,7 @@ export class AIProposalsController {
 
   static async generateProposals(req: Request, res: Response) {
     try {
-      const organizationId = (req as any).user?.organizationId || req.body.organizationId;
+      const organizationId = (req as any).user?.organizationId ?? req.body.organizationId;
       const { transcript, currentEntitiesContext } = req.body;
 
       if (!organizationId || !transcript || !currentEntitiesContext) {
@@ -78,7 +78,7 @@ export class AIProposalsController {
   static async listProposals(req: Request, res: Response) {
     try {
       // In a real app, orgId comes from req.user
-      const organizationId = (req as any).user?.organizationId || req.query.organizationId as string;
+      const organizationId = (req as any).user?.organizationId ?? (req.query.organizationId as string);
       const status = req.query.status as ProposalStatus;
 
       if (!organizationId) {
@@ -97,7 +97,7 @@ export class AIProposalsController {
     try {
       const proposalId = req.params.id;
       const userId = (req as any).user?.id || 'system';
-      const organizationId = (req as any).user?.organizationId || req.body.organizationId;
+      const organizationId = (req as any).user?.organizationId ?? req.body.organizationId;
 
       if (!organizationId) {
         return res.status(400).json({ error: 'organizationId is required' });
@@ -115,7 +115,7 @@ export class AIProposalsController {
     try {
       const proposalId = req.params.id;
       const userId = (req as any).user?.id || 'system';
-      const organizationId = (req as any).user?.organizationId || req.body.organizationId;
+      const organizationId = (req as any).user?.organizationId ?? req.body.organizationId;
 
       if (!organizationId) {
         return res.status(400).json({ error: 'organizationId is required' });
