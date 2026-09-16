@@ -14,7 +14,10 @@ import {
   listSubtasksQuerySchema,
   createDependencySchema,
   listActivityQuerySchema,
+  getMyTasksQuerySchema,
+  assignmentEventsQuerySchema,
 } from "../validators/task.validator";
+import { TaskAssignmentEventService } from "../services/taskAssignmentEvent.service";
 import { AppError } from "../shared/error";
 
 export const taskRouter = express.Router();
@@ -36,7 +39,8 @@ async function handleCreateTask(req: Request, res: Response, next: NextFunction)
       user.organizationId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(201).json(task);
@@ -112,7 +116,8 @@ async function handleUpdateTask(req: Request, res: Response, next: NextFunction)
       req.params.id || req.params.taskId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(200).json(task);
@@ -136,7 +141,8 @@ async function handleDeleteTask(req: Request, res: Response, next: NextFunction)
       user.organizationId,
       req.params.id || req.params.taskId,
       workspaceHeader,
-      user.userId
+      user.userId,
+      user.role
     );
 
     return res.status(200).json(result);
@@ -162,10 +168,63 @@ async function handleBulkUpdateTasks(req: Request, res: Response, next: NextFunc
       user.organizationId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for getting tasks assigned to authenticated user.
+ */
+async function handleGetMyTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = getMyTasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const result = await TaskService.getMyTasks(
+      user.organizationId,
+      user.userId,
+      user.role,
+      query,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * Controller handler for querying task assignment events.
+ */
+async function handleGetAssignmentEvents(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = assignmentEventsQuerySchema.parse(req.query);
+    const sinceDate = query.since ? new Date(query.since) : undefined;
+
+    const events = await TaskAssignmentEventService.getRecentAssignmentEvents({
+      organizationId: user.organizationId,
+      since: sinceDate,
+      limit: query.limit,
+    });
+
+    return res.status(200).json({ success: true, events });
   } catch (err) {
     return next(err);
   }
@@ -602,6 +661,78 @@ taskRouter.post("/create", handleCreateTask);
  */
 taskRouter.get("/", handleListTasks);
 taskRouter.get("/get-tasks", handleListTasks);
+
+/**
+ * @openapi
+ * /tasks/my-tasks:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Get tasks assigned to current user
+ *     description: Returns paginated tasks assigned to the authenticated user within their organization and permitted projects.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: projectId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of tasks assigned to the user
+ *       401:
+ *         description: Unauthorized
+ */
+taskRouter.get("/my-tasks", handleGetMyTasks);
+
+/**
+ * @openapi
+ * /tasks/assignment-events:
+ *   get:
+ *     tags: [Tasks]
+ *     summary: Query recent task assignment events
+ *     description: Query recent assignment and reassignment events within the organization for short polling.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: since
+ *         schema:
+ *           type: string
+ *           format: date-time
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *     responses:
+ *       200:
+ *         description: List of assignment events
+ *       401:
+ *         description: Unauthorized
+ */
+taskRouter.get("/assignment-events", handleGetAssignmentEvents);
 
 /**
  * Bulk update alias under /tasks/bulk-update

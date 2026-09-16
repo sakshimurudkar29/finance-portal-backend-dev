@@ -27,6 +27,9 @@ export enum Role {
   OPERATIONS_HEAD = "OPERATIONS_HEAD",
   SALES_USER = "SALES_USER",
   USER = "USER",
+  MEMBER = "MEMBER",
+  VIEWER = "VIEWER",
+  SUPER_ADMIN = "SUPER_ADMIN",
 }
 
 /**

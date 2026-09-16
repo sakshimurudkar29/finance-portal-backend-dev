@@ -47,6 +47,9 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
     if (organizationId) {
       socket.join(`org:${organizationId}`);
     }
+    if (userId) {
+      socket.join(`user:${userId}`);
+    }
 
     socket.on("disconnect", () => {
       logger.info({ userId }, "Socket disconnected");
