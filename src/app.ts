@@ -61,6 +61,8 @@ import { meetingRouter } from "./routes/meeting";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
+import { attachmentRouter } from "./routes/attachment";
+import { exportRouter } from "./routes/export";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
@@ -69,6 +71,10 @@ import { aiExtractionRouter } from "./routes/aiExtraction";
 import { customer360AiRouter } from "./routes/ai/customer360Ai";
 import aiProposalsRouter from "./routes/ai/proposals.routes";
 import agentsRouter from "./routes/ai/agents.routes";
+import toolsRouter from "./routes/ai/tools.routes";
+import approvalsRouter from "./routes/ai/approvals.routes";
+import ledgerRouter from "./routes/ai/ledger.routes";
+import memoryRouter from "./routes/ai/memory.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
 import { reminderRouter } from "./routes/reminder";
@@ -220,10 +226,6 @@ app.use(
 );
 
 app.use(express.json());
-app.use(
-  "/uploads",
-  express.static(path.join(process.cwd(), "uploads"))
-);
 app.use(httpLogger);
 app.use(auditMiddleware);
 app.use(apiRateLimiter);
@@ -338,6 +340,7 @@ app.use(
 );
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
+app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
@@ -347,6 +350,10 @@ app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
 app.use("/api/agents", agentsRouter);
+app.use("/api/tools", toolsRouter);
+app.use("/api/approvals", approvalsRouter);
+app.use("/api/agent-ledger", ledgerRouter);
+app.use("/api/agent-memory", memoryRouter);
 
 // app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
@@ -428,6 +435,32 @@ app.use(
   requireAuth,
   requireOrganization,
   projectRouter
+);
+
+app.use(
+  "/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+app.use(
+  "/workspace/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+
+app.use(
+  "/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
+);
+app.use(
+  "/workspace/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
 );
 
 app.use(
