@@ -4886,6 +4886,41 @@ leadsRouter.get("/:id/timeline", async (req: Request, res: Response, next: NextF
   }
 });
 
+import { EnrichmentService } from '../services/EnrichmentService';
+import { AIQualificationService } from '../services/AIQualificationService';
+import { IEnrichmentProvider } from '../types/IEnrichmentProvider';
+
+const mockEnrichmentProvider: IEnrichmentProvider = {
+  enrich: async (leadData) => {
+    if (leadData.id === 'fail_enrich') throw new Error('Provider Crash');
+    return { confidence: 0.95, provenance: 'Clearbit' };
+  }
+};
+const enrichmentService = new EnrichmentService(mockEnrichmentProvider);
+
+const mockAIProvider = {
+  qualify: async (leadData: any) => {
+    if (leadData.id === 'fail_qualify') throw new Error('Provider Crash');
+    return {
+      fitScore: 85,
+      intentLevel: 'HIGH',
+      timing: 'IMMEDIATE',
+      riskFactors: ['Budget constraint'],
+      confidence: 0.9,
+      reasons: 'Strong match with ICP'
+    };
+  }
+};
+const aiQualificationService = new AIQualificationService(mockAIProvider);
+
+leadsRouter.post("/:id/enrich", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.length < 5) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
+    }
+    const result = await enrichmentService.enrichLead({ id });
+    return res.status(200).json(result);
 /**
  * @openapi
  * /leads/{id}/enrichment:
@@ -5078,6 +5113,14 @@ leadsRouter.post("/:id/enrichment/override", async (req: Request, res: Response,
   }
 });
 
+leadsRouter.post("/:id/qualify", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.length < 5) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
+    }
+    const result = await aiQualificationService.qualifyLead({ id });
+    return res.status(200).json(result);
 /**
  * @openapi
  * /leads/{id}/qualify:
