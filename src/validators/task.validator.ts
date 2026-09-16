@@ -149,4 +149,28 @@ export const listActivityQuerySchema = z.object({
 
 export type ListActivityQuery = z.infer<typeof listActivityQuerySchema>;
 
+// ────────────────────────────────────────────────────────────────────────────
+// My Tasks & Assignment Events Schemas
+// ────────────────────────────────────────────────────────────────────────────
+export const getMyTasksQuerySchema = z.object({
+  status: z.nativeEnum(TaskStatus).optional(),
+  priority: z.nativeEnum(TaskPriority).optional(),
+  projectId: z.string().optional(),
+  dueDate: z.string().optional(),
+  search: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20).optional(),
+  sortBy: z.enum(["dueDate", "createdAt", "priority", "status", "title"]).default("dueDate").optional(),
+  sortOrder: z.enum(["asc", "desc"]).default("asc").optional(),
+  workspaceId: z.string().optional(),
+  assignedToId: z.string().optional(),
+});
 
+export type GetMyTasksQuery = z.infer<typeof getMyTasksQuerySchema>;
+
+export const assignmentEventsQuerySchema = z.object({
+  since: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(100).default(50).optional(),
+});
+
+export type AssignmentEventsQuery = z.infer<typeof assignmentEventsQuerySchema>;
