@@ -5199,6 +5199,7 @@ const routingService = new RoutingService();
  *   post:
  *     tags: [Leads]
  *     summary: Score a lead
+ */
 /**
  * @openapi
  * /leads/{id}/intelligence:
@@ -5228,6 +5229,11 @@ leadsRouter.post("/:id/score", async (req, res, next) => {
     }
     const result = await scoringService.scoreLead({ id });
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+/**
  *       - in: query
  *         name: recalculate
  *         schema:
@@ -5324,6 +5330,11 @@ leadsRouter.post("/:id/route", async (req, res, next) => {
     const reps: Rep[] = req.body.reps || [];
     const result = await routingService.routeLead({ id }, reps);
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+/**
  *             $ref: '#/components/schemas/LeadQualificationOverrideRequest'
  *     responses:
  *       200:
@@ -5366,77 +5377,3 @@ leadsRouter.post("/:id/qualification/override", async (req: Request, res: Respon
   }
 });
 
-import { ScoringService, RoutingService, Rep } from '../services/ScoringRoutingService';
-
-const scoringService = new ScoringService();
-const routingService = new RoutingService();
-
-/**
- * @openapi
- * /leads/{id}/score:
- *   post:
- *     tags: [Leads]
- *     summary: Score a lead
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Lead scored successfully
- *       400:
- *         description: Bad request
- */
-leadsRouter.post("/:id/score", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    if (!id || id.length < 5) {
-      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
-    }
-    const result = await scoringService.scoreLead({ id });
-    return res.status(200).json(result);
-  } catch (err) { return next(err); } });
-
-/**
- * @openapi
- * /leads/{id}/route:
- *   post:
- *     tags: [Leads]
- *     summary: Route a lead
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               reps:
- *                 type: array
- *                 items:
- *                   type: object
- *     responses:
- *       200:
- *         description: Lead routed successfully
- *       400:
- *         description: Bad request
- *       503:
- *         description: Service Unavailable
- */
-leadsRouter.post("/:id/route", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    if (!id || id.length < 5) {
-      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
-    }
-    const reps: Rep[] = req.body.reps || [];
-    const result = await routingService.routeLead({ id }, reps);
-    return res.status(200).json(result);
-  } catch (err) { return next(err); } });
