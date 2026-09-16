@@ -4921,6 +4921,7 @@ leadsRouter.post("/:id/enrich", async (req, res, next) => {
     }
     const result = await enrichmentService.enrichLead({ id });
     return res.status(200).json(result);
+  } catch (err) { return next(err); } });
 /**
  * @openapi
  * /leads/{id}/enrichment:
@@ -5121,6 +5122,7 @@ leadsRouter.post("/:id/qualify", async (req, res, next) => {
     }
     const result = await aiQualificationService.qualifyLead({ id });
     return res.status(200).json(result);
+  } catch (err) { return next(err); } });
 /**
  * @openapi
  * /leads/{id}/qualify:
@@ -5343,10 +5345,7 @@ leadsRouter.post("/:id/score", async (req, res, next) => {
     }
     const result = await scoringService.scoreLead({ id });
     return res.status(200).json(result);
-  } catch (err) {
-    return next(err);
-  }
-});
+  } catch (err) { return next(err); } });
 
 /**
  * @openapi
@@ -5388,7 +5387,4 @@ leadsRouter.post("/:id/route", async (req, res, next) => {
     const reps: Rep[] = req.body.reps || [];
     const result = await routingService.routeLead({ id }, reps);
     return res.status(200).json(result);
-  } catch (err) {
-    return next(err);
-  }
-});
+  } catch (err) { return next(err); } });
