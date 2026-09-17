@@ -49,6 +49,9 @@ import { exportLeadSharePdf } from "../services/leadPdf.service";
 import { getLeadById } from "../services/lead.service";
 import { assignmentAnalytics } from "../controllers/assignmentAnalytics.controller";
 import { assignmentAnalyticsQuerySchema } from "../validators/assignmentAnalytics.validator";
+import { leadLifecycleTransitionSchema, nurtureStartSchema } from "../validators/lead.validator";
+import { transitionLeadLifecycle } from "../services/leadLifecycle.service";
+import { startNurtureWorkflow } from "../services/nurtureAutomation.service";
 
 export const leadsRouter = Router();
 
@@ -4864,4 +4867,92 @@ leadsRouter.post("/:id/route", async (req, res, next) => {
     const reps: Rep[] = req.body.reps || [];
     const result = await routingService.routeLead({ id }, reps);
     return res.status(200).json(result);
+  } catch (err) { return next(err); } });
+
+/**
+ * @openapi
+ * /leads/{id}/lifecycle/transition:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Transition lead lifecycle status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - toStatus
+ *             properties:
+ *               toStatus:
+ *                 type: string
+ *               reason:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Transition successful
+ *       400:
+ *         description: Invalid transition
+ */
+leadsRouter.post("/:id/lifecycle/transition", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!canUpdateLead(user)) {
+      return next(AppError.forbidden("You do not have permission to update leads."));
+    }
+    const { toStatus, reason } = leadLifecycleTransitionSchema.parse(req.body);
+    const result = await transitionLeadLifecycle(user.organizationId!, user.userId, req.params.id, toStatus, reason);
+    return res.status(200).json(result);
+  } catch (err) { return next(err); } });
+
+/**
+ * @openapi
+ * /leads/{id}/nurture/start:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Start a nurture automation workflow for a lead
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - reason
+ *             properties:
+ *               reason:
+ *                 type: string
+ *               automationTemplateId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Nurture workflow started
+ *       400:
+ *         description: Lead already in nurture
+ */
+leadsRouter.post("/:id/nurture/start", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!canUpdateLead(user)) {
+      return next(AppError.forbidden("You do not have permission to update leads."));
+    }
+    const { reason, automationTemplateId } = nurtureStartSchema.parse(req.body);
+    const result = await startNurtureWorkflow(user.organizationId!, user.userId, req.params.id, reason, automationTemplateId);
+    return res.status(201).json(result);
   } catch (err) { return next(err); } });
