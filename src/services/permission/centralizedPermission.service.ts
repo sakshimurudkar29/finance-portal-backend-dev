@@ -53,6 +53,23 @@ export class CentralizedPermissionService {
   }
 
   /**
+   * Pipeline Configuration Permissions
+   */
+  public static canManagePipeline(user?: AuthPayload): boolean {
+    if (!user || !user.role) return false;
+    const normalized = user.role.toUpperCase();
+    return (
+      this.isAdmin(normalized) ||
+      ["SALES_HEAD", "OPERATIONS_HEAD", "MANAGER"].includes(normalized)
+    );
+  }
+
+  public static canViewPipeline(user?: AuthPayload): boolean {
+    if (!user || !user.role || !user.organizationId) return false;
+    return true;
+  }
+
+  /**
    * canViewTask
    * Verifies organization match and project membership (if task is in a project).
    */

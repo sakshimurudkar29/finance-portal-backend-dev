@@ -63,6 +63,7 @@ import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
 import { attachmentRouter } from "./routes/attachment";
 import { exportRouter } from "./routes/export";
+import { pipelineRouter } from "./routes/pipeline";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
@@ -435,6 +436,19 @@ app.use(
   requireAuth,
   requireOrganization,
   projectRouter
+);
+
+app.use(
+  "/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
+);
+app.use(
+  "/api/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
 );
 
 app.use(
