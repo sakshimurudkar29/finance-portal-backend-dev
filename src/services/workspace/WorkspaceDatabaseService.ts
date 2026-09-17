@@ -187,6 +187,24 @@ export class WorkspaceDatabaseService {
       throw AppError.notFound("Database not found");
     }
 
+    const rowIdsToUpdate = rows.filter((r) => r.id).map((r) => r.id as string);
+    if (rowIdsToUpdate.length > 0) {
+      const existingRows = await prisma.databaseRow.findMany({
+        where: {
+          id: { in: rowIdsToUpdate },
+          databaseId,
+          organizationId,
+        },
+        select: { id: true },
+      });
+      const validRowIds = new Set(existingRows.map((r) => r.id));
+      for (const id of rowIdsToUpdate) {
+        if (!validRowIds.has(id)) {
+          throw AppError.notFound(`Row ${id} not found in this database`);
+        }
+      }
+    }
+
     return prisma.$transaction(
       rows.map((row) => {
         if (row.id) {

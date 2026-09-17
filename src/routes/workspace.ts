@@ -1,13 +1,22 @@
 import { Router } from "express";
 import { z } from "zod";
+import { prisma } from "../lib/prisma";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
 import { requireAuth } from "../middleware/auth";
 import { TaskService } from "../services/task.service";
-import { bulkUpdateTasksSchema } from "../validators/task.validator";
+import {
+  bulkUpdateTasksSchema,
+  getMyTasksQuerySchema,
+  assignmentEventsQuerySchema,
+} from "../validators/task.validator";
+import { AuditEventService } from "../services/auditEvent.service";
+import { CentralizedPermissionService } from "../services/permission/centralizedPermission.service";
+import { TaskAssignmentEventService } from "../services/taskAssignmentEvent.service";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
 import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
+import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -81,6 +90,13 @@ const importPreviewSchema = z.object({
 const importCommitSchema = z.object({
   schema: z.record(z.nativeEnum(DatabasePropertyType)),
   rows: z.array(z.any()),
+});
+
+// Day 5 — Global Search schema
+const searchQuerySchema = z.object({
+  q: z.string().min(1, "Search query is required").max(500),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 // ---------------------------------------------------------------------------
@@ -384,10 +400,126 @@ workspaceRouter.post("/tasks/bulk-update", async (req, res, next) => {
       user.organizationId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/my-tasks:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Get tasks assigned to current user
+ *     description: Returns paginated tasks assigned to the authenticated user within their organization and permitted projects.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: projectId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of tasks assigned to the user
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/my-tasks", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = getMyTasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const result = await TaskService.getMyTasks(
+      user.organizationId,
+      user.userId,
+      user.role,
+      query,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/assignment-events:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Query recent task assignment events
+ *     description: Query recent assignment and reassignment events within the organization for short polling.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: since
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *     responses:
+ *       200:
+ *         description: List of assignment events
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/tasks/assignment-events", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = assignmentEventsQuerySchema.parse(req.query);
+    const sinceDate = query.since ? new Date(query.since) : undefined;
+
+    const events = await TaskAssignmentEventService.getRecentAssignmentEvents({
+      organizationId: user.organizationId,
+      since: sinceDate,
+      limit: query.limit,
+    });
+
+    return res.status(200).json({ success: true, events });
   } catch (err) {
     return next(err);
   }
@@ -882,7 +1014,25 @@ workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, n
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { data } = importPreviewSchema.parse(req.body);
 
     const schema = await workspaceImportService.previewImport(data);
@@ -941,7 +1091,25 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { schema, rows } = importCommitSchema.parse(req.body);
 
     const result = await workspaceImportService.commitImport(
@@ -950,8 +1118,161 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
       schema,
       rows
     );
+
+    // Audit log for sensitive import mutation
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      action: "IMPORT_COMMITTED",
+      entity: "Database",
+      entityId: databaseId,
+      details: {
+        rowCount: rows.length,
+        propertyCount: Object.keys(schema).length,
+      },
+    });
+
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Day 5 — Global Search
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/search:
+ *   get:
+ *     tags:
+ *       - Workspace Search
+ *     summary: Global workspace search
+ *     description: |
+ *       Performs a permission-filtered, case-insensitive search across
+ *       Workspace Pages (by title), Blocks (by JSON content), and
+ *       Databases (by name) within the authenticated user's organization.
+ *
+ *       Results are grouped by entity type and support cursor-free
+ *       page/limit pagination.  The user will only see entities they
+ *       have created or have an explicit `PagePermission` entry for.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         required: true
+ *         schema:
+ *           type: string
+ *           minLength: 1
+ *           maxLength: 500
+ *         description: The search term (case-insensitive partial match)
+ *         example: "Sprint Planning"
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         description: 1-based page number
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 20
+ *         description: Maximum results per entity group
+ *     responses:
+ *       200:
+ *         description: Search results grouped by entity type
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     query:
+ *                       type: string
+ *                       example: "Sprint Planning"
+ *                     page:
+ *                       type: integer
+ *                       example: 1
+ *                     limit:
+ *                       type: integer
+ *                       example: 20
+ *                     results:
+ *                       type: object
+ *                       properties:
+ *                         pages:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 3
+ *                         blocks:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 12
+ *                         databases:
+ *                           type: object
+ *                           properties:
+ *                             items:
+ *                               type: array
+ *                               items:
+ *                                 $ref: '#/components/schemas/WorkspaceSearchResultItem'
+ *                             total:
+ *                               type: integer
+ *                               example: 1
+ *                     totalResults:
+ *                       type: integer
+ *                       example: 16
+ *       400:
+ *         description: Validation error (missing or invalid query parameter)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Unauthorized — missing or invalid Bearer token
+ */
+workspaceRouter.get("/search", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(
+        AppError.unauthorized(
+          "Authentication and organization context required",
+        ),
+      );
+    }
+
+    const { q, page, limit } = searchQuerySchema.parse(req.query);
+
+    const results = await workspaceSearchService.searchWorkspace(
+      { q, page, limit },
+      user.organizationId,
+      user.userId,
+    );
+
+    return res.status(200).json({ success: true, data: results });
+  } catch (err) {
+    return next(err);
   }
 });

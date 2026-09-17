@@ -1,0 +1,137 @@
+/**
+ * Concrete, production-grade example payloads for all 7 supported lead ingestion channels.
+ * Published on Day 1 for Frontend integration and API schema documentation.
+ */
+
+export const FormLeadPayloadExample = {
+  formId: "form_enterprise_contact_v1",
+  submissionId: "sub_20260913_9941",
+  name: "Alexander Hamilton",
+  email: "alexander.hamilton@treasury-corp.com",
+  phone: "+1 (212) 555-0199",
+  company: "Treasury Corp",
+  jobTitle: "VP of Operations",
+  industry: "Financial Services",
+  companySize: "250-1000",
+  city: "New York",
+  state: "NY",
+  country: "United States",
+  product: "Enterprise Plan",
+  budget: 45000,
+  message: "We need an integrated multi-tenant CRM solution with HIPAA and SOC2 compliance.",
+  consentGiven: true,
+  utmSource: "linkedin",
+  utmMedium: "sponsored_post",
+  utmCampaign: "q3_enterprise_push",
+  tags: ["Enterprise", "Inbound-Form", "High-Priority"],
+};
+
+export const WebsiteLeadPayloadExample = {
+  visitorId: "vis_9918237192",
+  sessionId: "sess_ca7b8291038",
+  pageUrl: "https://zyoris.com/pricing/enterprise",
+  referrer: "https://google.com/search?q=enterprise+crm+multi-tenant",
+  name: "Sarah Connor",
+  email: "s.connor@cyberdyne-defense.com",
+  phone: "+1-310-555-0144",
+  company: "Cyberdyne Systems",
+  jobTitle: "Director of Infrastructure",
+  budget: 75000,
+  product: "Cyberdyne Automation Suite",
+  territory: "US-West",
+  note: "Requested interactive product demo via website pricing page widget.",
+  consentGiven: true,
+  preferredChannel: "EMAIL",
+  utmSource: "google_search",
+  utmMedium: "cpc",
+  utmCampaign: "enterprise_brand_keywords",
+  tags: ["Demo-Request", "Website-Visitor", "High-Intent"],
+};
+
+export const ChatLeadPayloadExample = {
+  sessionId: "chat_sess_881920",
+  messageId: "chat_msg_001928",
+  visitorName: "Elena Rostova",
+  email: "elena.rostova@stellartech.io",
+  phone: "+44 20 7946 0912",
+  company: "Stellar Technologies Ltd",
+  city: "London",
+  country: "United Kingdom",
+  initialQuery: "Hi, do you offer customized WhatsApp and call logging integrations?",
+  transcriptSummary: "Visitor inquired about WhatsApp integration and enterprise SLA. Qualified as Sales-Ready.",
+  budget: 24000,
+  product: "Omnichannel Communications Addon",
+  tags: ["Live-Chat", "Bot-Qualified", "EMEA"],
+};
+
+export const CallLeadPayloadExample = {
+  callSid: "CA_9872149817294812",
+  callerPhone: "+1 (415) 555-0188",
+  calleePhone: "+1 (800) 555-ZYORIS",
+  callerName: "Marcus Vance",
+  company: "Pacific Ventures",
+  durationSeconds: 320,
+  outcome: "CONNECTED",
+  notes: "Spoke with Marcus regarding 50 user seats rollout next month. Scheduled follow-up meeting.",
+  recordingUrl: "https://recordings.zyoris.com/v1/CA_9872149817294812.mp3",
+  agentId: "user_usr1002",
+  budget: 35000,
+  product: "Zyoris Team 50 Seats",
+  tags: ["Inbound-Call", "Telephony", "Warm-Lead"],
+};
+
+export const WhatsAppLeadPayloadExample = {
+  metaMessageId: "wamid.HBgLMTU1NTAxOTk5OTkVAgARGBI2ODQ4Nzg1NTQ1",
+  metaPhoneNumberId: "10982390812903",
+  phoneNumber: "+15550199999",
+  customerName: "Priya Sharma",
+  message: "Hello Zyoris team, I would like to schedule a demo of your CRM for our real estate consultancy in Mumbai.",
+  extractedData: {
+    interest: "Real Estate CRM Demo",
+    budget: 15000,
+    project: "Zyoris Real Estate CRM",
+    city: "Mumbai",
+  },
+  aiConfidence: 0.92,
+  consentGiven: true,
+  preferredChannel: "WHATSAPP",
+  tags: ["WhatsApp-Inbound", "Real-Estate", "AI-Qualified"],
+};
+
+export const ReferralLeadPayloadExample = {
+  referralCode: "REF-VIP-9002",
+  referrerName: "David Miller",
+  referrerEmail: "david.miller@acmepartners.com",
+  referrerRelationship: "Existing Client & Strategic Partner",
+  refereeName: "Claire Beauchamp",
+  refereeEmail: "claire@highland-logistics.org",
+  refereePhone: "+44 131 496 0833",
+  refereeCompany: "Highland Logistics",
+  jobTitle: "Chief Technology Officer",
+  city: "Edinburgh",
+  country: "United Kingdom",
+  budget: 60000,
+  product: "Logistics Enterprise CRM",
+  referralNotes: "David recommended our workflow automation and pipeline velocity dashboards to Claire.",
+  tags: ["Referral", "Partner-Network", "High-Trust"],
+};
+
+export const ImportLeadPayloadExample = {
+  importBatchId: "batch_imp_2026_09_001",
+  rowIndex: 14,
+  fileName: "q3_conference_attendees.csv",
+  name: "Jonathan Archer",
+  firstName: "Jonathan",
+  lastName: "Archer",
+  email: "j.archer@starfleet-aerospace.com",
+  phone: "+1 650 555 0177",
+  company: "Starfleet Aerospace",
+  jobTitle: "Director of Procurement",
+  city: "San Francisco",
+  state: "CA",
+  country: "United States",
+  product: "Supply Chain CRM",
+  budget: 120000,
+  tags: ["Conference-Lead", "Import-Batch-001", "Aerospace"],
+  note: "Attended keynote address at CRM Summit 2026.",
+};
