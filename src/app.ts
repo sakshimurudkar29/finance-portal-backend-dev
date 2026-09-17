@@ -48,6 +48,7 @@ import { companyRouter } from "./routes/company";
 import { myCompanyRouter } from "./routes/my-company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
+import { dealHealthRouter } from "./routes/dealHealth";
 import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
@@ -63,6 +64,7 @@ import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
 import { attachmentRouter } from "./routes/attachment";
 import { exportRouter } from "./routes/export";
+import { pipelineRouter } from "./routes/pipeline";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
@@ -362,6 +364,8 @@ app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter)
 app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
+app.use("/api/deals", requireAuth, requireOrganization, dealHealthRouter);
+app.use("/deals", requireAuth, requireOrganization, dealHealthRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
@@ -435,6 +439,19 @@ app.use(
   requireAuth,
   requireOrganization,
   projectRouter
+);
+
+app.use(
+  "/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
+);
+app.use(
+  "/api/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
 );
 
 app.use(

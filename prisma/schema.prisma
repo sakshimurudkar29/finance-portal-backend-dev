@@ -237,6 +237,10 @@ model Organization {
   dashboardLayouts       DashboardLayout[]
   deals                  Deal[]
   dealActivities         DealActivity[]
+  pipelines              Pipeline[]
+  dealHealthRecords      DealHealth[]
+  dealRisks              DealRisk[]
+  dealRiskDetectorConfigs DealRiskDetectorConfig[]
   emails                 Email[]
   emailTemplates         EmailTemplate[]
   whatsAppTemplates      WhatsAppTemplate[]
@@ -613,6 +617,14 @@ model Deal {
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
+  pipelineId     String?
+  pipeline       Pipeline?      @relation(fields: [pipelineId], references: [id], onDelete: SetNull)
+  pipelineStageId String?
+  pipelineStage  PipelineStage? @relation(fields: [pipelineStageId], references: [id], onDelete: SetNull)
+
+  health         DealHealth?
+  risks          DealRisk[]
+
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   snapshots       DealSnapshot[]
@@ -628,6 +640,8 @@ model Deal {
   invoices              Invoice[]
 
   @@index([customerId])
+  @@index([pipelineId])
+  @@index([pipelineStageId])
   @@index([organizationId, name])
 }
 
@@ -731,6 +745,139 @@ model DealAssignment {
   deal         Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@index([dealId, assignedAt])
+}
+
+model Pipeline {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  product        String?
+  region         String?
+  businessUnit   String?
+  salesMotion    String?
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  stages         PipelineStage[]
+  deals          Deal[]
+
+  @@index([organizationId])
+  @@index([organizationId, isActive])
+  @@index([organizationId, product])
+  @@index([organizationId, region])
+  @@index([organizationId, businessUnit])
+  @@index([organizationId, salesMotion])
+}
+
+model PipelineStage {
+  id              String              @id @default(cuid())
+  pipelineId      String
+  pipeline        Pipeline            @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  order           Int
+  requiredFields  Json                @default("[]")
+  entryCriteria   Json                @default("[]")
+  exitCriteria    Json                @default("[]")
+  validationRules Json                @default("[]")
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  rules           PipelineStageRule[]
+  deals           Deal[]
+
+  @@index([pipelineId])
+  @@index([pipelineId, order])
+  @@index([pipelineId, isActive])
+}
+
+model PipelineStageRule {
+  id          String        @id @default(cuid())
+  stageId     String
+  stage       PipelineStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  type        String
+  name        String?
+  description String?
+  ruleConfig  Json          @default("{}")
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([stageId])
+  @@index([stageId, type])
+}
+
+model DealHealth {
+  id             String       @id @default(cuid())
+  dealId         String       @unique
+  organizationId String
+  score          Float
+  status         String
+  factorScores   Json
+  factors        Json?
+  modelVersion   String       @default("1.0.0")
+  calculatedAt   DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  deal           Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, score])
+  @@index([dealId])
+}
+
+model DealRisk {
+  id                String       @id @default(cuid())
+  dealId            String
+  organizationId    String
+  riskType          String
+  severity          String
+  reason            String
+  evidence          Json
+  evidenceTimestamp DateTime     @default(now())
+  detector          String
+  detectorVersion   String       @default("1.0.0")
+  detectedAt        DateTime     @default(now())
+  isActive          Boolean      @default(true)
+  resolvedAt        DateTime?
+  resolvedBy        String?
+  resolutionNotes   String?
+  metadata          Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  deal              Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+  @@index([organizationId])
+  @@index([dealId, isActive])
+  @@index([organizationId, riskType])
+  @@index([organizationId, severity])
+  @@index([organizationId, isActive])
+}
+
+model DealRiskDetectorConfig {
+  id             String       @id @default(cuid())
+  organizationId String
+  detector       String
+  isEnabled      Boolean      @default(true)
+  severity       String       @default("MEDIUM")
+  parameters     Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, detector])
+  @@index([organizationId])
 }
 
 model Revenue {
