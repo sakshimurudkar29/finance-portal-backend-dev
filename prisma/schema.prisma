@@ -238,6 +238,9 @@ model Organization {
   deals                  Deal[]
   dealActivities         DealActivity[]
   pipelines              Pipeline[]
+  dealHealthRecords      DealHealth[]
+  dealRisks              DealRisk[]
+  dealRiskDetectorConfigs DealRiskDetectorConfig[]
   emails                 Email[]
   emailTemplates         EmailTemplate[]
   whatsAppTemplates      WhatsAppTemplate[]
@@ -619,6 +622,9 @@ model Deal {
   pipelineStageId String?
   pipelineStage  PipelineStage? @relation(fields: [pipelineStageId], references: [id], onDelete: SetNull)
 
+  health         DealHealth?
+  risks          DealRisk[]
+
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   snapshots       DealSnapshot[]
@@ -803,6 +809,75 @@ model PipelineStageRule {
 
   @@index([stageId])
   @@index([stageId, type])
+}
+
+model DealHealth {
+  id             String       @id @default(cuid())
+  dealId         String       @unique
+  organizationId String
+  score          Float
+  status         String
+  factorScores   Json
+  factors        Json?
+  modelVersion   String       @default("1.0.0")
+  calculatedAt   DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  deal           Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, score])
+  @@index([dealId])
+}
+
+model DealRisk {
+  id                String       @id @default(cuid())
+  dealId            String
+  organizationId    String
+  riskType          String
+  severity          String
+  reason            String
+  evidence          Json
+  evidenceTimestamp DateTime     @default(now())
+  detector          String
+  detectorVersion   String       @default("1.0.0")
+  detectedAt        DateTime     @default(now())
+  isActive          Boolean      @default(true)
+  resolvedAt        DateTime?
+  resolvedBy        String?
+  resolutionNotes   String?
+  metadata          Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  deal              Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+  @@index([organizationId])
+  @@index([dealId, isActive])
+  @@index([organizationId, riskType])
+  @@index([organizationId, severity])
+  @@index([organizationId, isActive])
+}
+
+model DealRiskDetectorConfig {
+  id             String       @id @default(cuid())
+  organizationId String
+  detector       String
+  isEnabled      Boolean      @default(true)
+  severity       String       @default("MEDIUM")
+  parameters     Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, detector])
+  @@index([organizationId])
 }
 
 model Revenue {
