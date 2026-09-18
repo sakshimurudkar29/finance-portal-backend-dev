@@ -734,3 +734,20 @@ export const anonymousSessionLinkSchema = z.object({
     message: "Consent must be explicitly granted for identity resolution.",
   }),
 });
+
+/**
+ * --------------------------------------------------
+ * SLA & Feedback Loop
+ * --------------------------------------------------
+ */
+export const slaConfigurationSchema = z.object({
+  maxResponseTimeMinutes: z.number().int().min(1),
+  escalationRule: z.string().min(1),
+  escalateToId: z.string().min(1).optional(),
+});
+
+export const leadOutcomeFeedbackSchema = z.object({
+  outcome: z.enum(["WON", "LOST", "DEAD"]),
+  reason: z.string().optional(),
+  feedbackScore: z.number().min(0).max(100).optional(),
+});
