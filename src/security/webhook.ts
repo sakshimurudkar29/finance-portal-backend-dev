@@ -15,10 +15,16 @@ export function validateWebhookSignature(
   }
 
   const expected = signWebhookPayload(payload);
+  const expectedBuffer = Buffer.from(expected);
+  const signatureBuffer = Buffer.from(signature);
+
+  if (expectedBuffer.length !== signatureBuffer.length) {
+    return false;
+  }
 
   return crypto.timingSafeEqual(
-    Buffer.from(expected),
-    Buffer.from(signature)
+    expectedBuffer,
+    signatureBuffer
   );
 }
 
