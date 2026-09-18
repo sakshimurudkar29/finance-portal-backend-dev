@@ -715,3 +715,22 @@ export const nurtureStartSchema = z.object({
 
 export type LeadLifecycleTransitionInput = z.infer<typeof leadLifecycleTransitionSchema>;
 export type NurtureStartInput = z.infer<typeof nurtureStartSchema>;
+
+/**
+ * --------------------------------------------------
+ * Buying Intent Signals & Identity Resolution
+ * --------------------------------------------------
+ */
+export const buyingIntentSignalSchema = z.object({
+  sourceText: z.string().min(1),
+  sourceType: z.enum(["WEBSITE", "EMAIL_OPEN", "PRODUCT_CLICK", "OTHER"]).default("OTHER"),
+  score: z.number().min(0).max(100),
+});
+
+export const anonymousSessionLinkSchema = z.object({
+  sessionId: z.string().min(1),
+  leadId: z.string().min(1),
+  consentGranted: z.boolean().refine(val => val === true, {
+    message: "Consent must be explicitly granted for identity resolution.",
+  }),
+});
