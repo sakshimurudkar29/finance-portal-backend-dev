@@ -700,3 +700,18 @@ export type AssignLeadInput =
 
 export type LeadNoteInput =
   z.infer<typeof leadNoteSchema>;
+
+export const leadLifecycleTransitionSchema = z.object({
+  toStatus: z.nativeEnum(LeadStatus, {
+    errorMap: () => ({ message: "Invalid lead status." }),
+  }),
+  reason: z.string().trim().max(1000).optional(),
+});
+
+export const nurtureStartSchema = z.object({
+  reason: z.string().trim().min(1, "Reason is required to start nurture.").max(1000),
+  automationTemplateId: z.string().trim().optional(),
+});
+
+export type LeadLifecycleTransitionInput = z.infer<typeof leadLifecycleTransitionSchema>;
+export type NurtureStartInput = z.infer<typeof nurtureStartSchema>;
