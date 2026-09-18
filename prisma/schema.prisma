@@ -241,6 +241,10 @@ model Organization {
   dealHealthRecords      DealHealth[]
   dealRisks              DealRisk[]
   dealRiskDetectorConfigs DealRiskDetectorConfig[]
+  dealWinProbabilitySnapshots DealWinProbabilitySnapshot[]
+  dealPredictionEvaluations  DealPredictionEvaluation[]
+  dealForecastSnapshots   DealForecastSnapshot[]
+  exchangeRates           OrganizationExchangeRate[]
   emails                 Email[]
   emailTemplates         EmailTemplate[]
   whatsAppTemplates      WhatsAppTemplate[]
@@ -624,6 +628,7 @@ model Deal {
 
   health         DealHealth?
   risks          DealRisk[]
+  winProbabilitySnapshots DealWinProbabilitySnapshot[]
 
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -877,6 +882,89 @@ model DealRiskDetectorConfig {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, detector])
+  @@index([organizationId])
+}
+
+model DealWinProbabilitySnapshot {
+  id                  String       @id @default(cuid())
+  dealId              String
+  organizationId      String
+  probability         Float
+  confidence          Float
+  modelVersion        String       @default("1.0.0")
+  predictionTimestamp DateTime     @default(now())
+  evidenceTimestamp   DateTime     @default(now())
+  features            Json
+  metadata            Json?
+  createdAt           DateTime     @default(now())
+
+  deal                Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+  @@index([organizationId])
+  @@index([dealId, predictionTimestamp])
+  @@index([organizationId, predictionTimestamp])
+}
+
+model DealPredictionEvaluation {
+  id                String       @id @default(cuid())
+  organizationId    String
+  modelVersion      String       @default("1.0.0")
+  evaluatedAt       DateTime     @default(now())
+  sampleSize        Int
+  actualWinRate     Float
+  predictedWinRate  Float
+  brierScore        Float
+  calibrationError  Float
+  metrics           Json
+  createdAt         DateTime     @default(now())
+
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, modelVersion])
+  @@index([organizationId, evaluatedAt])
+}
+
+model DealForecastSnapshot {
+  id                   String       @id @default(cuid())
+  organizationId       String
+  reportingCurrency    String       @default("USD")
+  commitAmount         Float
+  commitCount          Int
+  bestCaseAmount       Float
+  bestCaseCount        Int
+  pipelineAmount       Float
+  pipelineCount        Int
+  totalDealsCount      Int
+  totalConvertedAmount Float
+  exchangeRates        Json
+  ratesTimestamp       DateTime     @default(now())
+  categoryBreakdown    Json
+  rulesVersion         String       @default("1.0.0")
+  snapshotTimestamp    DateTime     @default(now())
+  createdAt            DateTime     @default(now())
+
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, snapshotTimestamp])
+}
+
+model OrganizationExchangeRate {
+  id             String       @id @default(cuid())
+  organizationId String
+  sourceCurrency String
+  targetCurrency String
+  rate           Float
+  effectiveDate  DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, sourceCurrency, targetCurrency])
   @@index([organizationId])
 }
 
