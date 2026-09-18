@@ -7,7 +7,7 @@ import { AppError, ErrorCode } from '../../shared/error';
 export class AgentsController {
   static async listAgents(req: Request, res: Response, next: NextFunction) {
     try {
-      const organizationId = req.user?.organizationId || (req.query.organizationId as string);
+      const organizationId = req.user?.organizationId;
       const riskTier = req.query.riskTier as AgentRiskTier;
       const permissionLevel = req.query.permissionLevel as AgentPermissionLevel;
       const status = req.query.status as AgentStatus;
@@ -68,7 +68,7 @@ export class AgentsController {
         throw new AppError(ErrorCode.BAD_REQUEST, 'Fields "name" and "purpose" are required.', 400);
       }
 
-      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const organizationId = req.user?.organizationId || null;
       const createdById = req.user?.userId || null;
 
       const agent = await AgentRegistryService.createAgent({
@@ -194,7 +194,7 @@ export class AgentsController {
         throw new AppError(ErrorCode.BAD_REQUEST, 'Fields "agentId" and "action" are required for execution.', 400);
       }
 
-      const organizationId = req.user?.organizationId || req.body.organizationId || null;
+      const organizationId = req.user?.organizationId || null;
       const userId = req.user?.userId || null;
 
       const result = await AgentExecutionService.execute({
