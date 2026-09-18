@@ -52,6 +52,9 @@ import { assignmentAnalyticsQuerySchema } from "../validators/assignmentAnalytic
 import { leadLifecycleTransitionSchema, nurtureStartSchema } from "../validators/lead.validator";
 import { transitionLeadLifecycle } from "../services/leadLifecycle.service";
 import { startNurtureWorkflow } from "../services/nurtureAutomation.service";
+import { buyingIntentSignalSchema, anonymousSessionLinkSchema } from "../validators/lead.validator";
+import { intentSignalService } from "../services/intentSignal.service";
+import { identityResolutionService } from "../services/identityResolution.service";
 import { leadIngestionService } from "../services/lead/leadIngestion.service";
 import { leadIngestionRequestSchema, leadIngestionChannelEnum } from "../validators/leadIngestion.validator";
 import { LeadIngestionChannel } from "../contracts/leadIngestion.contract";
@@ -68,6 +71,94 @@ import {
 import { LeadEnrichmentSupportedField } from "../services/lead/enrichment/leadEnrichment.interface";
 
 export const leadsRouter = Router();
+
+/**
+ * @openapi
+ * /leads/{id}/signals:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Ingest a buying intent signal
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceText, sourceType, score]
+ *             properties:
+ *               sourceText:
+ *                 type: string
+ *               sourceType:
+ *                 type: string
+ *               score:
+ *                 type: number
+ *     responses:
+ *       201:
+ *         description: Intent signal ingested successfully
+ *       400:
+ *         description: Validation error
+ */
+leadsRouter.post("/:id/signals", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const validated = buyingIntentSignalSchema.parse(req.body);
+    const leadId = req.params.id;
+    await intentSignalService.ingestSignal(leadId, validated.sourceText, validated.sourceType, validated.score);
+    return res.status(201).json({ status: "success", message: "Intent signal ingested successfully" });
+  } catch (err) {
+    if (err instanceof z.ZodError) { return next(new AppError(ErrorCode.VALIDATION_ERROR, err.errors[0].message, 400, err.errors)); }
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/sessions/link:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Link anonymous session to a lead
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sessionId, leadId, consentGranted]
+ *             properties:
+ *               sessionId:
+ *                 type: string
+ *               leadId:
+ *                 type: string
+ *               consentGranted:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Session linked successfully
+ *       400:
+ *         description: Bad Request / Consent missing
+ *       403:
+ *         description: Forbidden
+ */
+leadsRouter.post("/sessions/link", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const validated = anonymousSessionLinkSchema.parse(req.body);
+    await identityResolutionService.linkSessionToLead(validated.sessionId, validated.leadId, validated.consentGranted);
+    return res.status(200).json({ status: "success", message: "Session linked successfully" });
+  } catch (err) {
+    if (err instanceof z.ZodError) { return res.status(400).json({ status: "error", message: err.errors[0].message }); }
+    if (err instanceof Error && err.message === "Consent not granted for identity resolution") { return res.status(403).json({ status: "error", message: err.message }); }
+    return next(err);
+  }
+});
 
 /**
  * @openapi
