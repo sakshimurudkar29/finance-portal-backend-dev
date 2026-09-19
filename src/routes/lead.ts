@@ -18,6 +18,8 @@ import { notifyLeadAssigned, notifyLeadConverted } from "../services/notificatio
 import { extractAndPersistRisksBackground, extractAndPersistRisks, getSavedRisks } from "../services/ai/riskPersistence.service";
 import { extractAndPersistTimeline, getSavedTimeline } from "../services/ai/timelinePersistence.service";
 import { createLeadSchema } from "../validators/lead.validator";
+import { DomainEventService } from "../services/domainEvent.service";
+import { logger } from "../shared/logger";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
 import { assignLeadSchema } from "../validators/lead.validator";
@@ -1882,6 +1884,36 @@ leadsRouter.post("/:id/follow-up", async (req: Request, res: Response, next: Nex
       });
     }
 
+    // Publish follow_up.scheduled domain event strictly AFTER transaction commit
+    try {
+      await DomainEventService.publish({
+        eventType: "follow_up.scheduled",
+        entityType: "FOLLOW_UP",
+        organizationId,
+        entityId: created.id,
+        actorId: user.userId,
+        leadId: created.leadId,
+        title: created.title,
+        summary: created.summary,
+        callNotes: created.callNotes,
+        meetingNotes: created.meetingNotes,
+        priority: created.priority,
+        status: created.status,
+        nextFollowUpAt: created.nextFollowUpAt ? created.nextFollowUpAt.toISOString() : null,
+        assignedToId: created.assignedToId,
+        createdById: created.createdById,
+        metadata:
+          created.metadata && typeof created.metadata === "object" && !Array.isArray(created.metadata)
+            ? (created.metadata as Record<string, unknown>)
+            : undefined,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, followUpId: created.id, organizationId },
+        "Failed to publish follow_up.scheduled domain event"
+      );
+    }
+
     return res.status(201).json(created);
   } catch (err) {
     return next(err);
@@ -1936,6 +1968,8 @@ leadsRouter.patch("/:id/follow-up/:followUpId", async (req: Request, res: Respon
       return next(AppError.notFound("Follow-up not found"));
     }
 
+    const oldNextFollowUpStr = followUp.nextFollowUpAt ? followUp.nextFollowUpAt.toISOString() : null;
+
     const updated = await prisma.leadFollowUp.update({
       where: { id: followUpId },
       data: {
@@ -1951,6 +1985,75 @@ leadsRouter.patch("/:id/follow-up/:followUpId", async (req: Request, res: Respon
       },
     });
 
+    const updatedNextFollowUpStr = updated.nextFollowUpAt ? updated.nextFollowUpAt.toISOString() : null;
+
+    // Publish follow_up.rescheduled ONLY when nextFollowUpAt value actually changes
+    if (input.nextFollowUpAt !== undefined && oldNextFollowUpStr !== updatedNextFollowUpStr) {
+      try {
+        await DomainEventService.publish({
+          eventType: "follow_up.rescheduled",
+          entityType: "FOLLOW_UP",
+          organizationId,
+          entityId: updated.id,
+          actorId: user.userId,
+          leadId: updated.leadId,
+          title: updated.title,
+          summary: updated.summary,
+          callNotes: updated.callNotes,
+          meetingNotes: updated.meetingNotes,
+          priority: updated.priority,
+          status: updated.status,
+          previousStatus: followUp.status,
+          nextFollowUpAt: updatedNextFollowUpStr,
+          previousNextFollowUpAt: oldNextFollowUpStr,
+          assignedToId: updated.assignedToId,
+          createdById: updated.createdById,
+          metadata:
+            updated.metadata && typeof updated.metadata === "object" && !Array.isArray(updated.metadata)
+              ? (updated.metadata as Record<string, unknown>)
+              : undefined,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, followUpId: updated.id, organizationId },
+          "Failed to publish follow_up.rescheduled domain event"
+        );
+      }
+    }
+
+    // Publish follow_up.completed ONLY when transitioning TO COMPLETED
+    if (input.status === "COMPLETED" && followUp.status !== "COMPLETED") {
+      try {
+        await DomainEventService.publish({
+          eventType: "follow_up.completed",
+          entityType: "FOLLOW_UP",
+          organizationId,
+          entityId: updated.id,
+          actorId: user.userId,
+          leadId: updated.leadId,
+          title: updated.title,
+          summary: updated.summary,
+          callNotes: updated.callNotes,
+          meetingNotes: updated.meetingNotes,
+          priority: updated.priority,
+          status: "COMPLETED",
+          previousStatus: followUp.status,
+          nextFollowUpAt: updatedNextFollowUpStr,
+          assignedToId: updated.assignedToId,
+          createdById: updated.createdById,
+          metadata:
+            updated.metadata && typeof updated.metadata === "object" && !Array.isArray(updated.metadata)
+              ? (updated.metadata as Record<string, unknown>)
+              : undefined,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, followUpId: updated.id, organizationId },
+          "Failed to publish follow_up.completed domain event"
+        );
+      }
+    }
+
     return res.status(200).json(updated);
   } catch (err) {
     return next(err);
@@ -1965,7 +2068,20 @@ leadsRouter.delete("/:id/follow-up/:followUpId", async (req: Request, res: Respo
 
     const followUp = await prisma.leadFollowUp.findFirst({
       where: { id: followUpId, leadId: id, organizationId },
-      select: { id: true },
+      select: {
+        id: true,
+        leadId: true,
+        title: true,
+        summary: true,
+        callNotes: true,
+        meetingNotes: true,
+        priority: true,
+        status: true,
+        nextFollowUpAt: true,
+        assignedToId: true,
+        createdById: true,
+        metadata: true,
+      },
     });
 
     if (!followUp) {
@@ -1985,6 +2101,36 @@ leadsRouter.delete("/:id/follow-up/:followUpId", async (req: Request, res: Respo
       });
       await tx.leadFollowUp.delete({ where: { id: followUpId } });
     });
+
+    // Publish follow_up.cancelled domain event strictly AFTER transaction commit
+    try {
+      await DomainEventService.publish({
+        eventType: "follow_up.cancelled",
+        entityType: "FOLLOW_UP",
+        organizationId,
+        entityId: followUp.id,
+        actorId: user.userId,
+        leadId: followUp.leadId,
+        title: followUp.title,
+        summary: followUp.summary,
+        callNotes: followUp.callNotes,
+        meetingNotes: followUp.meetingNotes,
+        priority: followUp.priority,
+        status: followUp.status,
+        nextFollowUpAt: followUp.nextFollowUpAt ? followUp.nextFollowUpAt.toISOString() : null,
+        assignedToId: followUp.assignedToId,
+        createdById: followUp.createdById,
+        metadata:
+          followUp.metadata && typeof followUp.metadata === "object" && !Array.isArray(followUp.metadata)
+            ? (followUp.metadata as Record<string, unknown>)
+            : undefined,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, followUpId: followUp.id, organizationId },
+        "Failed to publish follow_up.cancelled domain event"
+      );
+    }
 
     return res.status(200).json({ success: true });
   } catch (err) {
