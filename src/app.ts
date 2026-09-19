@@ -51,6 +51,7 @@ import { dealRouter } from "./routes/deals";
 import { dealHealthRouter } from "./routes/dealHealth";
 import { dealWinProbabilityRouter } from "./routes/dealWinProbability";
 import { dealForecastRouter } from "./routes/dealForecast";
+import { managerInspectionRouter } from "./routes/managerInspection";
 import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
@@ -372,6 +373,8 @@ app.use("/api/deals", requireAuth, requireOrganization, dealWinProbabilityRouter
 app.use("/deals", requireAuth, requireOrganization, dealWinProbabilityRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealForecastRouter);
 app.use("/deals", requireAuth, requireOrganization, dealForecastRouter);
+app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter);
+app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
