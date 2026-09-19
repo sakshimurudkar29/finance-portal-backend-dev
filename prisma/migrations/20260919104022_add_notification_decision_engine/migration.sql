@@ -6,8 +6,14 @@
   - A unique constraint covering the columns `[externalId]` on the table `Lead` will be added. If there are existing duplicate values, this will fail.
 
 */
--- CreateEnum
-CREATE TYPE "InfluenceLevel" AS ENUM ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL');
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_type WHERE typname = 'InfluenceLevel'
+  ) THEN
+    CREATE TYPE "InfluenceLevel" AS ENUM ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL');
+  END IF;
+END $$;
 
 -- CreateEnum
 CREATE TYPE "ProposalRiskLevel" AS ENUM ('LOW', 'MEDIUM', 'HIGH');
@@ -49,14 +55,89 @@ CREATE TYPE "MemoryScope" AS ENUM ('ORGANIZATION', 'USER', 'CUSTOMER', 'AGENT');
 -- multiple migrations, each migration adding only one value to
 -- the enum.
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'PARENT_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'PARENT_OF';
+  END IF;
+END $$;
 
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'PARENT_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'SUBSIDIARY_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'PARTNER_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'DECISION_MAKER_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'INFLUENCER_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'BUYING_COMMITTEE_MEMBER_OF';
-ALTER TYPE "GraphRelationshipType" ADD VALUE 'RELATED_ACCOUNT_OF';
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'SUBSIDIARY_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'SUBSIDIARY_OF';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'PARTNER_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'PARTNER_OF';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'DECISION_MAKER_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'DECISION_MAKER_OF';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'INFLUENCER_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'INFLUENCER_OF';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'BUYING_COMMITTEE_MEMBER_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'BUYING_COMMITTEE_MEMBER_OF';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'GraphRelationshipType' AND e.enumlabel = 'RELATED_ACCOUNT_OF'
+  ) THEN
+    ALTER TYPE "GraphRelationshipType" ADD VALUE 'RELATED_ACCOUNT_OF';
+  END IF;
+END $$;
 
 -- DropForeignKey
 ALTER TABLE "Notification" DROP CONSTRAINT "Notification_organizationId_fkey";
@@ -71,14 +152,14 @@ ALTER TABLE "Customer" ALTER COLUMN "updatedAt" DROP DEFAULT;
 ALTER TABLE "CustomerEnrichmentField" ALTER COLUMN "updatedAt" DROP DEFAULT;
 
 -- AlterTable
-ALTER TABLE "CustomerGraphEdge" ADD COLUMN     "influenceLevel" "InfluenceLevel",
-ADD COLUMN     "role" TEXT;
+ALTER TABLE "CustomerGraphEdge" ADD COLUMN IF NOT EXISTS "influenceLevel" "InfluenceLevel",
+ADD COLUMN IF NOT EXISTS "role" TEXT;
 
 -- AlterTable
 ALTER TABLE "CustomerScoringConfig" ALTER COLUMN "updatedAt" DROP DEFAULT;
 
 -- AlterTable
-ALTER TABLE "Lead" ADD COLUMN     "externalId" TEXT;
+ALTER TABLE "Lead" ADD COLUMN IF NOT EXISTS "externalId" TEXT;
 
 -- AlterTable
 ALTER TABLE "LeadEnrichmentField" ALTER COLUMN "updatedAt" DROP DEFAULT;
@@ -520,10 +601,10 @@ CREATE INDEX "AgentMemory_agentId_idx" ON "AgentMemory"("agentId");
 CREATE INDEX "AgentMemory_memoryKey_idx" ON "AgentMemory"("memoryKey");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CustomerGraphEdge_organizationId_fromNodeId_toNodeId_relati_key" ON "CustomerGraphEdge"("organizationId", "fromNodeId", "toNodeId", "relationshipType");
+CREATE UNIQUE INDEX IF NOT EXISTS "CustomerGraphEdge_organizationId_fromNodeId_toNodeId_relati_key" ON "CustomerGraphEdge"("organizationId", "fromNodeId", "toNodeId", "relationshipType");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Lead_externalId_key" ON "Lead"("externalId");
+CREATE UNIQUE INDEX IF NOT EXISTS "Lead_externalId_key" ON "Lead"("externalId");
 
 -- CreateIndex
 CREATE INDEX "WorkspaceDatabase_organizationId_idx" ON "WorkspaceDatabase"("organizationId");
