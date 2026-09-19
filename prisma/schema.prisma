@@ -245,6 +245,9 @@ model Organization {
   dealPredictionEvaluations  DealPredictionEvaluation[]
   dealForecastSnapshots   DealForecastSnapshot[]
   exchangeRates           OrganizationExchangeRate[]
+  legalEntities           LegalEntity[]
+  dealSharedOwners        DealSharedOwner[]
+  dealNbaProposals        DealNbaProposal[]
   emails                 Email[]
   emailTemplates         EmailTemplate[]
   whatsAppTemplates      WhatsAppTemplate[]
@@ -481,6 +484,8 @@ model User {
   pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
   pagePermissions       PagePermission[]   @relation("PagePermissionUser")
   attachmentsCreated    Attachment[]       @relation("AttachmentCreatedBy")
+  dealSharedOwners      DealSharedOwner[]
+  decidedNbaProposals   DealNbaProposal[]
 
   @@index([organizationId])
 }
@@ -634,6 +639,22 @@ model Deal {
   risks          DealRisk[]
   winProbabilitySnapshots DealWinProbabilitySnapshot[]
 
+  // Enterprise Opportunity Support (BE-2 Day 5)
+  opportunityType        OpportunityType       @default(NEW_BUSINESS)
+  region                 String?
+  legalEntityId          String?
+  legalEntity            LegalEntity?          @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  channelType            ChannelType           @default(DIRECT)
+  partnerId              String?
+  partnerName            String?
+  partnerSplitPercentage Float                 @default(0.0)
+  parentSubscriptionId   String?
+  parentSubscription     Subscription?         @relation(fields: [parentSubscriptionId], references: [id], onDelete: SetNull)
+  productId              String?
+  product                Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  sharedOwners           DealSharedOwner[]
+  nbaProposals           DealNbaProposal[]
+
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   snapshots       DealSnapshot[]
@@ -652,6 +673,10 @@ model Deal {
   @@index([pipelineId])
   @@index([pipelineStageId])
   @@index([organizationId, name])
+  @@index([opportunityType])
+  @@index([legalEntityId])
+  @@index([productId])
+  @@index([parentSubscriptionId])
 }
 
 model Project {
@@ -970,6 +995,106 @@ model OrganizationExchangeRate {
 
   @@unique([organizationId, sourceCurrency, targetCurrency])
   @@index([organizationId])
+}
+
+enum OpportunityType {
+  NEW_BUSINESS
+  RENEWAL
+  EXPANSION
+  CROSS_SELL
+  UPSELL
+}
+
+enum ChannelType {
+  DIRECT
+  RESELLER
+  DISTRIBUTOR
+  REFERRAL
+  CO_SELL
+  SYSTEM_INTEGRATOR
+}
+
+enum NbaActionType {
+  SCHEDULE_MEETING
+  SEND_FOLLOW_UP
+  REQUEST_DISCOUNT_APPROVAL
+  UPDATE_CLOSE_DATE
+  TRIGGER_AGENT_TASK
+  LEGAL_ESCALATION
+}
+
+enum NbaProposalStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model LegalEntity {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  name               String
+  code               String
+  country            String
+  registrationNumber String?
+  isActive           Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deals              Deal[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, isActive])
+}
+
+model DealSharedOwner {
+  id              String       @id @default(cuid())
+  dealId          String
+  organizationId  String
+  userId          String
+  role            String       @default("CO_OWNER")
+  splitPercentage Float        @default(0.0)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  deal            Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model DealNbaProposal {
+  id                 String            @id @default(cuid())
+  dealId             String
+  organizationId     String
+  actionType         NbaActionType
+  title              String
+  rationale          String
+  evidenceReferences Json              @default("[]")
+  priority           String            @default("HIGH")
+  status             NbaProposalStatus @default(PENDING)
+  suggestedPayload   Json              @default("{}")
+  decisionNotes      String?
+  decidedById        String?
+  decidedBy          User?             @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt          DateTime?
+  executionId        String?
+  executedAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  deal               Deal              @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+  @@index([organizationId])
+  @@index([status])
+  @@index([organizationId, status])
+  @@index([executionId])
 }
 
 model Revenue {
@@ -3022,6 +3147,7 @@ model Product {
   updatedAt DateTime @updatedAt
 
   subscriptions Subscription[]
+  deals         Deal[]
 
   @@index([organizationId])
 }
@@ -3043,6 +3169,8 @@ model Subscription {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  deals     Deal[]
 
   @@index([organizationId])
   @@index([contactId])
