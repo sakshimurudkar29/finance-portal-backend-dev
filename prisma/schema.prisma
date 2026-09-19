@@ -259,6 +259,9 @@ model Organization {
   scoreDimensions        ScoreDimension[]
   leadScoreSnapshots     LeadScoreSnapshot[]
   notifications          Notification[]
+  notificationEvents     NotificationEvent[]
+  notificationRules      NotificationRule[]
+  notificationPreferences NotificationPreference[]
   notes                  Note[]
   userSettings           UserSetting[]
   emailAccounts          EmailAccount[]
@@ -448,6 +451,7 @@ model User {
   role                          Role                      @relation(fields: [roleId], references: [id])
   createdLeadImports            LeadImportJob[]           @relation("LeadImportCreatedBy")
   notifications                 Notification[]            @relation("UserNotifications")
+  notificationPreferences       NotificationPreference[]
   emailAccounts                 EmailAccount[]
   remindersCreated              Reminder[]                @relation("ReminderCreatedBy")
   remindersAssigned             Reminder[]                @relation("ReminderAssignedTo")
@@ -2544,6 +2548,8 @@ model Notification {
   metadata   Json?
 
   // Event wrapper layer additions (NotificationEventService)
+  eventId  String?
+  event    NotificationEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
   category String? // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
   action   String? // CREATED | UPDATED | ASSIGNED | RECEIVED | WON | LOST | REMINDER | FAILED
 
@@ -2553,6 +2559,8 @@ model Notification {
 
   dedupKey String? // sha256(userId + entityId + action + timeWindowBlock), used to suppress duplicate inserts
   groupKey String? // e.g. chat_conv_9821, used to aggregate high-frequency events into one row
+
+  deliveries NotificationDelivery[]
 
   read       Boolean   @default(false)
   readAt     DateTime?
@@ -2569,6 +2577,89 @@ model Notification {
   @@index([groupKey])
   @@index([category])
   @@index([archivedAt])
+  @@index([eventId])
+  @@map("notifications")
+}
+
+model NotificationEvent {
+  id             String       @id @default(cuid())
+  eventId        String       @unique
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  eventType      String       // e.g. LEAD.ASSIGNED, DEAL.WON, PAYMENT.FAILED
+  aggregateType  String       // LEAD | DEAL | TASK | INVOICE | PAYMENT | SYSTEM
+  aggregateId    String
+  actorId        String?
+  payload        Json
+  idempotencyKey String
+  status         String       @default("PENDING") // PENDING | PROCESSED | FAILED
+  error          String?
+  processedAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  notifications  Notification[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, eventType])
+  @@index([createdAt])
+  @@map("notification_events")
+}
+
+model NotificationRule {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name           String
+  eventType      String
+  conditions     Json         // e.g. { "minAmount": 10000, "suppressSelfAction": true }
+  actions        Json         // e.g. { "notifyRoles": ["ADMIN"], "priority": "high", "channels": ["inApp", "email"] }
+  enabled        Boolean      @default(true)
+  priority       Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, enabled])
+  @@index([organizationId, eventType])
+  @@map("notification_rules")
+}
+
+model NotificationPreference {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  userId            String
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  category          String       // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
+  channels          Json         // { "inApp": true, "email": false, "push": false, "whatsapp": false }
+  quietHoursStart   String?      // "22:00"
+  quietHoursEnd     String?      // "07:00"
+  dnd               Boolean      @default(false)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([organizationId, userId, category])
+  @@index([userId])
+  @@map("notification_preferences")
+}
+
+model NotificationDelivery {
+  id             String       @id @default(cuid())
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  channel        String       // IN_APP | EMAIL | PUSH | WHATSAPP
+  status         String       @default("PENDING") // PENDING | SENT | DELIVERED | FAILED
+  attempts       Int          @default(0)
+  error          String?
+  sentAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([notificationId, channel])
+  @@map("notification_deliveries")
 }
 
 enum PermissionModule {

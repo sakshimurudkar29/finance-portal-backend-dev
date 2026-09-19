@@ -3,14 +3,60 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { createNotification } from "../services/notification.service";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
 import { getIO } from "../lib/socket";
 
 export const notificationRouter = Router();
 
+/**
+ * @openapi
+ * /api/notifications/events:
+ *   post:
+ *     tags: [Notifications]
+ *     summary: Ingest domain event and run notification decision pipeline
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [eventId, eventType, aggregateType, aggregateId, idempotencyKey]
+ *     responses:
+ *       201:
+ *         description: Event ingested and pipeline executed
+ *       400:
+ *         description: Contract validation error
+ */
+notificationRouter.post("/events", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+
+    // Ensure multi-tenant isolation: force authenticated user's organizationId
+    const eventInput = {
+      ...req.body,
+      organizationId: user.organizationId,
+      actor: req.body.actor ?? {
+        id: user.userId,
+      },
+    };
+
+    const response = await ingestNotificationEvent(eventInput);
+    if (!response.success) {
+      return res.status(400).json(response);
+    }
+
+    return res.status(201).json(response);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 const NOTIFICATION_CATEGORIES = [
   "LEAD", "DEAL", "TASK", "WHATSAPP", "EMAIL", "CALL", "CALENDAR", "PAYMENT", "SYSTEM",
 ] as const;
-
 const preferenceChannelSchema = z.object({
   inApp: z.boolean().optional(),
   email: z.boolean().optional(),

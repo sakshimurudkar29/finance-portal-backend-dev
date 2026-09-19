@@ -146,8 +146,8 @@ export async function createNotification(input: CreateNotificationInput) {
     if (existing) {
       const currentCount =
         typeof existing.metadata === "object" &&
-        existing.metadata !== null &&
-        "count" in (existing.metadata as any)
+          existing.metadata !== null &&
+          "count" in (existing.metadata as any)
           ? Number((existing.metadata as any).count) || 1
           : 1;
 
@@ -222,7 +222,7 @@ export async function createNotification(input: CreateNotificationInput) {
     },
   });
 
- // Emit real-time notification via socket
+  // Emit real-time notification via socket
   try {
     const io = getIO();
     io.to(`org:${input.organizationId}`).emit("notification.created", notification);
