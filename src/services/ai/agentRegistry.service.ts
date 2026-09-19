@@ -462,4 +462,100 @@ export class AgentRegistryService {
 
     return seededAgents;
   }
+
+  static async seedDay6Agents() {
+    const agentsToSeed = [
+      {
+        slug: 'support-agent',
+        name: 'Intelligent Support Agent',
+        purpose: 'Resolves customer queries by retrieving knowledge base articles and historical case resolutions.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['knowledge_read', 'case_read', 'case_update'],
+        dataScope: ['support:cases', 'knowledge:articles'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'data-quality-agent',
+        name: 'Data Quality & RevOps Agent',
+        purpose: 'Detects duplicates, stale records, and missing fields in CRM data. Suggests cleanup workflows.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'crm_update'],
+        dataScope: ['crm:leads', 'crm:contacts', 'crm:accounts'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: false, ttlSeconds: 0 },
+      },
+      {
+        slug: 'revops-analytics-agent',
+        name: 'RevOps Analytics Agent',
+        purpose: 'Analyzes pipeline coverage, leakage, and quota attainment. Returns structured analytical data.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['analytics_query', 'crm_read'],
+        dataScope: ['crm:deals', 'crm:revenue', 'analytics:pipeline'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: false, ttlSeconds: 0 },
+      },
+      {
+        slug: 'workflow-building-agent',
+        name: 'Workflow Draft Generation Agent',
+        purpose: 'Generates automated workflow schemas based on natural language descriptions. Requires approval to deploy.',
+        riskTier: AgentRiskTier.HIGH,
+        permissionLevel: AgentPermissionLevel.EXECUTE_WITH_APPROVAL,
+        allowedTools: ['workflow_read', 'workflow_create_draft'],
+        dataScope: ['system:workflows'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'reporting-agent',
+        name: 'Natural Language Reporting Agent',
+        purpose: 'Translates natural language questions into structured data reports with drill-down capabilities.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['analytics_query'],
+        dataScope: ['analytics:all'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+    ];
+
+    const seededAgents = [];
+    for (const def of agentsToSeed) {
+      const existing = await prisma.agent.findUnique({ where: { slug: def.slug } });
+      if (!existing) {
+        const agent = await prisma.agent.create({
+          data: {
+            slug: def.slug,
+            name: def.name,
+            purpose: def.purpose,
+            riskTier: def.riskTier,
+            permissionLevel: def.permissionLevel,
+            status: AgentStatus.ACTIVE,
+            allowedTools: def.allowedTools,
+            dataScope: def.dataScope,
+            modelPolicy: def.modelPolicy,
+            memoryPolicy: def.memoryPolicy,
+            versions: {
+              create: {
+                version: '1.0.0',
+                changelog: 'Initial production release for Day 6 capabilities',
+                allowedTools: def.allowedTools,
+                dataScope: def.dataScope,
+                modelPolicy: def.modelPolicy,
+                memoryPolicy: def.memoryPolicy,
+              },
+            },
+          },
+        });
+        seededAgents.push(agent);
+      } else {
+        seededAgents.push(existing);
+      }
+    }
+
+    return seededAgents;
+  }
 }

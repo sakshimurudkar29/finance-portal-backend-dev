@@ -7,6 +7,11 @@ import { AppError, ErrorCode } from '../../shared/error';
 import { ResearchAgentService } from './agents/researchAgent.service';
 import { LeadQualificationAgentService } from './agents/leadQualificationAgent.service';
 import { SalesPrepAgentService } from './agents/salesPrepAgent.service';
+import { SupportAgentService } from './agents/supportAgent.service';
+import { DataQualityAgentService } from './agents/dataQualityAgent.service';
+import { RevOpsAgentService } from './agents/revOpsAgent.service';
+import { WorkflowBuildingAgentService } from './agents/workflowBuildingAgent.service';
+import { ReportingAgentService } from './agents/reportingAgent.service';
 
 export interface AgentExecutionRequest {
   agentId: string;
@@ -464,6 +469,42 @@ export class AgentExecutionService {
       );
     }
 
+    if (slug === 'support-agent' || action === 'resolve_support_case' || action === 'get_case_resolution') {
+      return await SupportAgentService.execute(
+        { caseId: params.caseId, query: params.query },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'data-quality-agent' || action === 'check_data_quality' || action === 'cleanup_crm') {
+      return await DataQualityAgentService.execute(
+        { entityType: params.entityType, entityId: params.entityId },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'revops-analytics-agent' || action === 'analyze_pipeline' || action === 'check_quota') {
+      return await RevOpsAgentService.execute(
+        { metric: params.metric, timeframe: params.timeframe, region: params.region },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'workflow-building-agent' || action === 'generate_workflow' || action === 'draft_workflow') {
+      return await WorkflowBuildingAgentService.execute(
+        { intent: params.intent, triggerContext: params.triggerContext },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
+    if (slug === 'reporting-agent' || action === 'generate_report' || action === 'run_nl_query') {
+      return await ReportingAgentService.execute(
+        { query: params.query, format: params.format },
+        { organizationId: req.organizationId || agent.organizationId, executionId: trackingId }
+      );
+    }
+
     return null;
   }
 }
+
