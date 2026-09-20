@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { generateJoinLink } from "../services/meetingProviderLink.service";
+import { logger } from "../shared/logger";
+import { DomainEventService } from "../services/domainEvent.service";
 
 export const meetingRouter = Router();
 
@@ -165,6 +167,32 @@ meetingRouter.post("/create", async (req, res, next) => {
       });
     }
 
+    try {
+      await DomainEventService.publish({
+        eventType: "meeting.scheduled",
+        entityType: "MEETING",
+        organizationId: user.organizationId,
+        entityId: meeting.id,
+        actorId: user.userId,
+        title: meeting.title,
+        startTime: meeting.startTime.toISOString(),
+        endTime: meeting.endTime.toISOString(),
+        location: meeting.location,
+        meetingLink: meeting.meetingLink,
+        provider: meeting.provider,
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+        contactId: meeting.contactId,
+        isRecurring: meeting.isRecurring,
+        recurrenceRule: meeting.recurrenceRule,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, meetingId: meeting.id, organizationId: user.organizationId },
+        "Failed to publish meeting.scheduled domain event"
+      );
+    }
+
    return res.status(201).json({ ...meeting, providerLinkError });
   } catch (err) {
     return next(err);
@@ -313,6 +341,40 @@ meetingRouter.patch("/update-meeting/:id", async (req, res, next) => {
       data: input,
     });
 
+    const timeChanged =
+      meeting.startTime.getTime() !== existing.startTime.getTime() ||
+      meeting.endTime.getTime() !== existing.endTime.getTime();
+
+    if (timeChanged) {
+      try {
+        await DomainEventService.publish({
+          eventType: "meeting.rescheduled",
+          entityType: "MEETING",
+          organizationId: user.organizationId,
+          entityId: meeting.id,
+          actorId: user.userId,
+          title: meeting.title,
+          startTime: meeting.startTime.toISOString(),
+          endTime: meeting.endTime.toISOString(),
+          previousStartTime: existing.startTime.toISOString(),
+          previousEndTime: existing.endTime.toISOString(),
+          location: meeting.location,
+          meetingLink: meeting.meetingLink,
+          provider: meeting.provider,
+          leadId: meeting.leadId,
+          dealId: meeting.dealId,
+          contactId: meeting.contactId,
+          isRecurring: meeting.isRecurring,
+          recurrenceRule: meeting.recurrenceRule,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, meetingId: meeting.id, organizationId: user.organizationId },
+          "Failed to publish meeting.rescheduled domain event"
+        );
+      }
+    }
+
     return res.status(200).json(meeting);
   } catch (err) {
     return next(err);
@@ -350,7 +412,21 @@ meetingRouter.delete("/:id", async (req, res, next) => {
 
     const meeting = await prisma.meeting.findFirst({
       where: { id: req.params.id, organizationId: user.organizationId },
-      select: { id: true },
+      select: {
+        id: true,
+        organizationId: true,
+        title: true,
+        startTime: true,
+        endTime: true,
+        location: true,
+        meetingLink: true,
+        provider: true,
+        leadId: true,
+        dealId: true,
+        contactId: true,
+        isRecurring: true,
+        recurrenceRule: true,
+      },
     });
 
     if (!meeting) {
@@ -358,6 +434,33 @@ meetingRouter.delete("/:id", async (req, res, next) => {
     }
 
     await prisma.meeting.delete({ where: { id: meeting.id } });
+
+    try {
+      await DomainEventService.publish({
+        eventType: "meeting.cancelled",
+        entityType: "MEETING",
+        organizationId: meeting.organizationId,
+        entityId: meeting.id,
+        actorId: user.userId,
+        title: meeting.title,
+        startTime: meeting.startTime.toISOString(),
+        endTime: meeting.endTime.toISOString(),
+        location: meeting.location,
+        meetingLink: meeting.meetingLink,
+        provider: meeting.provider,
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+        contactId: meeting.contactId,
+        isRecurring: meeting.isRecurring,
+        recurrenceRule: meeting.recurrenceRule,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, meetingId: meeting.id, organizationId: meeting.organizationId },
+        "Failed to publish meeting.cancelled domain event"
+      );
+    }
+
     return res.json({ success: true, message: "Meeting deleted successfully" });
   } catch (err) {
     return next(err);
@@ -395,7 +498,21 @@ meetingRouter.delete("/delete-meeting/:id", async (req, res, next) => {
 
     const meeting = await prisma.meeting.findFirst({
       where: { id: req.params.id, organizationId: user.organizationId },
-      select: { id: true },
+      select: {
+        id: true,
+        organizationId: true,
+        title: true,
+        startTime: true,
+        endTime: true,
+        location: true,
+        meetingLink: true,
+        provider: true,
+        leadId: true,
+        dealId: true,
+        contactId: true,
+        isRecurring: true,
+        recurrenceRule: true,
+      },
     });
 
     if (!meeting) {
@@ -403,6 +520,33 @@ meetingRouter.delete("/delete-meeting/:id", async (req, res, next) => {
     }
 
     await prisma.meeting.delete({ where: { id: meeting.id } });
+
+    try {
+      await DomainEventService.publish({
+        eventType: "meeting.cancelled",
+        entityType: "MEETING",
+        organizationId: meeting.organizationId,
+        entityId: meeting.id,
+        actorId: user.userId,
+        title: meeting.title,
+        startTime: meeting.startTime.toISOString(),
+        endTime: meeting.endTime.toISOString(),
+        location: meeting.location,
+        meetingLink: meeting.meetingLink,
+        provider: meeting.provider,
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+        contactId: meeting.contactId,
+        isRecurring: meeting.isRecurring,
+        recurrenceRule: meeting.recurrenceRule,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, meetingId: meeting.id, organizationId: meeting.organizationId },
+        "Failed to publish meeting.cancelled domain event"
+      );
+    }
+
     return res.json({ success: true, message: "Meeting deleted successfully" });
   } catch (err) {
     return next(err);
