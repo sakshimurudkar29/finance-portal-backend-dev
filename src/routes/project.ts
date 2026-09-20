@@ -16,6 +16,8 @@ import {
   updateProjectMemberSchema,
 } from "../validators/project.validator";
 import { ProjectMemberRole } from "@prisma/client";
+import { logger } from "../shared/logger";
+import { DomainEventService } from "../services/domainEvent.service";
 
 export const projectRouter = Router();
 
@@ -1129,6 +1131,36 @@ projectRouter.post("/:id/milestones", async (req, res, next) => {
           : undefined,
       },
     });
+
+    const organizationId =
+      req.user?.organizationId ||
+      (
+        await prisma.project.findUnique({
+          where: { id: milestone.projectId },
+          select: { organizationId: true },
+        })
+      )?.organizationId;
+
+    if (organizationId) {
+      try {
+        await DomainEventService.publish({
+          eventType: "project.milestone_created",
+          entityType: "PROJECT_MILESTONE",
+          organizationId,
+          entityId: milestone.id,
+          actorId: req.user?.userId,
+          projectId: milestone.projectId,
+          title: milestone.title,
+          description: milestone.description,
+          dueDate: milestone.dueDate ? milestone.dueDate.toISOString() : null,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, milestoneId: milestone.id, organizationId },
+          "Failed to publish project.milestone_created domain event"
+        );
+      }
+    }
 
     return res.status(201).json(milestone);
   } catch (err) {

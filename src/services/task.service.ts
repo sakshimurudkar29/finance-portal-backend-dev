@@ -7,6 +7,8 @@ import { TaskActivityService } from "./taskActivity.service";
 import { AuditEventService } from "./auditEvent.service";
 import { CentralizedPermissionService } from "./permission/centralizedPermission.service";
 import { TaskAssignmentEventService } from "./taskAssignmentEvent.service";
+import { DomainEventService } from "./domainEvent.service";
+import { logger } from "../shared/logger";
 import {
   CreateTaskInput,
   ListTasksQuery,
@@ -256,6 +258,31 @@ export class TaskService {
       });
     }
 
+    // Publish task.created domain event strictly AFTER creation and side effects succeed
+    try {
+      await DomainEventService.publish({
+        eventType: "task.created",
+        entityType: "TASK",
+        organizationId,
+        entityId: task.id,
+        actorId: userId,
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+        assignedToId: task.assignedToId,
+        leadId: task.leadId,
+        dealId: task.dealId,
+        projectId: task.projectId,
+        parentTaskId: task.parentTaskId,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, taskId: task.id, organizationId },
+        "Failed to publish task.created domain event"
+      );
+    }
+
     return taskWithRelations;
   }
 
@@ -423,6 +450,34 @@ export class TaskService {
         oldValue: existingTask.status,
         newValue: input.status,
       });
+
+      // Publish task.completed domain event ONLY when transitioned to DONE
+      if (input.status === "DONE" && existingTask.status !== "DONE") {
+        try {
+          await DomainEventService.publish({
+            eventType: "task.completed",
+            entityType: "TASK",
+            organizationId,
+            entityId: task.id,
+            actorId: userId,
+            title: task.title,
+            status: "DONE",
+            previousStatus: existingTask.status,
+            priority: task.priority,
+            dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+            assignedToId: task.assignedToId,
+            leadId: task.leadId,
+            dealId: task.dealId,
+            projectId: task.projectId,
+            parentTaskId: task.parentTaskId,
+          });
+        } catch (eventErr) {
+          logger.error(
+            { err: eventErr, taskId: task.id, organizationId },
+            "Failed to publish task.completed domain event"
+          );
+        }
+      }
     }
 
     if (input.priority && input.priority !== existingTask.priority) {
@@ -446,6 +501,32 @@ export class TaskService {
           oldValue: oldDueStr,
           newValue: newDueStr,
         });
+
+        // Publish task.due_date_changed domain event ONLY when actual dueDate value changes
+        try {
+          await DomainEventService.publish({
+            eventType: "task.due_date_changed",
+            entityType: "TASK",
+            organizationId,
+            entityId: task.id,
+            actorId: userId,
+            title: task.title,
+            status: task.status,
+            priority: task.priority,
+            dueDate: newDueStr,
+            previousDueDate: oldDueStr,
+            assignedToId: task.assignedToId,
+            leadId: task.leadId,
+            dealId: task.dealId,
+            projectId: task.projectId,
+            parentTaskId: task.parentTaskId,
+          });
+        } catch (eventErr) {
+          logger.error(
+            { err: eventErr, taskId: task.id, organizationId },
+            "Failed to publish task.due_date_changed domain event"
+          );
+        }
       }
     }
 
@@ -559,6 +640,32 @@ export class TaskService {
         newAssigneeId: newAssignee,
         actorId: userId,
       });
+
+      // Publish task.assigned domain event ONLY when assignment actually changes
+      try {
+        await DomainEventService.publish({
+          eventType: "task.assigned",
+          entityType: "TASK",
+          organizationId,
+          entityId: task.id,
+          actorId: userId,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+          assignedToId: newAssignee,
+          previousAssigneeId: prevAssignee,
+          leadId: task.leadId,
+          dealId: task.dealId,
+          projectId: task.projectId,
+          parentTaskId: task.parentTaskId,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, taskId: task.id, organizationId },
+          "Failed to publish task.assigned domain event"
+        );
+      }
     }
 
     return taskWithRelations;
@@ -578,7 +685,18 @@ export class TaskService {
 
     const task = await prisma.task.findFirst({
       where: { id: taskId, organizationId },
-      select: { id: true, parentTaskId: true, title: true, projectId: true },
+      select: {
+        id: true,
+        parentTaskId: true,
+        title: true,
+        projectId: true,
+        status: true,
+        priority: true,
+        dueDate: true,
+        assignedToId: true,
+        leadId: true,
+        dealId: true,
+      },
     });
 
     if (!task) {
@@ -619,6 +737,33 @@ export class TaskService {
         taskTitle: task.title,
       },
     });
+
+    // Publish task.cancelled ONLY for top-level tasks after deletion succeeds
+    if (!task.parentTaskId) {
+      try {
+        await DomainEventService.publish({
+          eventType: "task.cancelled",
+          entityType: "TASK",
+          organizationId,
+          entityId: task.id,
+          actorId: userId,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+          assignedToId: task.assignedToId,
+          leadId: task.leadId,
+          dealId: task.dealId,
+          projectId: task.projectId,
+          parentTaskId: null,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, taskId: task.id, organizationId },
+          "Failed to publish task.cancelled domain event"
+        );
+      }
+    }
 
     return { success: true, message: "Task deleted successfully" };
   }
@@ -852,6 +997,104 @@ export class TaskService {
               newAssigneeId: cleanUpdateData.assignedToId || null,
               actorId: userId,
             });
+
+            try {
+              await DomainEventService.publish({
+                eventType: "task.assigned",
+                entityType: "TASK",
+                organizationId,
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: cleanUpdateData.status ?? prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: cleanUpdateData.dueDate
+                  ? new Date(cleanUpdateData.dueDate).toISOString()
+                  : prev.dueDate
+                  ? prev.dueDate.toISOString()
+                  : null,
+                assignedToId: cleanUpdateData.assignedToId || null,
+                previousAssigneeId: prev.assignedToId || null,
+              });
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.assigned domain event in bulk update"
+              );
+            }
+          }
+        }
+      }
+
+      // Post-commit task.completed event publishing strictly AFTER transaction commits
+      if (cleanUpdateData.status === "DONE") {
+        for (const taskId of validTaskIds) {
+          const prev = existingMap.get(taskId);
+          if (prev && prev.status !== "DONE") {
+            try {
+              await DomainEventService.publish({
+                eventType: "task.completed",
+                entityType: "TASK",
+                organizationId,
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: "DONE",
+                previousStatus: prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: cleanUpdateData.dueDate
+                  ? new Date(cleanUpdateData.dueDate).toISOString()
+                  : prev.dueDate
+                  ? prev.dueDate.toISOString()
+                  : null,
+                assignedToId:
+                  cleanUpdateData.assignedToId !== undefined
+                    ? cleanUpdateData.assignedToId
+                    : prev.assignedToId,
+              });
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.completed domain event in bulk update"
+              );
+            }
+          }
+        }
+      }
+
+      // Post-commit task.due_date_changed event publishing strictly AFTER transaction commits
+      if (cleanUpdateData.dueDate !== undefined) {
+        const newDueStr = cleanUpdateData.dueDate
+          ? new Date(cleanUpdateData.dueDate).toISOString()
+          : null;
+        for (const taskId of validTaskIds) {
+          const prev = existingMap.get(taskId);
+          if (!prev) continue;
+          const oldDueStr = prev.dueDate ? prev.dueDate.toISOString() : null;
+          if (oldDueStr !== newDueStr) {
+            try {
+              await DomainEventService.publish({
+                eventType: "task.due_date_changed",
+                entityType: "TASK",
+                organizationId,
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: cleanUpdateData.status ?? prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: newDueStr,
+                previousDueDate: oldDueStr,
+                assignedToId:
+                  cleanUpdateData.assignedToId !== undefined
+                    ? cleanUpdateData.assignedToId
+                    : prev.assignedToId,
+              });
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.due_date_changed domain event in bulk update"
+              );
+            }
           }
         }
       }
