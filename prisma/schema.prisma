@@ -2687,15 +2687,19 @@ model Notification {
 
   deliveries NotificationDelivery[]
 
-  read       Boolean   @default(false)
-  readAt     DateTime?
-  archivedAt DateTime? // soft-delete; never hard-delete on archive requests
-  expiresAt  DateTime? // TTL for scheduled cleanup cron
+  read         Boolean   @default(false)
+  readAt       DateTime?
+  snoozedUntil DateTime? // Suppressed from active feed until this timestamp
+  dismissedAt  DateTime? // User dismissed from view without archiving
+  archivedAt   DateTime? // soft-delete; never hard-delete on archive requests
+  expiresAt    DateTime? // TTL for scheduled cleanup cron
 
   createdAt DateTime @default(now())
 
   @@index([organizationId, userId])
   @@index([userId, read])
+  @@index([userId, snoozedUntil])
+  @@index([userId, dismissedAt])
   @@index([createdAt])
   @@index([userId, priority])
   @@index([dedupKey])

@@ -9,6 +9,7 @@ import { evaluateRules } from "./pipeline/rule.service";
 import { resolvePriority } from "./pipeline/priority.service";
 import { evaluatePreferences } from "./pipeline/preference.service";
 import { evaluateDeduplication } from "./pipeline/dedupe.service";
+import { notificationMetrics } from "./notificationMetrics.service";
 
 /**
  * Standard deep-link mapping for cross-module frontend redirect
@@ -117,6 +118,7 @@ export async function runNotificationOrchestrator(
   // 1. Resolve candidate recipients (tenant-isolated)
   const candidateRecipients = await resolveRecipients(event);
   if (candidateRecipients.length === 0) {
+    notificationMetrics.recordSuppression("noRecipients");
     return {
       eventId: event.eventId,
       status: "PROCESSED",
@@ -129,6 +131,7 @@ export async function runNotificationOrchestrator(
   // 2. Evaluate workspace rules & self-action suppression
   const ruleResult = await evaluateRules(event, candidateRecipients);
   if (ruleResult.allowedRecipients.length === 0) {
+    notificationMetrics.recordSuppression("byRule");
     return {
       eventId: event.eventId,
       status: "SUPPRESSED_BY_RULE",
@@ -151,6 +154,7 @@ export async function runNotificationOrchestrator(
 
   const eligiblePlans = deliveryPlans.filter((p) => !p.suppressed && p.activeChannels.length > 0);
   if (eligiblePlans.length === 0) {
+    notificationMetrics.recordSuppression("byPreferenceOrQuietHours");
     return {
       eventId: event.eventId,
       status: "PROCESSED",
@@ -179,6 +183,7 @@ export async function runNotificationOrchestrator(
 
     if (dedupeCheck.isDuplicate) {
       // Skipped duplicate within sliding window
+      notificationMetrics.recordSuppression("byDedupe");
       continue;
     }
 
@@ -187,7 +192,7 @@ export async function runNotificationOrchestrator(
       const newCount = dedupeCheck.aggregatedCount || 1;
       const aggregatedTitle = `${content.title} (${newCount})`;
 
-      const updated = await prisma.notification.update({
+      const updated = await (prisma as any).notification.update({
         where: { id: dedupeCheck.existingNotificationId },
         data: {
           title: aggregatedTitle,
@@ -213,7 +218,7 @@ export async function runNotificationOrchestrator(
     }
 
     // Normal Persistence: insert Notification
-    const notification = await prisma.notification.create({
+    const notification = await (prisma as any).notification.create({
       data: {
         organizationId,
         userId,
@@ -232,11 +237,14 @@ export async function runNotificationOrchestrator(
         actorAvatar: event.actor?.avatar || null,
         dedupKey: dedupeCheck.dedupKey,
         groupKey: event.groupKey || null,
+        snoozedUntil: null,
+        dismissedAt: null,
       },
     });
 
     // Record Delivery entries in notification_deliveries
     for (const channel of plan.activeChannels) {
+      notificationMetrics.recordChannelDelivery(channel as any);
       try {
         await (prisma as any).notificationDelivery.create({
           data: {
@@ -279,9 +287,11 @@ export async function runNotificationOrchestrator(
 function dispatchSocketRealtime(organizationId: string, userId: string, notification: any) {
   try {
     const io = getIO();
+    notificationMetrics.recordRealtimeDispatch();
     // Emit to recipient's personal room & organization room
     io.to(`user:${userId}`).emit("notification.created", notification);
     io.to(`org:${organizationId}`).emit("notification.created", notification);
+    io.to(`user:${userId}`).emit("notification.count.updated", { userId });
     io.to(`org:${organizationId}`).emit("notification.count.updated", { userId });
   } catch {
     // Socket not initialized — skip gracefully

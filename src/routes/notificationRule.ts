@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
+import { AuditEventService } from "../services/auditEvent.service";
 
 export const notificationRuleRouter = Router();
 
@@ -55,6 +56,34 @@ notificationRuleRouter.get("/", async (req, res, next) => {
 
 /**
  * @openapi
+ * /api/notification-rules/{id}:
+ *   get:
+ *     tags: [Notifications]
+ *     summary: Get a notification rule by ID
+ *     security:
+ *       - bearerAuth: []
+ */
+notificationRuleRouter.get("/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+
+    const rule = await (prisma as any).notificationRule.findFirst({
+      where: { id: req.params.id, organizationId: user.organizationId },
+    });
+
+    if (!rule) {
+      return next(AppError.notFound("Notification rule not found"));
+    }
+
+    return res.json({ rule });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
  * /api/notification-rules:
  *   post:
  *     tags: [Notifications]
@@ -79,6 +108,16 @@ notificationRuleRouter.post("/", async (req, res, next) => {
         enabled: input.enabled,
         priority: input.priority,
       },
+    });
+
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATION_RULE_CREATED",
+      entityType: "NOTIFICATION_RULE",
+      entityId: rule.id,
+      details: { name: rule.name, eventType: rule.eventType },
     });
 
     return res.status(201).json({ rule });
@@ -115,6 +154,16 @@ notificationRuleRouter.patch("/:id", async (req, res, next) => {
       data: input,
     });
 
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATION_RULE_UPDATED",
+      entityType: "NOTIFICATION_RULE",
+      entityId: req.params.id,
+      details: { changes: input },
+    });
+
     return res.json({ rule: updated });
   } catch (err) {
     return next(err);
@@ -144,6 +193,16 @@ notificationRuleRouter.delete("/:id", async (req, res, next) => {
 
     await (prisma as any).notificationRule.delete({
       where: { id: req.params.id },
+    });
+
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATION_RULE_DELETED",
+      entityType: "NOTIFICATION_RULE",
+      entityId: req.params.id,
+      details: { name: existing.name },
     });
 
     return res.json({ success: true });
