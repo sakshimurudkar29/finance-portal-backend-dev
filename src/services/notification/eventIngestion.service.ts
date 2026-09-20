@@ -5,6 +5,7 @@ import {
   OrchestratorResult,
 } from "../../contracts/notificationEvent.contract";
 import { runNotificationOrchestrator } from "./notificationOrchestrator.service";
+import { notificationMetrics } from "./notificationMetrics.service";
 
 export interface IngestionResponse {
   success: boolean;
@@ -19,6 +20,8 @@ export interface IngestionResponse {
  * Validates, checks idempotency, persists to notification_events, and triggers the orchestrator.
  */
 export async function ingestNotificationEvent(rawInput: unknown): Promise<IngestionResponse> {
+  notificationMetrics.recordIngest();
+
   // 1. Zod contract validation
   const parseResult = NotificationEventEnvelopeSchema.safeParse(rawInput);
   if (!parseResult.success) {
@@ -51,6 +54,7 @@ export async function ingestNotificationEvent(rawInput: unknown): Promise<Ingest
 
   if (existingEvent) {
     if (existingEvent.status === "PROCESSED") {
+      notificationMetrics.recordSkippedDuplicate();
       return {
         success: true,
         eventId: existingEvent.eventId,
@@ -90,6 +94,7 @@ export async function ingestNotificationEvent(rawInput: unknown): Promise<Ingest
   // 4. Trigger Orchestrator Pipeline
   try {
     const result = await runNotificationOrchestrator(event);
+    notificationMetrics.recordProcessed(result.notificationsCreated.length);
 
     // Update event record to PROCESSED
     try {
@@ -109,6 +114,7 @@ export async function ingestNotificationEvent(rawInput: unknown): Promise<Ingest
       result,
     };
   } catch (err: any) {
+    notificationMetrics.recordFailed();
     // Update event record to FAILED
     try {
       await (prisma as any).notificationEvent.update({

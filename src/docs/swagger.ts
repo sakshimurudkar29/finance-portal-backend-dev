@@ -18,14 +18,27 @@ const swaggerDefinition = {
     description: "API documentation for Zyoris backend routes",
   },
   servers: [
-    {
-      url: process.env.PUBLIC_API_URL ?? "https://zyoris.onrender.com",
-      description: "Production server",
-    },
-    {
-      url: `http://localhost:${config.port}`,
-      description: "Local development server",
-    },
+    ...(config.env === "production"
+      ? [
+          {
+            url: process.env.PUBLIC_API_URL ?? "https://zyoris.onrender.com",
+            description: "Production server",
+          },
+          {
+            url: `http://localhost:${config.port}`,
+            description: "Local development server",
+          },
+        ]
+      : [
+          {
+            url: `http://localhost:${config.port}`,
+            description: "Local development server",
+          },
+          {
+            url: process.env.PUBLIC_API_URL ?? "https://zyoris.onrender.com",
+            description: "Production server",
+          },
+        ]),
   ],
   components: {
     securitySchemes: {
