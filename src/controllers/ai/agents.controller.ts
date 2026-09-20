@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AgentRegistryService } from '../../services/ai/agentRegistry.service';
 import { AgentExecutionService } from '../../services/ai/agentExecution.service';
+import { AgentOutcomeService } from '../../services/ai/agentOutcome.service';
 import { AgentRiskTier, AgentPermissionLevel, AgentStatus } from '@prisma/client';
 import { AppError, ErrorCode } from '../../shared/error';
 
@@ -145,7 +146,7 @@ export class AgentsController {
   static async createVersion(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = req.params;
-      const { version, changelog, modelPolicy, memoryPolicy, allowedTools, dataScope, isPublished } = req.body;
+      const { version, changelog, modelPolicy, memoryPolicy, allowedTools, dataScope, status } = req.body;
 
       if (!version) {
         throw new AppError(ErrorCode.BAD_REQUEST, 'Field "version" is required (e.g. "1.1.0").', 400);
@@ -158,7 +159,7 @@ export class AgentsController {
         memoryPolicy,
         allowedTools,
         dataScope,
-        isPublished,
+        status,
         createdById: req.user?.userId || null,
       });
 
@@ -180,6 +181,20 @@ export class AgentsController {
         success: true,
         count: versions.length,
         data: versions,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async promoteVersion(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id, versionId } = req.params;
+      const promoted = await AgentRegistryService.promoteAgentVersion(id, versionId);
+
+      return res.status(200).json({
+        success: true,
+        data: promoted,
       });
     } catch (err) {
       return next(err);
@@ -212,6 +227,30 @@ export class AgentsController {
       return res.status(statusCode).json({
         success: result.status !== 'BLOCKED',
         data: result,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  static async reportOutcome(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { executionId } = req.params;
+      const { outcomeType, metadata } = req.body;
+
+      if (!outcomeType) {
+        throw new AppError(ErrorCode.BAD_REQUEST, 'Field "outcomeType" is required.', 400);
+      }
+
+      const outcome = await AgentOutcomeService.recordOutcomeEvent({
+        executionLedgerId: executionId,
+        outcomeType,
+        metadata,
+      });
+
+      return res.status(201).json({
+        success: true,
+        data: outcome,
       });
     } catch (err) {
       return next(err);

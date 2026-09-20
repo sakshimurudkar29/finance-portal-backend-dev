@@ -12,6 +12,7 @@ import { DataQualityAgentService } from './agents/dataQualityAgent.service';
 import { RevOpsAgentService } from './agents/revOpsAgent.service';
 import { WorkflowBuildingAgentService } from './agents/workflowBuildingAgent.service';
 import { ReportingAgentService } from './agents/reportingAgent.service';
+import { AiSecurityService } from '../../security/aiSecurity.service';
 
 export interface AgentExecutionRequest {
   agentId: string;
@@ -54,6 +55,32 @@ export class AgentExecutionService {
   static async execute(req: AgentExecutionRequest): Promise<AgentExecutionResponse> {
     const startTime = Date.now();
     const agent = await AgentRegistryService.getAgentById(req.agentId);
+
+    // AI Security check for injection
+    const securityCheck = await AiSecurityService.detectInjection(req.action + ' ' + JSON.stringify(req.parameters || {}));
+    if (!securityCheck.isSafe) {
+      const response: AgentExecutionResponse = {
+        agentId: agent.id,
+        agentName: agent.name,
+        status: 'BLOCKED',
+        permissionLevel: agent.permissionLevel,
+        riskTier: agent.riskTier,
+        action: req.action,
+        error: securityCheck.reason || 'Prompt injection detected',
+      };
+
+      await AgentLedgerService.recordExecution({
+        agentId: agent.id,
+        initiatorType: req.initiatorType || ExecutionInitiator.USER,
+        initiatorUserId: req.userId || null,
+        organizationId: req.organizationId || agent.organizationId || null,
+        promptInput: { action: req.action, parameters: req.parameters, context: req.context },
+        status: ExecutionLedgerStatus.BLOCKED,
+        errorMessage: response.error,
+        durationMs: Date.now() - startTime,
+      });
+      return response;
+    }
 
     if (agent.status !== AgentStatus.ACTIVE) {
       const response: AgentExecutionResponse = {
@@ -153,6 +180,12 @@ export class AgentExecutionService {
           data: req.parameters || {},
         };
 
+        const { inputTokens, outputTokens, cost } = this.calculateMetrics(
+          { action: req.action, toolName: req.toolName, parameters: req.parameters },
+          output,
+          modelUsed
+        );
+
         const ledger = await AgentLedgerService.recordExecution({
           agentId: agent.id,
           initiatorType: req.initiatorType || ExecutionInitiator.USER,
@@ -164,6 +197,9 @@ export class AgentExecutionService {
           outputResult: output,
           status: ExecutionLedgerStatus.SUCCESS,
           durationMs: Date.now() - startTime,
+          inputTokens,
+          outputTokens,
+          cost,
         });
 
         if (workflowOutput && typeof workflowOutput === 'object') {
@@ -410,6 +446,22 @@ export class AgentExecutionService {
       default:
         throw new AppError(ErrorCode.INTERNAL_ERROR, `Unknown permission level '${agent.permissionLevel}'`, 500);
     }
+  }
+
+  private static calculateMetrics(input: any, output: any, modelUsed: string) {
+    const inputStr = JSON.stringify(input || {});
+    const outputStr = JSON.stringify(output || {});
+    const inputTokens = Math.ceil(inputStr.length / 4);
+    const outputTokens = Math.ceil(outputStr.length / 4);
+    
+    let cost = 0;
+    if (modelUsed.includes('pro')) {
+      cost = (inputTokens * 0.00000125) + (outputTokens * 0.000005);
+    } else {
+      cost = (inputTokens * 0.00000015) + (outputTokens * 0.0000006);
+    }
+    
+    return { inputTokens, outputTokens, cost };
   }
 
   private static async dispatchWorkflow(

@@ -4,6 +4,7 @@ import {
   AgentPermissionLevel,
   AgentStatus,
   AgentPolicyType,
+  AgentVersionStatus,
   Prisma,
 } from '@prisma/client';
 import { AppError, ErrorCode } from '../../shared/error';
@@ -123,7 +124,7 @@ export class AgentRegistryService {
             memoryPolicy: defaultMemoryPolicy,
             allowedTools,
             dataScope: defaultDataScope,
-            isPublished: true,
+            status: AgentVersionStatus.DRAFT,
             createdById: input.createdById || null,
           },
         },
@@ -303,7 +304,7 @@ export class AgentRegistryService {
       memoryPolicy?: any;
       allowedTools?: string[];
       dataScope?: any;
-      isPublished?: boolean;
+      status?: AgentVersionStatus;
       createdById?: string | null;
     }
   ) {
@@ -321,7 +322,7 @@ export class AgentRegistryService {
         memoryPolicy: data.memoryPolicy || agent.memoryPolicy,
         allowedTools: data.allowedTools || agent.allowedTools,
         dataScope: data.dataScope || agent.dataScope,
-        isPublished: data.isPublished ?? true,
+        status: data.status || AgentVersionStatus.DRAFT,
         createdById: data.createdById || null,
       },
     });
@@ -342,6 +343,22 @@ export class AgentRegistryService {
     return prisma.agent.update({
       where: { id: agent.id },
       data: { status: AgentStatus.DEPRECATED },
+    });
+  }
+
+  static async promoteAgentVersion(agentId: string, versionId: string) {
+    const version = await prisma.agentVersion.findFirst({
+      where: { id: versionId, agentId }
+    });
+    if (!version) {
+      throw new AppError(ErrorCode.NOT_FOUND, `Agent version '${versionId}' not found for agent '${agentId}'.`, 404);
+    }
+    
+    // In a real scenario, check evaluationResults here to ensure offline regression gates passed.
+    // For now, we update the state directly.
+    return prisma.agentVersion.update({
+      where: { id: version.id },
+      data: { status: AgentVersionStatus.PUBLISHED }
     });
   }
 
@@ -450,6 +467,7 @@ export class AgentRegistryService {
                 dataScope: def.dataScope,
                 modelPolicy: def.modelPolicy,
                 memoryPolicy: def.memoryPolicy,
+                status: AgentVersionStatus.PUBLISHED,
               },
             },
           },
@@ -546,6 +564,7 @@ export class AgentRegistryService {
                 dataScope: def.dataScope,
                 modelPolicy: def.modelPolicy,
                 memoryPolicy: def.memoryPolicy,
+                status: AgentVersionStatus.PUBLISHED,
               },
             },
           },

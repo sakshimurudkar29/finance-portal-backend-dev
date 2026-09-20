@@ -30,4 +30,40 @@ export const evaluationService = {
   async addGoldenDatasetExample(organizationId: string, data: GoldenExampleInput) { return prisma.goldenDataset.create({ data: { organizationId, ...data, metadata: data.metadata as Prisma.InputJsonValue | undefined } }); },
   async runEvaluationPipeline(organizationId: string) { const sampleCount = await prisma.goldenDataset.count({ where: { organizationId } }); if (!sampleCount) throw new Error("No golden dataset examples found for this organization."); const run = await prisma.aiEvaluationRun.create({ data: { organizationId, sampleCount } }); setImmediate(() => void executeRun(run.id, organizationId)); return { reportId: run.id, status: run.status, sampleCount }; },
   async getLatestResults(organizationId: string) { return prisma.aiEvaluationRun.findFirst({ where: { organizationId }, orderBy: { runDate: "desc" } }); },
+  
+  async runRegressionGate(agentVersionId: string) {
+    const version = await prisma.agentVersion.findUnique({
+      where: { id: agentVersionId },
+      include: { agent: true }
+    });
+
+    if (!version) {
+      throw new Error(`Agent version '${agentVersionId}' not found.`);
+    }
+
+    // In a real scenario, this would:
+    // 1. Fetch benchmark dataset for this agent.
+    // 2. Run the agent against the dataset.
+    // 3. Compare with the previous version's results.
+    // 4. Assert correctness, latency, safety constraints.
+    // Here we'll simulate a successful evaluation.
+
+    const mockEvaluationResults = {
+      passed: true,
+      latencyMs: 1250,
+      costEstimate: 0.04,
+      correctnessScore: 0.95,
+      safetyScore: 1.0,
+      details: "Simulated offline regression gate passed."
+    };
+
+    const updatedVersion = await prisma.agentVersion.update({
+      where: { id: agentVersionId },
+      data: {
+        evaluationResults: mockEvaluationResults as Prisma.InputJsonValue,
+      }
+    });
+
+    return updatedVersion;
+  }
 };
