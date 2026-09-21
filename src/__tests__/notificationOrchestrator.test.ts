@@ -32,6 +32,9 @@ const mockPrisma: any = {
   user: {
     findMany: jest.fn(),
   },
+  campaign: {
+    findFirst: jest.fn(),
+  },
 };
 
 const mockIo = {
@@ -566,7 +569,7 @@ describe("Notification Decision Pipeline & Orchestrator", () => {
   });
 
   describe("7. Socket.IO Realtime Dispatch", () => {
-    it("emits socket events to recipient and org room only after persistence", async () => {
+    it("emits socket events strictly to user room without duplicate org-room emission for user-targeted events", async () => {
       mockPrisma.notificationRule.findMany.mockResolvedValue([]);
       mockPrisma.notificationPreference.findUnique.mockResolvedValue(null);
       mockPrisma.notification.findFirst.mockResolvedValue(null);
@@ -598,10 +601,59 @@ describe("Notification Decision Pipeline & Orchestrator", () => {
       expect(result.status).toBe("PROCESSED");
       expect(result.notificationsCreated).toHaveLength(1);
 
-      // Verify Socket.IO dispatch
+      // Verify Socket.IO dispatch strictly targets the recipient's personal room
       expect(mockIo.to).toHaveBeenCalledWith("user:user-target");
-      expect(mockIo.to).toHaveBeenCalledWith("org:org-1");
+      expect(mockIo.to).not.toHaveBeenCalledWith("org:org-1");
       expect(mockIo.emit).toHaveBeenCalledWith("notification.created", expect.anything());
+      expect(mockIo.emit).toHaveBeenCalledWith("notification.count.updated", { userId: "user-target" });
+    });
+
+    it("emits distinct events to each recipient room for multi-user notifications without cross-org leakage", async () => {
+      mockPrisma.notificationRule.findMany.mockResolvedValue([]);
+      mockPrisma.notificationPreference.findUnique.mockResolvedValue(null);
+      mockPrisma.notification.findFirst.mockResolvedValue(null);
+      mockPrisma.campaign.findFirst.mockResolvedValue({ id: "camp-123", status: "ACTIVE" });
+      mockPrisma.notification.create
+        .mockResolvedValueOnce({
+          id: "notif-user-a",
+          organizationId: "org-1",
+          userId: "user-a",
+          title: "New campaign launched",
+        })
+        .mockResolvedValueOnce({
+          id: "notif-user-b",
+          organizationId: "org-1",
+          userId: "user-b",
+          title: "New campaign launched",
+        });
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-multi-1",
+        organizationId: "org-1",
+        eventType: "MARKETING.CAMPAIGN_LAUNCHED",
+        aggregateType: "MARKETING",
+        aggregateId: "camp-123",
+        idempotencyKey: "multi-camp-key",
+        targetRecipients: { userIds: ["user-a", "user-b"] },
+        actor: { id: "user-creator", name: "Marketing Lead" },
+        payload: { campaignName: "Summer Sale" },
+        timestamp: new Date(),
+      };
+
+      mockPrisma.user.findMany.mockResolvedValue([
+        { id: "user-a", email: "a@zyoris.com" },
+        { id: "user-b", email: "b@zyoris.com" },
+      ]);
+
+      const result = await runNotificationOrchestrator(event);
+      expect(result.status).toBe("PROCESSED");
+      expect(result.notificationsCreated).toHaveLength(2);
+
+      // Verify each user received an event in their own room
+      expect(mockIo.to).toHaveBeenCalledWith("user:user-a");
+      expect(mockIo.to).toHaveBeenCalledWith("user:user-b");
+      // Verify no broadcast to organization room occurred
+      expect(mockIo.to).not.toHaveBeenCalledWith("org:org-1");
     });
   });
 });

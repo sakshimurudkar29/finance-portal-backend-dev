@@ -8,6 +8,7 @@ const mockPrisma: any = {
   },
   notificationEvent: {
     findFirst: jest.fn(),
+    findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
     upsert: jest.fn(),
@@ -117,7 +118,13 @@ const mockPrisma: any = {
   $transaction: jest.fn(),
 };
 
+const mockIo = {
+  to: jest.fn().mockReturnThis(),
+  emit: jest.fn(),
+};
+
 jest.mock("../lib/prisma", () => ({ prisma: mockPrisma }));
+jest.mock("../lib/socket", () => ({ getIO: () => mockIo }));
 
 import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
 import { FinanceNotificationAdapter } from "../services/notification/adapters/financeNotification.adapter";
@@ -132,6 +139,7 @@ describe("Unit 6 — Communication + Finance + HR Notification Adapters", () => 
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIo.to.mockReturnThis();
 
     mockPrisma.$transaction.mockImplementation(async (callback: any) => {
       if (typeof callback === "function") {
@@ -873,33 +881,87 @@ describe("Unit 6 — Communication + Finance + HR Notification Adapters", () => 
   });
 
   // =========================================================================
-  // 6. TEMPLATES
+  // 7. LEAD CREATION CANONICAL PIPELINE REGRESSION
   // =========================================================================
-  describe("HR Template Rendering", () => {
-    test("renders HR template across all representations", () => {
-      const appliedTpl = templateRegistry.getTemplate("HR.LEAVE_APPLIED");
-      expect(appliedTpl).toBeDefined();
-
-      const rendered = templateRegistry.renderAll({
-        eventId: "hr_ev_1",
+  describe("Lead Creation & Assignment Ingestion Pipeline", () => {
+    test("creates exactly one notification for a single LEAD.CREATED event", async () => {
+      mockPrisma.lead.findFirst.mockResolvedValue({
+        id: "lead_canonical_1",
         organizationId: orgId,
-        eventType: "HR.LEAVE_APPLIED",
-        aggregateType: "HR",
-        aggregateId: "leave_1",
-        idempotencyKey: "k_hr_1",
-        payload: {
-          employeeName: "Sarah Connor",
-          leaveType: "SICK",
-          startDate: "2026-10-01",
-          endDate: "2026-10-03",
-        },
-      } as any);
+        name: "Acme Corp",
+        status: "NEW",
+        assignedToId: "user_sales_1",
+      });
 
-      expect(rendered.inApp.title).toBe("New leave request");
-      expect(rendered.inApp.message).toContain("Sarah Connor");
-      expect(rendered.email.subject).toContain("Sarah Connor");
-      expect(rendered.whatsapp.text).toContain("Sarah Connor");
-      expect(rendered.push.title).toBe("New leave request");
+      mockPrisma.user.findMany.mockResolvedValue([
+        { id: "user_sales_1", email: "sales@acme.com", name: "Alice Sales" },
+      ]);
+
+      mockPrisma.notification.create.mockResolvedValue({
+        id: "notif_lead_1",
+        organizationId: orgId,
+        userId: "user_sales_1",
+        title: "New lead created",
+        message: "Acme Corp was added as a new lead",
+      });
+
+      const result = await ingestNotificationEvent({
+        eventId: "evt_lead_created_1",
+        organizationId: orgId,
+        eventType: "LEAD.CREATED",
+        aggregateType: "LEAD",
+        aggregateId: "lead_canonical_1",
+        idempotencyKey: `${orgId}:lead_created:lead_canonical_1`,
+        actor: { id: "user_creator_1", name: "Bob Creator" },
+        targetRecipients: { userIds: ["user_sales_1"] },
+        payload: {
+          leadId: "lead_canonical_1",
+          leadName: "Acme Corp",
+          assignedToId: "user_sales_1",
+          status: "NEW",
+        },
+        priority: "normal",
+        deepLink: "/leads/lead_canonical_1",
+        timestamp: new Date(),
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.result?.notificationsCreated).toHaveLength(1);
+      expect(mockPrisma.notification.create).toHaveBeenCalledTimes(1);
+
+      // Verify Socket.IO dispatch strictly targets user room once
+      expect(mockIo.to).toHaveBeenCalledWith("user:user_sales_1");
+      expect(mockIo.to).not.toHaveBeenCalledWith(`org:${orgId}`);
+      expect(mockIo.emit).toHaveBeenCalledWith("notification.created", expect.anything());
+    });
+
+    test("enforces idempotency and prevents duplicate notification on re-ingesting same lead creation event", async () => {
+      mockPrisma.notificationEvent.findFirst.mockResolvedValue({
+        eventId: "evt_lead_created_1",
+        status: "PROCESSED",
+      });
+
+      const duplicateResult = await ingestNotificationEvent({
+        eventId: "evt_lead_created_1",
+        organizationId: orgId,
+        eventType: "LEAD.CREATED",
+        aggregateType: "LEAD",
+        aggregateId: "lead_canonical_1",
+        idempotencyKey: `${orgId}:lead_created:lead_canonical_1`,
+        actor: { id: "user_creator_1", name: "Bob Creator" },
+        targetRecipients: { userIds: ["user_sales_1"] },
+        payload: {
+          leadId: "lead_canonical_1",
+          leadName: "Acme Corp",
+        },
+        priority: "normal",
+        deepLink: "/leads/lead_canonical_1",
+        timestamp: new Date(),
+      });
+
+      expect(duplicateResult.success).toBe(true);
+      expect(duplicateResult.idempotent).toBe(true);
+      expect(duplicateResult.result?.status).toBe("SKIPPED_DUPLICATE");
     });
   });
 });

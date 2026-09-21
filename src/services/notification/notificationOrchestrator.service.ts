@@ -379,11 +379,15 @@ function dispatchSocketRealtime(organizationId: string, userId: string, notifica
   try {
     const io = getIO();
     notificationMetrics.recordRealtimeDispatch();
-    // Emit to recipient's personal room & organization room
-    io.to(`user:${userId}`).emit("notification.created", notification);
-    io.to(`org:${organizationId}`).emit("notification.created", notification);
-    io.to(`user:${userId}`).emit("notification.count.updated", { userId });
-    io.to(`org:${organizationId}`).emit("notification.count.updated", { userId });
+    if (userId) {
+      // Emit exclusively to recipient's personal room to prevent duplicate reception
+      io.to(`user:${userId}`).emit("notification.created", notification);
+      io.to(`user:${userId}`).emit("notification.count.updated", { userId });
+    } else if (organizationId) {
+      // Organization-wide broadcast (when no specific user target)
+      io.to(`org:${organizationId}`).emit("notification.created", notification);
+      io.to(`org:${organizationId}`).emit("notification.count.updated", { organizationId });
+    }
   } catch {
     // Socket not initialized — skip gracefully
   }
