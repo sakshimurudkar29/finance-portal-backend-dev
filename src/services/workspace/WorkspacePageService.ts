@@ -13,6 +13,13 @@ export interface CreatePageInput {
   parentId?: string;
 }
 
+export interface UpdatePageInput {
+  title?: string;
+  icon?: string | null;
+  coverImage?: string | null;
+  parentId?: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -184,6 +191,285 @@ export class WorkspacePageService {
       // Return an empty tree so the sidebar renders gracefully
       return [];
     }
+  }
+
+  /**
+   * Update a page (PATCH) with cycle prevention for parentId
+   */
+  async updatePage(id: string, data: UpdatePageInput, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+    });
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    if (data.parentId !== undefined) {
+      if (data.parentId === id) {
+        throw AppError.badRequest("A page cannot be its own parent.");
+      }
+      if (data.parentId) {
+        const parent = await prisma.workspacePage.findFirst({
+          where: { id: data.parentId, organizationId },
+        });
+        if (!parent) {
+          throw AppError.notFound("Parent page not found.");
+        }
+
+        // Cycle prevention: walk up the tree
+        let currentParentId: string | null = parent.parentId;
+        while (currentParentId) {
+          if (currentParentId === id) {
+            throw AppError.badRequest(
+              "Cycle detected: Cannot set parent to a descendant of this page."
+            );
+          }
+          const nextParent = await prisma.workspacePage.findUnique({
+            where: { id: currentParentId },
+            select: { parentId: true },
+          });
+          currentParentId = nextParent?.parentId || null;
+        }
+      }
+    }
+
+    return await prisma.workspacePage.update({
+      where: { id },
+      data: {
+        ...(data.title !== undefined && { title: data.title }),
+        ...(data.icon !== undefined && { icon: data.icon }),
+        ...(data.coverImage !== undefined && { coverImage: data.coverImage }),
+        ...(data.parentId !== undefined && { parentId: data.parentId }),
+      },
+    });
+  }
+
+  /**
+   * Archive a page and all its descendants (Soft Delete)
+   */
+  async archivePage(id: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+    });
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    const descendantIds: string[] = [];
+    const findDescendants = async (parentId: string) => {
+      const children = await prisma.workspacePage.findMany({
+        where: { parentId, organizationId },
+        select: { id: true },
+      });
+      for (const child of children) {
+        descendantIds.push(child.id);
+        await findDescendants(child.id);
+      }
+    };
+    await findDescendants(id);
+
+    const idsToArchive = [id, ...descendantIds];
+
+    await prisma.workspacePage.updateMany({
+      where: { id: { in: idsToArchive }, organizationId },
+      data: { isArchived: true },
+    });
+
+    return { success: true, archivedCount: idsToArchive.length };
+  }
+
+  /**
+   * Get all archived pages (Trash)
+   */
+  async getTrash(organizationId: string) {
+    return prisma.workspacePage.findMany({
+      where: { organizationId, isArchived: true },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+
+  /**
+   * Restore a page. Handles orphans by restoring them to the root.
+   */
+  async restorePage(id: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+    });
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    let newParentId = page.parentId;
+    if (newParentId) {
+      const parent = await prisma.workspacePage.findUnique({
+        where: { id: newParentId },
+      });
+      if (!parent || parent.isArchived) {
+        newParentId = null; // orphan handled
+      }
+    }
+
+    return prisma.workspacePage.update({
+      where: { id },
+      data: { isArchived: false, parentId: newParentId },
+    });
+  }
+
+  /**
+   * Permanently delete a page.
+   */
+  async permanentDeletePage(id: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+    });
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    await prisma.workspacePage.delete({
+      where: { id },
+    });
+    return { success: true };
+  }
+
+  /**
+   * Duplicate a page (Massive $transaction deep cloning engine)
+   */
+  async duplicatePage(id: string, userId: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+      include: {
+        blocks: true,
+        database: {
+          include: {
+            properties: true,
+            views: true,
+            rows: true,
+          },
+        },
+      },
+    });
+
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    return await prisma.$transaction(
+      async (tx) => {
+        // 1. Clone page metadata
+        const newPage = await tx.workspacePage.create({
+          data: {
+            title: `${page.title} (Copy)`,
+            icon: page.icon,
+            coverImage: page.coverImage,
+            parentId: page.parentId,
+            createdById: userId,
+            organizationId,
+          },
+        });
+
+        // 2. Clone blocks maintaining hierarchy using topological sort
+        const rootBlocks = [];
+        const childrenMap = new Map<string, typeof page.blocks>();
+
+        for (const b of page.blocks) {
+          if (!b.parentBlockId) {
+            rootBlocks.push(b);
+          } else {
+            if (!childrenMap.has(b.parentBlockId)) {
+              childrenMap.set(b.parentBlockId, []);
+            }
+            childrenMap.get(b.parentBlockId)!.push(b);
+          }
+        }
+
+        const createdBlocks = new Map<string, string>();
+        const queue = [...rootBlocks];
+
+        // Process level by level
+        while (queue.length > 0) {
+          const currentBatch = queue.splice(0, queue.length);
+          const newlyCreated = await Promise.all(
+            currentBatch.map((b) =>
+              tx.workspaceBlock.create({
+                data: {
+                  type: b.type,
+                  content: b.content as any,
+                  position: b.position,
+                  pageId: newPage.id,
+                  organizationId,
+                  parentBlockId: b.parentBlockId
+                    ? createdBlocks.get(b.parentBlockId)
+                    : null,
+                },
+                select: { id: true },
+              })
+            )
+          );
+
+          for (let i = 0; i < currentBatch.length; i++) {
+            const oldId = currentBatch[i].id;
+            const newId = newlyCreated[i].id;
+            createdBlocks.set(oldId, newId);
+
+            const children = childrenMap.get(oldId);
+            if (children) {
+              queue.push(...children);
+            }
+          }
+        }
+
+        // 3. Clone database inline
+        if (page.database) {
+          const oldDb = page.database;
+          const newDb = await tx.workspaceDatabase.create({
+            data: {
+              name: oldDb.name,
+              pageId: newPage.id,
+              organizationId,
+            },
+          });
+
+          if (oldDb.properties.length > 0) {
+            await tx.databaseProperty.createMany({
+              data: oldDb.properties.map((p) => ({
+                name: p.name,
+                type: p.type,
+                options: p.options as any,
+                databaseId: newDb.id,
+              })),
+            });
+          }
+
+          if (oldDb.views.length > 0) {
+            await tx.databaseView.createMany({
+              data: oldDb.views.map((v) => ({
+                name: v.name,
+                type: v.type,
+                config: v.config as any,
+                databaseId: newDb.id,
+              })),
+            });
+          }
+
+          if (oldDb.rows.length > 0) {
+            await tx.databaseRow.createMany({
+              data: oldDb.rows.map((r) => ({
+                data: r.data as any,
+                databaseId: newDb.id,
+                organizationId,
+              })),
+            });
+          }
+        }
+
+        return newPage;
+      },
+      {
+        maxWait: 15000,
+        timeout: 30000, // accommodate 10,000 blocks cloning if necessary
+      }
+    );
   }
 }
 
