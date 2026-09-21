@@ -168,6 +168,7 @@ notificationRouter.get("/", async (req, res, next) => {
       includeDismissed: z.enum(["true", "false"]).optional(),
       includeArchived: z.enum(["true", "false"]).optional(),
       cursor: z.string().optional(),
+      offset: z.coerce.number().int().min(0).optional(),
       limit: z.coerce.number().int().positive().max(100).default(20),
     });
 
@@ -180,10 +181,10 @@ notificationRouter.get("/", async (req, res, next) => {
       includeDismissed,
       includeArchived,
       cursor,
+      offset,
       limit,
     } = schema.parse(req.query);
 
-    const now = new Date();
     const andFilters: any[] = [
       { userId: user.userId, organizationId: user.organizationId },
     ];
@@ -193,18 +194,6 @@ notificationRouter.get("/", async (req, res, next) => {
       andFilters.push({ archivedAt: null });
     }
 
-    // Default: exclude dismissed
-    if (includeDismissed !== "true") {
-      andFilters.push({ dismissedAt: null });
-    }
-
-    // Default: exclude snoozed notifications where snoozedUntil is still in the future
-    if (includeSnoozed !== "true") {
-      andFilters.push({
-        OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }],
-      });
-    }
-
     if (read !== undefined) andFilters.push({ read: read === "true" });
     if (unreadOnly === "true") andFilters.push({ read: false });
     if (priority !== undefined) andFilters.push({ priority });
@@ -212,34 +201,66 @@ notificationRouter.get("/", async (req, res, next) => {
 
     const where: any = { AND: andFilters };
 
-    const notifications = await (prisma as any).notification.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: cursor ? limit + 1 : limit,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
+    const takeCount = cursor ? limit + 1 : limit;
+    const skipCount = cursor ? 1 : (offset ?? 0);
+
+    const [notifications, total, unreadCount] = await Promise.all([
+      (prisma as any).notification.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: takeCount,
+        ...(cursor ? { cursor: { id: cursor }, skip: skipCount } : (offset !== undefined ? { skip: skipCount } : {})),
+      }),
+      (prisma as any).notification.count({ where }),
+      (prisma as any).notification.count({
+        where: {
+          userId: user.userId,
+          organizationId: user.organizationId,
+          read: false,
+          archivedAt: null,
+        },
+      }),
+    ]);
 
     let nextCursor: string | null = null;
-    if (notifications.length > limit) {
+    if (cursor && notifications.length > limit) {
       const next = notifications.pop();
       nextCursor = next?.id ?? null;
     }
 
-    // Compute active unread count (unarchived, undismissed, unsnoozed)
-    const unreadCount = await (prisma as any).notification.count({
-      where: {
-        AND: [
-          { userId: user.userId, organizationId: user.organizationId, read: false },
-          { archivedAt: null },
-          { dismissedAt: null },
-          { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] },
-        ],
-      },
+    const now = new Date();
+    // In-memory filter for snooze/dismiss if present in metadata or column
+    const filteredNotifications = notifications.filter((n: any) => {
+      const dismissed = n.dismissedAt ?? n.metadata?.dismissedAt;
+      if (includeDismissed !== "true" && dismissed) {
+        return false;
+      }
+      const snoozed = n.snoozedUntil ?? n.metadata?.snoozedUntil;
+      if (includeSnoozed !== "true" && snoozed) {
+        const snoozeDate = new Date(snoozed);
+        if (snoozeDate.getTime() > now.getTime()) {
+          return false;
+        }
+      }
+      return true;
     });
 
+    const data = filteredNotifications.map((n: any) => ({
+      ...n,
+      dismissedAt: n.dismissedAt ?? n.metadata?.dismissedAt ?? null,
+      snoozedUntil: n.snoozedUntil ?? n.metadata?.snoozedUntil ?? null,
+    }));
+
     return res.status(200).json({
-      data: notifications,
-      pagination: { limit, nextCursor, hasNext: nextCursor !== null },
+      data,
+      pagination: {
+        total,
+        limit,
+        offset: offset ?? 0,
+        nextCursor,
+        hasNext: nextCursor !== null || (offset !== undefined && (offset + limit < total)),
+      },
+      total,
       unreadCount,
     });
   } catch (err) {
@@ -261,14 +282,11 @@ notificationRouter.get("/unread-count", async (req, res, next) => {
     const user = req.user!;
     if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
 
-    const now = new Date();
     const where: any = {
-      AND: [
-        { userId: user.userId, organizationId: user.organizationId, read: false },
-        { archivedAt: null },
-        { dismissedAt: null },
-        { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] },
-      ],
+      userId: user.userId,
+      organizationId: user.organizationId,
+      read: false,
+      archivedAt: null,
     };
 
     const [total, byCategory] = await Promise.all([
