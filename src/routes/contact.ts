@@ -266,7 +266,7 @@ contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
  */
 
 
-/*contactRouter.post("/create", async (req, res, next) => {
+contactRouter.post("/create", async (req, res, next) => {
   try {
     console.log("BODY:", req.body);
     console.log("USER:", req.user);
@@ -302,7 +302,7 @@ contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
     console.error("ROUTE ERROR:", err); 
     return next(err);
   }
-});*/
+});
 
 // VALIDATE companyId
 contactRouter.post("/create", async (req, res, next) => {
