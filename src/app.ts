@@ -6,6 +6,7 @@ import cron from "node-cron";
 import path from "path";
 import fs from "fs";
 import swaggerUi from "swagger-ui-express";
+import "./shared/redis";
 import { contactRouter } from "./routes/contact";
 import { customerGraphRouter } from "./routes/customerGraph";
 import { customerRelationshipsRouter } from "./routes/customerRelationships";
@@ -47,6 +48,10 @@ import { companyRouter } from "./routes/company";
 import { myCompanyRouter } from "./routes/my-company";
 import { leaveRouter } from "./routes/hr/leave";
 import { dealRouter } from "./routes/deals";
+import { dealHealthRouter } from "./routes/dealHealth";
+import { dealWinProbabilityRouter } from "./routes/dealWinProbability";
+import { dealForecastRouter } from "./routes/dealForecast";
+import { managerInspectionRouter } from "./routes/managerInspection";
 import { reportsRouter } from "./routes/reports";
 import activityRouter from "./routes/activity";
 import { hrStatsRouter } from "./routes/hr/stats";
@@ -60,6 +65,9 @@ import { meetingRouter } from "./routes/meeting";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
+import { attachmentRouter } from "./routes/attachment";
+import { exportRouter } from "./routes/export";
+import { pipelineRouter } from "./routes/pipeline";
 import { documentRouter } from "./routes/document";
 import { automationRouter } from "./routes/automation";
 import { insightsRouter } from "./routes/insights";
@@ -68,8 +76,14 @@ import { aiExtractionRouter } from "./routes/aiExtraction";
 import { customer360AiRouter } from "./routes/ai/customer360Ai";
 import aiProposalsRouter from "./routes/ai/proposals.routes";
 import agentsRouter from "./routes/ai/agents.routes";
+import toolsRouter from "./routes/ai/tools.routes";
+import approvalsRouter from "./routes/ai/approvals.routes";
+import ledgerRouter from "./routes/ai/ledger.routes";
+import memoryRouter from "./routes/ai/memory.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
+import { notificationPreferenceRouter } from "./routes/notificationPreference";
+import { notificationRuleRouter } from "./routes/notificationRule";
 import { reminderRouter } from "./routes/reminder";
 import { noteRouter } from "./routes/note";
 import { settingRouter } from "./routes/setting";
@@ -219,10 +233,6 @@ app.use(
 );
 
 app.use(express.json());
-app.use(
-  "/uploads",
-  express.static(path.join(process.cwd(), "uploads"))
-);
 app.use(httpLogger);
 app.use(auditMiddleware);
 app.use(apiRateLimiter);
@@ -337,6 +347,7 @@ app.use(
 );
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
+app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
@@ -346,14 +357,27 @@ app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
 app.use("/api/agents", agentsRouter);
+app.use("/api/tools", toolsRouter);
+app.use("/api/approvals", approvalsRouter);
+app.use("/api/agent-ledger", ledgerRouter);
+app.use("/api/agent-memory", memoryRouter);
 
 // app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRelationshipsRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
+app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
+app.use("/api/deals", requireAuth, requireOrganization, dealHealthRouter);
+app.use("/deals", requireAuth, requireOrganization, dealHealthRouter);
+app.use("/api/deals", requireAuth, requireOrganization, dealWinProbabilityRouter);
+app.use("/deals", requireAuth, requireOrganization, dealWinProbabilityRouter);
+app.use("/api/deals", requireAuth, requireOrganization, dealForecastRouter);
+app.use("/deals", requireAuth, requireOrganization, dealForecastRouter);
+app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter);
+app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
@@ -430,6 +454,45 @@ app.use(
 );
 
 app.use(
+  "/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
+);
+app.use(
+  "/api/pipelines",
+  requireAuth,
+  requireOrganization,
+  pipelineRouter
+);
+
+app.use(
+  "/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+app.use(
+  "/workspace/attachments",
+  requireAuth,
+  requireOrganization,
+  attachmentRouter
+);
+
+app.use(
+  "/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
+);
+app.use(
+  "/workspace/exports",
+  requireAuth,
+  requireOrganization,
+  exportRouter
+);
+
+app.use(
   "/documents",
   requireAuth,
   requireOrganization,
@@ -462,6 +525,8 @@ app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
+app.use("/api/notification-preferences", requireAuth, notificationPreferenceRouter);
+app.use("/api/notification-rules", requireAuth, notificationRuleRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);

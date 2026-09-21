@@ -4,6 +4,11 @@ import { runAutomation } from "./automation.service";
 import { notifyTaskAssigned } from "./notificationEvent.service";
 import { AppError } from "../shared/error";
 import { TaskActivityService } from "./taskActivity.service";
+import { AuditEventService } from "./auditEvent.service";
+import { CentralizedPermissionService } from "./permission/centralizedPermission.service";
+import { TaskAssignmentEventService } from "./taskAssignmentEvent.service";
+import { DomainEventService } from "./domainEvent.service";
+import { logger } from "../shared/logger";
 import {
   CreateTaskInput,
   ListTasksQuery,
@@ -17,6 +22,7 @@ import {
   ListSubtasksQuery,
   CreateDependencyInput,
   ListActivityQuery,
+  GetMyTasksQuery,
 } from "../validators/task.validator";
 
 export interface BulkTaskResultItem {
@@ -121,9 +127,21 @@ export class TaskService {
     organizationId: string,
     input: CreateTaskInput,
     userId: string,
-    workspaceContext?: string | null
+    workspaceContext?: string | null,
+    userRole?: string
   ) {
     this.validateWorkspaceContext(organizationId, input.workspaceId || workspaceContext);
+
+    if (userRole) {
+      const allowed = await CentralizedPermissionService.canCreateTask(
+        { userId, role: userRole, organizationId, tokenType: "access" },
+        input.projectId
+      );
+      if (!allowed) {
+        throw AppError.forbidden("You do not have permission to create this task");
+      }
+    }
+
     await this.validateTaskRelations(organizationId, input);
 
     const task = await prisma.task.create({
@@ -185,6 +203,21 @@ export class TaskService {
         type: "TASK_ASSIGNED",
         newValue: input.assignedToId,
       });
+
+      // Record persistent audit log
+      await AuditEventService.record({
+        organizationId,
+        actorId: userId,
+        action: "TASK_ASSIGNED",
+        entityType: "TASK",
+        entityId: task.id,
+        metadata: {
+          taskId: task.id,
+          taskTitle: task.title,
+          previousAssigneeId: null,
+          newAssigneeId: input.assignedToId,
+        },
+      });
     }
 
     // Record SUBTASK_CREATED on parent task if applicable
@@ -213,19 +246,41 @@ export class TaskService {
       },
     });
 
-    // Notify assignee about the new task
-    if (input.assignedToId && input.assignedToId !== userId) {
-      try {
-        await notifyTaskAssigned({
-          userId: input.assignedToId,
-          organizationId,
-          taskId: task.id,
-          taskTitle: task.title,
-          actor: { id: userId },
-        });
-      } catch (err) {
-        console.error("Failed to send task assignment notification:", err);
-      }
+    // Publish assignment event strictly AFTER creation succeeds
+    if (input.assignedToId) {
+      await TaskAssignmentEventService.publishAssignmentEvent({
+        organizationId,
+        taskId: task.id,
+        taskTitle: task.title,
+        previousAssigneeId: null,
+        newAssigneeId: input.assignedToId,
+        actorId: userId,
+      });
+    }
+
+    // Publish task.created domain event strictly AFTER creation and side effects succeed
+    try {
+      await DomainEventService.publish({
+        eventType: "task.created",
+        entityType: "TASK",
+        organizationId,
+        entityId: task.id,
+        actorId: userId,
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+        assignedToId: task.assignedToId,
+        leadId: task.leadId,
+        dealId: task.dealId,
+        projectId: task.projectId,
+        parentTaskId: task.parentTaskId,
+      });
+    } catch (eventErr) {
+      logger.error(
+        { err: eventErr, taskId: task.id, organizationId },
+        "Failed to publish task.created domain event"
+      );
     }
 
     return taskWithRelations;
@@ -241,6 +296,10 @@ export class TaskService {
     workspaceContext?: string | null
   ) {
     this.validateWorkspaceContext(organizationId, query.workspaceId || workspaceContext);
+
+    const page = query.page ?? 1;
+    const limit = Math.min(query.limit ?? 50, 100);
+    const skip = (page - 1) * limit;
 
     return prisma.task.findMany({
       where: {
@@ -276,6 +335,8 @@ export class TaskService {
       orderBy: {
         createdAt: "desc",
       },
+      skip,
+      take: limit,
     });
   }
 
@@ -328,7 +389,8 @@ export class TaskService {
     taskId: string,
     input: UpdateTaskInput,
     userId: string,
-    workspaceContext?: string | null
+    workspaceContext?: string | null,
+    userRole?: string
   ) {
     this.validateWorkspaceContext(organizationId, input.workspaceId || workspaceContext);
 
@@ -343,12 +405,28 @@ export class TaskService {
       throw AppError.notFound("Task not found");
     }
 
+    if (userRole) {
+      const allowed = await CentralizedPermissionService.canUpdateTask(
+        { userId, role: userRole, organizationId, tokenType: "access" },
+        existingTask,
+        input
+      );
+      if (!allowed) {
+        throw AppError.forbidden("You do not have permission to update this task");
+      }
+    }
+
     // Prevent a task from becoming its own parent
     if (input.parentTaskId && input.parentTaskId === taskId) {
       throw AppError.badRequest("A task cannot be its own parent");
     }
 
     await this.validateTaskRelations(organizationId, input);
+
+    const assignmentChanged =
+      input.assignedToId !== undefined && input.assignedToId !== existingTask.assignedToId;
+    const prevAssignee = existingTask.assignedToId;
+    const newAssignee = input.assignedToId ?? null;
 
     const { reminderMinutes, reminderType, dependsOnIds, workspaceId, ...taskData } = input;
 
@@ -372,6 +450,34 @@ export class TaskService {
         oldValue: existingTask.status,
         newValue: input.status,
       });
+
+      // Publish task.completed domain event ONLY when transitioned to DONE
+      if (input.status === "DONE" && existingTask.status !== "DONE") {
+        try {
+          await DomainEventService.publish({
+            eventType: "task.completed",
+            entityType: "TASK",
+            organizationId,
+            entityId: task.id,
+            actorId: userId,
+            title: task.title,
+            status: "DONE",
+            previousStatus: existingTask.status,
+            priority: task.priority,
+            dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+            assignedToId: task.assignedToId,
+            leadId: task.leadId,
+            dealId: task.dealId,
+            projectId: task.projectId,
+            parentTaskId: task.parentTaskId,
+          });
+        } catch (eventErr) {
+          logger.error(
+            { err: eventErr, taskId: task.id, organizationId },
+            "Failed to publish task.completed domain event"
+          );
+        }
+      }
     }
 
     if (input.priority && input.priority !== existingTask.priority) {
@@ -395,24 +501,50 @@ export class TaskService {
           oldValue: oldDueStr,
           newValue: newDueStr,
         });
+
+        // Publish task.due_date_changed domain event ONLY when actual dueDate value changes
+        try {
+          await DomainEventService.publish({
+            eventType: "task.due_date_changed",
+            entityType: "TASK",
+            organizationId,
+            entityId: task.id,
+            actorId: userId,
+            title: task.title,
+            status: task.status,
+            priority: task.priority,
+            dueDate: newDueStr,
+            previousDueDate: oldDueStr,
+            assignedToId: task.assignedToId,
+            leadId: task.leadId,
+            dealId: task.dealId,
+            projectId: task.projectId,
+            parentTaskId: task.parentTaskId,
+          });
+        } catch (eventErr) {
+          logger.error(
+            { err: eventErr, taskId: task.id, organizationId },
+            "Failed to publish task.due_date_changed domain event"
+          );
+        }
       }
     }
 
-    if (input.assignedToId !== undefined && input.assignedToId !== existingTask.assignedToId) {
-      if (existingTask.assignedToId && !input.assignedToId) {
+    if (assignmentChanged) {
+      if (prevAssignee && !newAssignee) {
         await TaskActivityService.recordActivity({
           taskId: task.id,
           actorId: userId,
           type: "TASK_UNASSIGNED",
-          oldValue: existingTask.assignedToId,
+          oldValue: prevAssignee,
         });
-      } else if (input.assignedToId) {
+      } else if (newAssignee) {
         await TaskActivityService.recordActivity({
           taskId: task.id,
           actorId: userId,
           type: "TASK_ASSIGNED",
-          oldValue: existingTask.assignedToId || null,
-          newValue: input.assignedToId,
+          oldValue: prevAssignee || null,
+          newValue: newAssignee,
         });
       }
     }
@@ -458,7 +590,8 @@ export class TaskService {
           organizationId,
         });
       } catch (e) {
-        console.error("Automation failed:", e);
+        // Automation failure shouldn't rollback task update
+        console.error("Automation Trigger Error: ", e);
       }
     }
 
@@ -477,22 +610,61 @@ export class TaskService {
       },
     });
 
-    // Notify new assignee if reassigned
-    if (
-      input.assignedToId &&
-      input.assignedToId !== existingTask.assignedToId &&
-      input.assignedToId !== userId
-    ) {
-      try {
-        await notifyTaskAssigned({
-          userId: input.assignedToId,
-          organizationId,
+    // Record audit event and publish assignment event strictly AFTER update succeeds
+    if (assignmentChanged) {
+      const action = !prevAssignee && newAssignee
+        ? "TASK_ASSIGNED"
+        : prevAssignee && newAssignee
+        ? "TASK_REASSIGNED"
+        : "TASK_UNASSIGNED";
+
+      await AuditEventService.record({
+        organizationId,
+        actorId: userId,
+        action,
+        entityType: "TASK",
+        entityId: task.id,
+        metadata: {
           taskId: task.id,
           taskTitle: task.title,
-          actor: { id: userId },
+          previousAssigneeId: prevAssignee,
+          newAssigneeId: newAssignee,
+        },
+      });
+
+      await TaskAssignmentEventService.publishAssignmentEvent({
+        organizationId,
+        taskId: task.id,
+        taskTitle: task.title,
+        previousAssigneeId: prevAssignee,
+        newAssigneeId: newAssignee,
+        actorId: userId,
+      });
+
+      // Publish task.assigned domain event ONLY when assignment actually changes
+      try {
+        await DomainEventService.publish({
+          eventType: "task.assigned",
+          entityType: "TASK",
+          organizationId,
+          entityId: task.id,
+          actorId: userId,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+          assignedToId: newAssignee,
+          previousAssigneeId: prevAssignee,
+          leadId: task.leadId,
+          dealId: task.dealId,
+          projectId: task.projectId,
+          parentTaskId: task.parentTaskId,
         });
-      } catch (err) {
-        console.error("Failed to notify assignee on update:", err);
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, taskId: task.id, organizationId },
+          "Failed to publish task.assigned domain event"
+        );
       }
     }
 
@@ -506,17 +678,39 @@ export class TaskService {
     organizationId: string,
     taskId: string,
     workspaceContext?: string | null,
-    userId?: string
+    userId?: string,
+    userRole?: string
   ) {
     this.validateWorkspaceContext(organizationId, workspaceContext);
 
     const task = await prisma.task.findFirst({
       where: { id: taskId, organizationId },
-      select: { id: true, parentTaskId: true, title: true },
+      select: {
+        id: true,
+        parentTaskId: true,
+        title: true,
+        projectId: true,
+        status: true,
+        priority: true,
+        dueDate: true,
+        assignedToId: true,
+        leadId: true,
+        dealId: true,
+      },
     });
 
     if (!task) {
       throw AppError.notFound("Task not found");
+    }
+
+    if (userRole && userId) {
+      const allowed = await CentralizedPermissionService.canDeleteTask(
+        { userId, role: userRole, organizationId, tokenType: "access" },
+        { ...task, organizationId }
+      );
+      if (!allowed) {
+        throw AppError.forbidden("You do not have permission to delete this task");
+      }
     }
 
     // If subtask, record SUBTASK_DELETED on parent
@@ -531,6 +725,46 @@ export class TaskService {
     }
 
     await prisma.task.delete({ where: { id: task.id } });
+
+    await AuditEventService.record({
+      organizationId,
+      actorId: userId || null,
+      action: "TASK_DELETED",
+      entityType: "TASK",
+      entityId: task.id,
+      metadata: {
+        taskId: task.id,
+        taskTitle: task.title,
+      },
+    });
+
+    // Publish task.cancelled ONLY for top-level tasks after deletion succeeds
+    if (!task.parentTaskId) {
+      try {
+        await DomainEventService.publish({
+          eventType: "task.cancelled",
+          entityType: "TASK",
+          organizationId,
+          entityId: task.id,
+          actorId: userId,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+          assignedToId: task.assignedToId,
+          leadId: task.leadId,
+          dealId: task.dealId,
+          projectId: task.projectId,
+          parentTaskId: null,
+        });
+      } catch (eventErr) {
+        logger.error(
+          { err: eventErr, taskId: task.id, organizationId },
+          "Failed to publish task.cancelled domain event"
+        );
+      }
+    }
+
     return { success: true, message: "Task deleted successfully" };
   }
 
@@ -541,7 +775,8 @@ export class TaskService {
     organizationId: string,
     input: BulkUpdateTasksInput,
     userId: string,
-    workspaceContext?: string | null
+    workspaceContext?: string | null,
+    userRole?: string
   ): Promise<BulkUpdateResponseDTO> {
     const { taskIds } = input;
     if (!taskIds || !Array.isArray(taskIds) || taskIds.length === 0) {
@@ -571,6 +806,29 @@ export class TaskService {
     const mergedUpdate = { ...rawUpdate, ...flatFields };
     const { reminderMinutes, reminderType, dependsOnIds, workspaceId, ...cleanUpdateData } = mergedUpdate;
 
+    if (userRole) {
+      if (cleanUpdateData.assignedToId !== undefined) {
+        const canBulk = await CentralizedPermissionService.canBulkAssign({
+          userId,
+          role: userRole,
+          organizationId,
+          tokenType: "access",
+        });
+        if (!canBulk) {
+          throw AppError.forbidden("You do not have permission to perform bulk task assignments");
+        }
+      }
+      const canUpdate = await CentralizedPermissionService.canUpdateTask({
+        userId,
+        role: userRole,
+        organizationId,
+        tokenType: "access",
+      });
+      if (!canUpdate) {
+        throw AppError.forbidden("You do not have permission to update tasks");
+      }
+    }
+
     // Validate relation IDs if being updated
     await this.validateTaskRelations(organizationId, cleanUpdateData);
 
@@ -595,8 +853,9 @@ export class TaskService {
       existingMap.set(t.id, t);
     }
 
+    const uniqueTaskIds = Array.from(new Set(taskIds));
     const validTaskIds: string[] = [];
-    for (const id of taskIds) {
+    for (const id of uniqueTaskIds) {
       if (existingMap.has(id)) {
         validTaskIds.push(id);
       }
@@ -618,6 +877,25 @@ export class TaskService {
           },
           data: updatePayload,
         });
+
+        // Audit log for bulk assignment
+        if (cleanUpdateData.assignedToId !== undefined) {
+          await AuditEventService.record(
+            {
+              organizationId,
+              userId,
+              action: "TASK_BULK_ASSIGNED",
+              entity: "Task",
+              entityId: validTaskIds[0],
+              details: {
+                taskIds: validTaskIds,
+                count: validTaskIds.length,
+                assignedToId: cleanUpdateData.assignedToId,
+              },
+            },
+            tx
+          );
+        }
 
         // Reminders update if provided
         if (reminderMinutes && reminderType) {
@@ -679,27 +957,143 @@ export class TaskService {
               tx
             );
           }
+          if (cleanUpdateData.assignedToId !== undefined && cleanUpdateData.assignedToId !== prev.assignedToId) {
+            if (cleanUpdateData.assignedToId) {
+              await TaskActivityService.recordActivity(
+                {
+                  taskId,
+                  actorId: userId,
+                  type: "TASK_ASSIGNED",
+                  oldValue: prev.assignedToId || null,
+                  newValue: cleanUpdateData.assignedToId,
+                },
+                tx
+              );
+            } else {
+              await TaskActivityService.recordActivity(
+                {
+                  taskId,
+                  actorId: userId,
+                  type: "TASK_UNASSIGNED",
+                  oldValue: prev.assignedToId,
+                },
+                tx
+              );
+            }
+          }
         }
       });
 
-      // Notify new assignee for reassigned tasks
-      if (
-        cleanUpdateData.assignedToId &&
-        cleanUpdateData.assignedToId !== userId
-      ) {
+      // Post-commit assignment event publishing strictly AFTER database transaction commits
+      if (cleanUpdateData.assignedToId !== undefined) {
         for (const taskId of validTaskIds) {
           const prev = existingMap.get(taskId);
           if (prev && prev.assignedToId !== cleanUpdateData.assignedToId) {
+            await TaskAssignmentEventService.publishAssignmentEvent({
+              organizationId,
+              taskId,
+              taskTitle: prev.title,
+              previousAssigneeId: prev.assignedToId || null,
+              newAssigneeId: cleanUpdateData.assignedToId || null,
+              actorId: userId,
+            });
+
             try {
-              await notifyTaskAssigned({
-                userId: cleanUpdateData.assignedToId,
+              await DomainEventService.publish({
+                eventType: "task.assigned",
+                entityType: "TASK",
                 organizationId,
-                taskId,
-                taskTitle: prev.title,
-                actor: { id: userId },
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: cleanUpdateData.status ?? prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: cleanUpdateData.dueDate
+                  ? new Date(cleanUpdateData.dueDate).toISOString()
+                  : prev.dueDate
+                  ? prev.dueDate.toISOString()
+                  : null,
+                assignedToId: cleanUpdateData.assignedToId || null,
+                previousAssigneeId: prev.assignedToId || null,
               });
-            } catch (err) {
-              console.error("Failed to notify in bulk update:", err);
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.assigned domain event in bulk update"
+              );
+            }
+          }
+        }
+      }
+
+      // Post-commit task.completed event publishing strictly AFTER transaction commits
+      if (cleanUpdateData.status === "DONE") {
+        for (const taskId of validTaskIds) {
+          const prev = existingMap.get(taskId);
+          if (prev && prev.status !== "DONE") {
+            try {
+              await DomainEventService.publish({
+                eventType: "task.completed",
+                entityType: "TASK",
+                organizationId,
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: "DONE",
+                previousStatus: prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: cleanUpdateData.dueDate
+                  ? new Date(cleanUpdateData.dueDate).toISOString()
+                  : prev.dueDate
+                  ? prev.dueDate.toISOString()
+                  : null,
+                assignedToId:
+                  cleanUpdateData.assignedToId !== undefined
+                    ? cleanUpdateData.assignedToId
+                    : prev.assignedToId,
+              });
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.completed domain event in bulk update"
+              );
+            }
+          }
+        }
+      }
+
+      // Post-commit task.due_date_changed event publishing strictly AFTER transaction commits
+      if (cleanUpdateData.dueDate !== undefined) {
+        const newDueStr = cleanUpdateData.dueDate
+          ? new Date(cleanUpdateData.dueDate).toISOString()
+          : null;
+        for (const taskId of validTaskIds) {
+          const prev = existingMap.get(taskId);
+          if (!prev) continue;
+          const oldDueStr = prev.dueDate ? prev.dueDate.toISOString() : null;
+          if (oldDueStr !== newDueStr) {
+            try {
+              await DomainEventService.publish({
+                eventType: "task.due_date_changed",
+                entityType: "TASK",
+                organizationId,
+                entityId: taskId,
+                actorId: userId,
+                title: prev.title,
+                status: cleanUpdateData.status ?? prev.status,
+                priority: cleanUpdateData.priority ?? prev.priority,
+                dueDate: newDueStr,
+                previousDueDate: oldDueStr,
+                assignedToId:
+                  cleanUpdateData.assignedToId !== undefined
+                    ? cleanUpdateData.assignedToId
+                    : prev.assignedToId,
+              });
+            } catch (eventErr) {
+              logger.error(
+                { err: eventErr, taskId, organizationId },
+                "Failed to publish task.due_date_changed domain event in bulk update"
+              );
             }
           }
         }
@@ -1379,6 +1773,134 @@ export class TaskService {
     return {
       success: true,
       message: "Dependency removed successfully",
+    };
+  }
+
+  /**
+   * Get tasks assigned to the authenticated user ("My Tasks").
+   * Enforces:
+   * 1. Identity binding to authenticated user (never trusts client assignedToId)
+   * 2. Organization isolation
+   * 3. Project membership check (non-admins only see tasks from projects they belong to, or unassigned project tasks)
+   * 4. Pagination, sorting, and filtering
+   */
+  public static async getMyTasks(
+    organizationId: string,
+    userId: string,
+    userRole: string | undefined,
+    query: GetMyTasksQuery,
+    workspaceContext?: string | null
+  ) {
+    this.validateWorkspaceContext(organizationId, query.workspaceId || workspaceContext);
+
+    const page = Math.max(1, query.page ? Number(query.page) : 1);
+    const limit = Math.min(100, Math.max(1, query.limit ? Number(query.limit) : 20));
+    const skip = (page - 1) * limit;
+
+    const sortBy = query.sortBy || "dueDate";
+    const sortOrder = query.sortOrder === "desc" ? "desc" : "asc";
+
+    const isOrgAdmin = userRole ? CentralizedPermissionService.isAdmin(userRole) : false;
+
+    // Check project scoping
+    const andClauses: any[] = [];
+
+    if (query.projectId) {
+      if (!isOrgAdmin) {
+        // Non-admin must be a member of the project
+        const membership = await prisma.projectMember.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: query.projectId,
+              userId,
+            },
+          },
+        });
+        if (!membership) {
+          return {
+            tasks: [],
+            pagination: {
+              page,
+              limit,
+              total: 0,
+              totalPages: 0,
+            },
+          };
+        }
+      }
+    } else {
+      // If no specific project requested, non-admin can only see tasks with no project OR from projects they belong to
+      if (!isOrgAdmin) {
+        const memberships = await prisma.projectMember.findMany({
+          where: {
+            userId,
+            project: { organizationId },
+          },
+          select: { projectId: true },
+        });
+        const projectIds = memberships.map((m) => m.projectId);
+
+        andClauses.push({
+          OR: [
+            { projectId: null },
+            { projectId: { in: projectIds } },
+          ],
+        });
+      }
+    }
+
+    if (query.search) {
+      andClauses.push({
+        OR: [
+          { title: { contains: query.search, mode: "insensitive" } },
+          { description: { contains: query.search, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    const where: any = {
+      organizationId,
+      assignedToId: userId, // Always enforce authenticated user's ID
+      ...(query.status && { status: query.status }),
+      ...(query.priority && { priority: query.priority }),
+      ...(query.projectId && { projectId: query.projectId }),
+      ...(query.dueDate && {
+        dueDate: { gte: new Date(query.dueDate) },
+      }),
+      ...(andClauses.length > 0 && { AND: andClauses }),
+    };
+
+    const [total, tasks] = await Promise.all([
+      prisma.task.count({ where }),
+      prisma.task.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: {
+          [sortBy]: sortOrder,
+        },
+        include: {
+          assignedTo: { select: { id: true, name: true, email: true } },
+          parentTask: { select: { id: true, title: true, status: true } },
+          subtasks: { select: { id: true, title: true, status: true, priority: true } },
+          reminders: true,
+          dependsOn: {
+            include: {
+              dependency: { select: { id: true, title: true, status: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      tasks,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
     };
   }
 }

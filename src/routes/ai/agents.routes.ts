@@ -13,8 +13,12 @@ router.put('/:id', requireAuth, AgentsController.updateAgent);
 // Agent Versioning Endpoints
 router.post('/:id/versions', requireAuth, AgentsController.createVersion);
 router.get('/:id/versions', requireAuth, AgentsController.listVersions);
+router.post('/:id/versions/:versionId/promote', requireAuth, AgentsController.promoteVersion);
 
 // Agent Execution Contract Endpoint
 router.post('/execute', requireAuth, AgentsController.executeAgent);
+
+// Agent Outcome Endpoint
+router.post('/executions/:executionId/outcomes', requireAuth, AgentsController.reportOutcome);
 
 export default router;
