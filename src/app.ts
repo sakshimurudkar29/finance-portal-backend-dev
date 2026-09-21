@@ -548,9 +548,11 @@ app.use(errorHandler);
 
 import { createServer } from "http";
 import { initSocket } from "./lib/socket";
+import { registerDomainEventBridge } from "./services/notification/domainEventBridge.service";
 
 const httpServer = createServer(app);
 initSocket(httpServer);
+registerDomainEventBridge();
 
 const port = config.port;
 
@@ -601,6 +603,15 @@ if (process.env.NODE_ENV !== "test") {
     import("./services/scheduledEmailProcessor.service")
       .then(({ processDueScheduledEmails }) => processDueScheduledEmails())
       .catch((err) => logger.error({ err }, "Scheduled email processor job failed"));
+  });
+}
+
+// Notification delivery worker - runs every minute to process and retry pending deliveries
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/notification/deliveryWorker.service")
+      .then(({ processNotificationDeliveries }) => processNotificationDeliveries())
+      .catch((err) => logger.error({ err }, "Notification delivery worker job failed"));
   });
 }
 

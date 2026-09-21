@@ -18,6 +18,8 @@ import { config } from "../shared/config";
 import { paymentRecoveryMetrics } from "../services/payment/paymentRecovery.service";
 import { buildActivity } from "../lib/activityLogger";
 import { resolveInvoiceEntity } from "../services/activityHelper.service";
+import { FinanceNotificationAdapter } from "../services/notification/adapters/financeNotification.adapter";
+import { logger } from "../shared/logger";
 
 export const paymentRouter = Router();
 
@@ -329,6 +331,20 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
       { amount: existingPayment.amount, currency: existingPayment.currency, razorpayPaymentId: paymentId }
     );
 
+    // Notify via Finance adapter
+    try {
+      await FinanceNotificationAdapter.notifyPaymentReceived({
+        organizationId: req.user!.organizationId!,
+        paymentId: updatedPayment.id,
+        invoiceId,
+        amount: existingPayment.amount,
+        currency: existingPayment.currency,
+        actorId: req.user?.userId,
+      });
+    } catch (notifErr: any) {
+      logger.error({ err: notifErr?.message, paymentId: updatedPayment.id }, "Failed to dispatch payment received notification");
+    }
+
     return res.json({
       success: true,
       message: "Payment verified successfully.",
@@ -511,7 +527,7 @@ paymentRouter.post("/webhook", async (req, res) => {
         });
       }
 
-      await prisma.payment.update({
+      const updatedPayment = await prisma.payment.update({
         where: {
           razorpayOrderId: entity.order_id,
         },
@@ -555,6 +571,19 @@ paymentRouter.post("/webhook", async (req, res) => {
               }),
             });
           }
+
+          // Notify via Finance adapter (deduplicated against /verify via ${organizationId}:payment_received:${payment.id})
+          try {
+            await FinanceNotificationAdapter.notifyPaymentReceived({
+              organizationId: capturedInvoice.organizationId,
+              paymentId: updatedPayment.id,
+              invoiceId,
+              amount: updatedPayment.amount,
+              currency: updatedPayment.currency,
+            });
+          } catch (notifErr: any) {
+            logger.error({ err: notifErr?.message, paymentId: updatedPayment.id }, "Failed to dispatch webhook payment received notification");
+          }
         }
       } catch (e) {
         console.error("Failed to log webhook payment capture activity:", e);
@@ -566,7 +595,7 @@ paymentRouter.post("/webhook", async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid payment failure payload." });
       }
 
-      await prisma.payment.update({
+      const failedPayment = await prisma.payment.update({
         where: {
           razorpayOrderId: entity.order_id,
         },
@@ -594,6 +623,20 @@ paymentRouter.post("/webhook", async (req, res) => {
                 metadata: { razorpayPaymentId: entity.id, invoiceId, event: "payment.failed" },
               }),
             });
+          }
+
+          // Notify via Finance adapter
+          try {
+            await FinanceNotificationAdapter.notifyPaymentFailed({
+              organizationId: failedInvoice.organizationId,
+              paymentId: failedPayment.id,
+              invoiceId,
+              amount: failedPayment.amount,
+              currency: failedPayment.currency,
+              failureReason: entity.error_description || entity.error_reason || undefined,
+            });
+          } catch (notifErr: any) {
+            logger.error({ err: notifErr?.message, paymentId: failedPayment.id }, "Failed to dispatch webhook payment failed notification");
           }
         }
       } catch (e) {

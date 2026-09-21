@@ -3,6 +3,7 @@ import { prisma } from "../../../lib/prisma";
 import { NotificationEventEnvelope } from "../../../contracts/notificationEvent.contract";
 
 export const DEFAULT_DEDUP_WINDOW_MS = 15_000; // 15 seconds deduplication window
+export const DEFAULT_AGGREGATION_WINDOW_MS = 2 * 60 * 60 * 1000; // 2 hours aggregation window
 
 export interface DedupeCheckResult {
   isDuplicate: boolean;
@@ -32,7 +33,8 @@ export function computeDedupKey(
  */
 export async function evaluateDeduplication(
   event: NotificationEventEnvelope,
-  userId: string
+  userId: string,
+  aggregationWindowMs = DEFAULT_AGGREGATION_WINDOW_MS
 ): Promise<DedupeCheckResult> {
   const { organizationId, aggregateId, eventType, groupKey } = event;
 
@@ -43,13 +45,16 @@ export async function evaluateDeduplication(
 
   // 2. High-Frequency Aggregation (e.g., chat conversations or repeated alerts)
   if (groupKey) {
-    const existingGrouped = await prisma.notification.findFirst({
+    const aggregationWindowCutoff = new Date(Date.now() - aggregationWindowMs);
+    const existingGrouped = await (prisma as any).notification.findFirst({
       where: {
         organizationId,
         userId,
         groupKey,
         read: false,
         archivedAt: null,
+        dismissedAt: null,
+        createdAt: { gte: aggregationWindowCutoff },
       },
       orderBy: { createdAt: "desc" },
     });

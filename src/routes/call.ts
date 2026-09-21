@@ -5,6 +5,8 @@ import { AppError } from "../shared/error";
 import { CallOutcome } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { transcribeCall } from "../services/callTranscriptionService";
+import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
+import { logger } from "../shared/logger";
 
 
 export const callRouter = Router();
@@ -123,6 +125,23 @@ callRouter.post('/log', withActivityLog({
         createdById: user.userId, // ⚠️ check this matches your auth payload
       },
     });
+
+    // Invoke communication notification adapter for missed calls
+    if (call.outcome !== CallOutcome.CONNECTED) {
+      try {
+        await CommunicationNotificationAdapter.notifyCallMissed({
+          organizationId: user.organizationId,
+          callId: call.id,
+          contactId: call.contactId,
+          callerName: contact?.name || undefined,
+          callerPhone: contact?.phone || undefined,
+          duration: call.duration,
+          actorId: user.userId,
+        });
+      } catch (notifErr: any) {
+        logger.error({ err: notifErr?.message, callId: call.id }, "Failed to dispatch missed call notification");
+      }
+    }
 
     return res.status(201).json(call);
   } catch (err) {

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { runAutomation } from "../../services/automation.service";
 import { AutomationTrigger } from "@prisma/client";
+import { HrNotificationAdapter } from "../../services/notification/adapters/hrNotification.adapter";
+import { logger } from "../../shared/logger";
 
 export const leaveRouter = Router();
 
@@ -38,6 +40,9 @@ leaveRouter.post("/apply", async (req, res, next) => {
       where: {
         userId: req.user!.userId,
       },
+      include: {
+        user: true,
+      },
     });
 
     if (!employee) {
@@ -55,6 +60,24 @@ leaveRouter.post("/apply", async (req, res, next) => {
         type: input.type,
       },
     });
+
+    // Notify via HR adapter
+    try {
+      await HrNotificationAdapter.notifyLeaveApplied({
+        organizationId: employee.organizationId,
+        leaveId: leaveRequest.id,
+        employeeId: employee.id,
+        employeeName: employee.user?.name || undefined,
+        leaveType: leaveRequest.type,
+        startDate: leaveRequest.startDate,
+        endDate: leaveRequest.endDate,
+        reason: leaveRequest.reason,
+        actorId: req.user!.userId,
+      });
+    } catch (notifErr: any) {
+      logger.error({ err: notifErr?.message, leaveId: leaveRequest.id }, "Failed to dispatch leave applied notification");
+    }
+
     // ✅ ADDED: trigger automation AFTER leave creation
     try {
       await runAutomation(AutomationTrigger.LEAVE_APPLIED, {
@@ -197,6 +220,9 @@ leaveRouter.patch("/approve/:id", async (req, res, next) => {
 
     const leave = await prisma.leaveRequest.findUnique({
       where: { id },
+      include: {
+        employee: { select: { id: true, userId: true, organizationId: true } },
+      },
     });
 
     if (!leave) {
@@ -213,6 +239,23 @@ leaveRouter.patch("/approve/:id", async (req, res, next) => {
         approvedAt: new Date(),
       },
     });
+
+    // Notify via HR adapter
+    try {
+      if (leave.employee) {
+        await HrNotificationAdapter.notifyLeaveApproved({
+          organizationId: leave.employee.organizationId,
+          leaveId: updatedLeave.id,
+          employeeId: leave.employee.id,
+          employeeUserId: leave.employee.userId,
+          decidedById: req.user!.userId,
+          leaveType: updatedLeave.type,
+          actorId: req.user!.userId,
+        });
+      }
+    } catch (notifErr: any) {
+      logger.error({ err: notifErr?.message, leaveId: updatedLeave.id }, "Failed to dispatch leave approved notification");
+    }
 
     return res.json(updatedLeave);
   } catch (err) {
@@ -249,6 +292,9 @@ leaveRouter.patch("/reject/:id", async (req, res, next) => {
 
     const leave = await prisma.leaveRequest.findUnique({
       where: { id },
+      include: {
+        employee: { select: { id: true, userId: true, organizationId: true } },
+      },
     });
 
     if (!leave) {
@@ -265,6 +311,23 @@ leaveRouter.patch("/reject/:id", async (req, res, next) => {
         approvedAt: new Date(),
       },
     });
+
+    // Notify via HR adapter
+    try {
+      if (leave.employee) {
+        await HrNotificationAdapter.notifyLeaveRejected({
+          organizationId: leave.employee.organizationId,
+          leaveId: updatedLeave.id,
+          employeeId: leave.employee.id,
+          employeeUserId: leave.employee.userId,
+          decidedById: req.user!.userId,
+          leaveType: updatedLeave.type,
+          actorId: req.user!.userId,
+        });
+      }
+    } catch (notifErr: any) {
+      logger.error({ err: notifErr?.message, leaveId: updatedLeave.id }, "Failed to dispatch leave rejected notification");
+    }
 
     return res.json(updatedLeave);
   } catch (err) {

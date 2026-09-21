@@ -10,6 +10,8 @@ import { notifyDealAssigned, notifyDealWon, notifyDealLost, notifyDealStageChang
 import { validateDealRelations, } from "../services/relationshipValidation.service";
 import { EnterpriseOpportunityService } from "../services/enterpriseOpportunity/enterpriseOpportunity.service";
 import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
+import { logger } from "../shared/logger";
 
 
 export const dealRouter = Router();
@@ -857,6 +859,33 @@ dealRouter.post(
             note,
           },
         });
+
+        await ingestNotificationEvent({
+          eventId: `deal-note-${deal.id}-${created.id}-${Date.now()}`,
+          organizationId: user.organizationId,
+          eventType: "DEAL.NOTE_ADDED",
+          aggregateType: "DEAL",
+          aggregateId: deal.id,
+          idempotencyKey: `deal-note-${user.organizationId}-${deal.id}-${created.id}`,
+          actor: {
+            id: user.userId,
+            name: (user as any)?.name || (user as any)?.email,
+          },
+          targetRecipients: {
+            excludeUserIds: [user.userId],
+          },
+          payload: {
+            dealId: deal.id,
+            dealTitle: deal.name || "Deal",
+            dealName: deal.name || "Deal",
+            noteId: created.id,
+            note: created.note,
+            actorId: user.userId,
+            actorName: (user as any)?.name || (user as any)?.email,
+          },
+          priority: "normal",
+          deepLink: `/crm/deals/${deal.id}`,
+        }).catch((err) => logger.warn({ err: err?.message }, "Failed to ingest DEAL.NOTE_ADDED notification"));
 
         return res.status(201).json(created);
       } catch (err) {

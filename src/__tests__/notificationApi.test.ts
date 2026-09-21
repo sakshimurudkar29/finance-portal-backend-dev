@@ -93,7 +93,7 @@ describe("Notification API + Realtime System", () => {
   });
 
   describe("1. Notification Feed (GET /api/notifications)", () => {
-    it("returns cursor-paginated active notifications and excludes snoozed/dismissed by default", async () => {
+    it("returns notifications and excludes snoozed/dismissed by default", async () => {
       const mockList = [
         {
           id: "notif-1",
@@ -104,8 +104,7 @@ describe("Notification API + Realtime System", () => {
           type: "INFO",
           priority: "normal",
           read: false,
-          snoozedUntil: null,
-          dismissedAt: null,
+          metadata: null,
           archivedAt: null,
           createdAt: new Date(),
         },
@@ -121,38 +120,125 @@ describe("Notification API + Realtime System", () => {
       expect(res.body.unreadCount).toBe(1);
       expect(res.body.pagination.hasNext).toBe(false);
 
-      // Verify Prisma query filtered out snoozed & dismissed
+      // Verify Prisma query filtered by user, org, and archivedAt
       const findArgs = mockPrisma.notification.findMany.mock.calls[0][0];
       expect(findArgs.where.AND).toEqual(
         expect.arrayContaining([
           { userId: "user-test-1", organizationId: "org-test-1" },
           { archivedAt: null },
-          { dismissedAt: null },
-          expect.objectContaining({
-            OR: expect.arrayContaining([
-              { snoozedUntil: null },
-              expect.objectContaining({ snoozedUntil: expect.any(Object) }),
-            ]),
-          }),
         ])
       );
     });
 
-    it("includes snoozed and dismissed notifications when explicit query flags are set", async () => {
+    it("handles GET /api/notifications?limit=20&offset=0 correctly with offset pagination", async () => {
       mockPrisma.notification.findMany.mockResolvedValue([]);
       mockPrisma.notification.count.mockResolvedValue(0);
+
+      const res = await request(app).get("/api/notifications?limit=20&offset=0");
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([]);
+      expect(res.body.unreadCount).toBe(0);
+      expect(res.body.pagination.limit).toBe(20);
+      expect(res.body.pagination.offset).toBe(0);
+      expect(res.body.pagination.total).toBe(0);
+
+      const findArgs = mockPrisma.notification.findMany.mock.calls[0][0];
+      expect(findArgs.take).toBe(20);
+      expect(findArgs.skip).toBe(0);
+    });
+
+    it("correctly handles zero notifications for a valid user", async () => {
+      mockPrisma.notification.findMany.mockResolvedValue([]);
+      mockPrisma.notification.count.mockResolvedValue(0);
+
+      const res = await request(app).get("/api/notifications");
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([]);
+      expect(res.body.unreadCount).toBe(0);
+      expect(res.body.total).toBe(0);
+    });
+
+    it("filters out snoozed and dismissed notifications in-memory when not requested", async () => {
+      const now = new Date();
+      const futureDate = new Date(now.getTime() + 600000).toISOString();
+      const mockList = [
+        {
+          id: "notif-active",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: {},
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+        {
+          id: "notif-dismissed",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: { dismissedAt: new Date().toISOString() },
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+        {
+          id: "notif-snoozed",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: { snoozedUntil: futureDate },
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+      ];
+
+      mockPrisma.notification.findMany.mockResolvedValue(mockList);
+      mockPrisma.notification.count.mockResolvedValue(3);
+
+      const res = await request(app).get("/api/notifications");
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveLength(1);
+      expect(res.body.data[0].id).toBe("notif-active");
+    });
+
+    it("includes snoozed and dismissed notifications when explicit query flags are set", async () => {
+      const now = new Date();
+      const futureDate = new Date(now.getTime() + 600000).toISOString();
+      const mockList = [
+        {
+          id: "notif-active",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: {},
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+        {
+          id: "notif-dismissed",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: { dismissedAt: new Date().toISOString() },
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+        {
+          id: "notif-snoozed",
+          userId: "user-test-1",
+          organizationId: "org-test-1",
+          metadata: { snoozedUntil: futureDate },
+          archivedAt: null,
+          createdAt: new Date(),
+        },
+      ];
+
+      mockPrisma.notification.findMany.mockResolvedValue(mockList);
+      mockPrisma.notification.count.mockResolvedValue(3);
 
       const res = await request(app).get(
         "/api/notifications?includeSnoozed=true&includeDismissed=true"
       );
 
       expect(res.status).toBe(200);
-      const findArgs = mockPrisma.notification.findMany.mock.calls[0][0];
-      // Should not contain dismissedAt: null or snoozed exclusion
-      const hasDismissedFilter = findArgs.where.AND.some(
-        (f: any) => f.dismissedAt === null
-      );
-      expect(hasDismissedFilter).toBe(false);
+      expect(res.body.data).toHaveLength(3);
     });
   });
 

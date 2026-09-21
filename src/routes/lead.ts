@@ -20,6 +20,7 @@ import { extractAndPersistTimeline, getSavedTimeline } from "../services/ai/time
 import { createLeadSchema } from "../validators/lead.validator";
 import { DomainEventService } from "../services/domainEvent.service";
 import { logger } from "../shared/logger";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
 import { listLeadSchema } from "../validators/lead.validator";
 import { updateLeadSchema } from "../validators/lead.validator";
 import { assignLeadSchema } from "../validators/lead.validator";
@@ -826,28 +827,61 @@ leadsRouter.post("/create-leads",
         });
       });
 
-     try {
-        await assignmentRulesService.executeAssignmentRule(
+      try {
+        if (!finalAssignedToId) {
+          await assignmentRulesService.executeAssignmentRule(
+            organizationId,
+            created!.id,
+            undefined,
+            user.userId
+          );
+        } else if (finalAssignedToId !== user.userId) {
+          await ingestNotificationEvent({
+            eventId: `evt_lead_assigned_${created!.id}_${finalAssignedToId}`,
+            organizationId,
+            eventType: "LEAD.ASSIGNED",
+            aggregateType: "LEAD",
+            aggregateId: created!.id,
+            idempotencyKey: `${organizationId}:lead_assigned:${created!.id}:${finalAssignedToId}`,
+            actor: { id: user.userId, name: (user as any).name },
+            targetRecipients: { userIds: [finalAssignedToId] },
+            payload: {
+              leadId: created!.id,
+              leadName: created!.name,
+              assignedToId: finalAssignedToId,
+            },
+            priority: "normal",
+            deepLink: `/leads/${created!.id}`,
+            timestamp: new Date(),
+          });
+        }
+
+        await ingestNotificationEvent({
+          eventId: `evt_lead_created_${created!.id}`,
           organizationId,
-          created!.id,
-          undefined,
-          user.userId
-        );
+          eventType: "LEAD.CREATED",
+          aggregateType: "LEAD",
+          aggregateId: created!.id,
+          idempotencyKey: `${organizationId}:lead_created:${created!.id}`,
+          actor: { id: user.userId, name: (user as any).name },
+          targetRecipients: (created!.assignedToId ?? finalAssignedToId)
+            ? { userIds: [created!.assignedToId ?? finalAssignedToId!] }
+            : undefined,
+          payload: {
+            leadId: created!.id,
+            leadName: created!.name,
+            assignedToId: created!.assignedToId ?? finalAssignedToId,
+            status: created!.status,
+          },
+          priority: "normal",
+          deepLink: `/leads/${created!.id}`,
+          timestamp: new Date(),
+        });
 
         await runAutomation(AutomationTrigger.LEAD_CREATED, {
           leadId: created!.id,
           organizationId,
         });
-
-        if (created?.assignedToId && created.assignedToId !== user.userId) {
-          await notifyLeadAssigned({
-            organizationId,
-            userId: created.assignedToId,
-            leadId: created.id,
-            leadName: created.name,
-            actor: { id: user.userId },
-          });
-        }
       } catch (e) {
         console.error(e);
       }
@@ -1689,7 +1723,7 @@ leadsRouter.post("/add-note/:leadId",
 
       const lead = await prisma.lead.findFirst({
         where,
-        select: { id: true },
+        select: { id: true, name: true, assignedToId: true },
       });
       if (!lead) return next(AppError.notFound("Lead not found.", ErrorCode.LEAD_NOT_FOUND));
 
@@ -1713,6 +1747,32 @@ leadsRouter.post("/add-note/:leadId",
 
         return noteRow;
       });
+
+      await ingestNotificationEvent({
+        eventId: `lead-note-${lead.id}-${created.id}-${Date.now()}`,
+        organizationId,
+        eventType: "LEAD.NOTE_ADDED",
+        aggregateType: "LEAD",
+        aggregateId: lead.id,
+        idempotencyKey: `lead-note-${organizationId}-${lead.id}-${created.id}`,
+        actor: {
+          id: user.userId,
+          name: (user as any)?.name || (user as any)?.email,
+        },
+        targetRecipients: {
+          excludeUserIds: [user.userId],
+        },
+        payload: {
+          leadId: lead.id,
+          leadName: (lead as any)?.name || "Lead",
+          noteId: created.id,
+          note: created.note,
+          actorId: user.userId,
+          actorName: (user as any)?.name || (user as any)?.email,
+        },
+        priority: "normal",
+        deepLink: `/crm/leads/${lead.id}`,
+      }).catch((err) => logger.warn({ err: err?.message }, "Failed to ingest LEAD.NOTE_ADDED notification"));
 
       return res.status(201).json(created);
     } catch (err) {
