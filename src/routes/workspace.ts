@@ -23,6 +23,13 @@ const createPageSchema = z.object({
   parentId: z.string().cuid("Invalid parent page ID").optional(),
 });
 
+const updatePageSchema = z.object({
+  title: z.string().min(1, "Title is required").max(500).optional(),
+  icon: z.string().max(100).optional().nullable(),
+  coverImage: z.string().url("Must be a valid URL").optional().nullable(),
+  parentId: z.string().cuid("Invalid parent page ID").optional().nullable(),
+});
+
 const pageIdParamSchema = z.object({
   id: z.string().cuid("Invalid page ID"),
 });
@@ -220,6 +227,30 @@ workspaceRouter.get("/pages/tree", async (req, res, next) => {
       maxDepth,
     );
     res.json({ success: true, data: tree });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/trash:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get all archived workspace pages
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/trash", requireAuth, async (req, res, next) => {
+  try {
+    const trash = await workspacePageService.getTrash(
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: trash });
   } catch (err) {
     next(err);
   }
@@ -955,3 +986,76 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     next(err);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Day 1 — Workspace Core (Phase 2)
+// ---------------------------------------------------------------------------
+
+workspaceRouter.patch("/pages/:id", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = updatePageSchema.parse(req.body);
+    const page = await workspacePageService.updatePage(
+      id,
+      body,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.post("/pages/:id/restore", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.restorePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.delete("/pages/:id", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.archivePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.delete("/pages/:id/permanent", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.permanentDeletePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.post("/pages/:id/duplicate", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.duplicatePage(
+      id,
+      req.user!.userId!,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
