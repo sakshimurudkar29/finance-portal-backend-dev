@@ -17,6 +17,8 @@ import { workspaceBlockService } from "../services/workspace/WorkspaceBlockServi
 import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
 import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
+import { workspaceAssignmentService } from "../services/workspace/WorkspaceAssignmentService";
+import { assignPageAsTaskSchema } from "../validators/workspaceAssignment.validator";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -290,6 +292,109 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
       req.user!.organizationId!,
     );
     res.json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/assignable-scopes:
+ *   get:
+ *     tags:
+ *       - Workspace Assignment
+ *     summary: Get assignable departments and members for the current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of assignable departments and members scoped to the organization
+ */
+workspaceRouter.get("/assignable-scopes", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const scopes = await workspaceAssignmentService.getAssignableScopes(
+      req.user.organizationId
+    );
+    res.json({ success: true, data: scopes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/assign-as-task:
+ *   post:
+ *     tags:
+ *       - Workspace Assignment
+ *     summary: Assign a Workspace Page as a Task from the page three-dot menu
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The Workspace Page ID to assign as a task
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - assigneeType
+ *             properties:
+ *               assigneeType:
+ *                 type: string
+ *                 enum: [DEPARTMENT, USER]
+ *               targetDepartment:
+ *                 type: string
+ *               targetUserId:
+ *                 type: string
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH, URGENT]
+ *               metadata:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Task successfully created from page
+ *       400:
+ *         description: Bad request (validation failure)
+ *       403:
+ *         description: Forbidden (insufficient RBAC permissions)
+ *       404:
+ *         description: Page or target not found in organization
+ */
+workspaceRouter.post("/pages/:id/assign-as-task", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = assignPageAsTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.assignPageAsTask(
+      {
+        ...body,
+        pageId: id,
+      },
+      req.user
+    );
+
+    res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }
