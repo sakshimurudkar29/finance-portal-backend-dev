@@ -12,6 +12,7 @@ import { sendBroadcast } from "../services/whatsappBroadcast.service";
 import { whatsappLeadExtractionService } from "../services/ai/whatsappLeadExtraction.service";
 import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
+import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
 
 export const whatsappRouter = express.Router();
 
@@ -649,7 +650,7 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
     }
 
     // === STORE MESSAGE ===
-    await prisma.whatsAppMessage.create({
+    const createdMessage = await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
         direction: "INBOUND",
@@ -679,6 +680,21 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         customerName: customerName ?? conversation.customerName,
       },
     });
+
+    // === NOTIFY VIA COMMUNICATION ADAPTER ===
+    try {
+      await CommunicationNotificationAdapter.notifyWhatsAppReceived({
+        organizationId,
+        messageId: createdMessage.id,
+        conversationId: conversation.id,
+        messagePreview: message || (mediaType ? `[${mediaType}]` : "New message"),
+        senderPhone: phoneNumber,
+        senderName: customerName || conversation.customerName || undefined,
+        assignedToId: conversation.assignedToId || undefined,
+      });
+    } catch (notifErr) {
+      logger.error({ err: notifErr, conversationId: conversation.id }, "Failed to dispatch WhatsApp notification");
+    }
 
     logger.info(
       { conversationId: conversation.id, leadId, phoneNumber },

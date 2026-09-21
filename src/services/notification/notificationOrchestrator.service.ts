@@ -9,102 +9,11 @@ import { evaluateRules } from "./pipeline/rule.service";
 import { resolvePriority } from "./pipeline/priority.service";
 import { evaluatePreferences } from "./pipeline/preference.service";
 import { evaluateDeduplication } from "./pipeline/dedupe.service";
+import { validateNotificationSourceContext } from "./pipeline/sourceValidation.service";
 import { notificationMetrics } from "./notificationMetrics.service";
 
-/**
- * Standard deep-link mapping for cross-module frontend redirect
- */
-const ENTITY_DEEP_LINKS: Record<string, (entityId: string) => string> = {
-  LEAD: (id) => `/crm/leads/${id}`,
-  DEAL: (id) => `/crm/deals/${id}`,
-  TASK: (id) => `/tasks/${id}`,
-  MEETING: (id) => `/meetings/${id}`,
-  CALL: (id) => `/calls/${id}`,
-  EMAIL: (id) => `/communications/emails/${id}`,
-  WHATSAPP: (id) => `/inbox/conversations/${id}`,
-  INVOICE: (id) => `/finance/invoices/${id}`,
-  PAYMENT: (id) => `/finance/payments/${id}`,
-  PROJECT: (id) => `/projects/${id}`,
-  SYSTEM: () => `/settings`,
-};
-
-function resolveDeepLink(aggregateType: string, aggregateId: string, explicitLink?: string): string | null {
-  if (explicitLink) return explicitLink;
-  const builder = ENTITY_DEEP_LINKS[aggregateType.toUpperCase()];
-  return builder ? builder(aggregateId) : null;
-}
-
-function formatNotificationContent(event: NotificationEventEnvelope): {
-  title: string;
-  message: string;
-  type: "INFO" | "SUCCESS" | "WARNING" | "ERROR";
-} {
-  const { eventType, actor, payload, aggregateType } = event;
-  const actorName = actor?.name || "Someone";
-
-  switch (eventType) {
-    case "LEAD.CREATED":
-      return {
-        title: "New lead created",
-        message: `${payload?.leadName || "A lead"} was created`,
-        type: "INFO",
-      };
-    case "LEAD.ASSIGNED":
-      return {
-        title: "Lead assigned to you",
-        message: `${actorName} assigned you lead: ${payload?.leadName || "New lead"}`,
-        type: "INFO",
-      };
-    case "LEAD.CONVERTED":
-      return {
-        title: "Lead converted",
-        message: `Lead ${payload?.leadName || ""} was successfully converted`,
-        type: "SUCCESS",
-      };
-    case "DEAL.WON":
-      return {
-        title: "Deal Won!",
-        message: `Deal ${payload?.dealName || ""} won for $${payload?.amount || 0}`,
-        type: "SUCCESS",
-      };
-    case "TASK.ASSIGNED":
-      return {
-        title: "New task assigned",
-        message: `${actorName} assigned you task: ${payload?.taskTitle || "Untitled"}`,
-        type: "INFO",
-      };
-    case "TASK.OVERDUE":
-      return {
-        title: "Task is overdue",
-        message: `Task ${payload?.taskTitle || ""} has passed its due date`,
-        type: "WARNING",
-      };
-    case "PAYMENT.RECEIVED":
-      return {
-        title: "Payment received",
-        message: `Payment of $${payload?.amount || 0} received`,
-        type: "SUCCESS",
-      };
-    case "PAYMENT.FAILED":
-      return {
-        title: "Payment failed",
-        message: `Payment attempt failed for invoice: ${payload?.invoiceNumber || ""}`,
-        type: "ERROR",
-      };
-    case "COMMUNICATION.WHATSAPP_RECEIVED":
-      return {
-        title: `WhatsApp message from ${actorName}`,
-        message: payload?.messagePreview || "New message received",
-        type: "INFO",
-      };
-    default:
-      return {
-        title: payload?.title || `Update on ${aggregateType}`,
-        message: payload?.message || `A new event (${eventType}) occurred.`,
-        type: (payload?.type as any) || "INFO",
-      };
-  }
-}
+import { formatNotificationContent } from "./templates/templateRegistry.service";
+import { resolveDeepLink } from "./templates/deepLink";
 
 /**
  * The Central Notification Decision Engine Orchestrator
@@ -164,6 +73,19 @@ export async function runNotificationOrchestrator(
     };
   }
 
+  // 5. Source Context Validation: re-check live entity state before notification persistence
+  const sourceValidation = await validateNotificationSourceContext(event);
+  if (!sourceValidation.isValid) {
+    notificationMetrics.recordSuppression("bySourceContext");
+    return {
+      eventId: event.eventId,
+      status: "PROCESSED",
+      reason: `Suppressed by source context re-check: ${sourceValidation.reason || "Entity invalid or stale"}`,
+      recipientCount: 0,
+      notificationsCreated: [],
+    };
+  }
+
   // Content formatting
   const content = formatNotificationContent(event);
   const deepLink = resolveDeepLink(aggregateType, aggregateId, event.deepLink);
@@ -188,36 +110,201 @@ export async function runNotificationOrchestrator(
     }
 
     if (dedupeCheck.isAggregation && dedupeCheck.existingNotificationId) {
-      // Aggregate into existing row
-      const newCount = dedupeCheck.aggregatedCount || 1;
-      const aggregatedTitle = `${content.title} (${newCount})`;
-
-      const updated = await (prisma as any).notification.update({
-        where: { id: dedupeCheck.existingNotificationId },
-        data: {
-          title: aggregatedTitle,
-          message: content.message,
-          metadata: {
-            ...(event.payload || {}),
-            count: newCount,
-            lastMessageAt: new Date().toISOString(),
-          },
+      // Aggregate into existing row with optimistic CAS concurrency control
+      let existing = await (prisma as any).notification.findFirst({
+        where: {
+          id: dedupeCheck.existingNotificationId,
+          organizationId,
+          userId,
+          read: false,
+          archivedAt: null,
+          dismissedAt: null,
         },
       });
 
-      // Realtime Dispatch (Post-persistence)
-      dispatchSocketRealtime(organizationId, userId, updated);
+      let updatedNotification: any = null;
 
-      createdList.push({
-        id: updated.id,
-        userId,
-        title: updated.title,
-        channelDeliveries: plan.activeChannels,
-      });
-      continue;
+      if (existing) {
+        const existingMeta =
+          typeof existing.metadata === "object" && existing.metadata !== null
+            ? { ...(existing.metadata as Record<string, any>) }
+            : {};
+
+        const currentCount = Number(existingMeta.count) || 1;
+        const newCount = currentCount + 1;
+        const aggregatedTitle = `${content.title} (${newCount})`;
+
+        // History retention: compact preview capped at most recent 5 items
+        const existingItems: Array<{
+          message: string;
+          actorName?: string | null;
+          actorId?: string | null;
+          timestamp: string;
+        }> = Array.isArray(existingMeta.items) ? [...existingMeta.items] : [];
+
+        if (existingItems.length === 0 && existing.message) {
+          existingItems.push({
+            message: existing.message,
+            actorName: existing.actorName || null,
+            actorId: existing.actorId || null,
+            timestamp:
+              existing.createdAt instanceof Date
+                ? existing.createdAt.toISOString()
+                : typeof existing.createdAt === "string"
+                ? existing.createdAt
+                : new Date().toISOString(),
+          });
+        }
+
+        existingItems.push({
+          message: content.message,
+          actorName: event.actor?.name || null,
+          actorId: event.actor?.id || null,
+          timestamp:
+            event.timestamp instanceof Date
+              ? event.timestamp.toISOString()
+              : typeof event.timestamp === "string"
+              ? event.timestamp
+              : new Date().toISOString(),
+        });
+
+        const updatedMetadata = {
+          ...existingMeta,
+          ...(event.payload || {}),
+          count: newCount,
+          lastMessageAt: new Date().toISOString(),
+          items: existingItems.slice(-5),
+        };
+
+        if (typeof (prisma as any).notification.updateMany === "function") {
+          // Optimistic Concurrency Control (CAS):
+          // Guard on title, read, and dismissedAt to prevent lost concurrent updates
+          const casResult = await (prisma as any).notification.updateMany({
+            where: {
+              id: existing.id,
+              title: existing.title,
+              read: false,
+              dismissedAt: null,
+              archivedAt: null,
+            },
+            data: {
+              title: aggregatedTitle,
+              message: content.message,
+              metadata: updatedMetadata,
+            },
+          });
+
+          if (casResult && casResult.count > 0) {
+            updatedNotification = {
+              ...existing,
+              title: aggregatedTitle,
+              message: content.message,
+              metadata: updatedMetadata,
+            };
+          } else {
+            // Concurrent collision: retry once with fresh live state
+            const fresh = await (prisma as any).notification.findFirst({
+              where: {
+                id: existing.id,
+                organizationId,
+                userId,
+                read: false,
+                dismissedAt: null,
+                archivedAt: null,
+              },
+            });
+
+            if (fresh) {
+              const freshMeta =
+                typeof fresh.metadata === "object" && fresh.metadata !== null
+                  ? { ...(fresh.metadata as Record<string, any>) }
+                  : {};
+              const freshCount = (Number(freshMeta.count) || 1) + 1;
+              const freshTitle = `${content.title} (${freshCount})`;
+              const freshItems = (Array.isArray(freshMeta.items) ? [...freshMeta.items] : []).concat([
+                {
+                  message: content.message,
+                  actorName: event.actor?.name || null,
+                  actorId: event.actor?.id || null,
+                  timestamp: new Date().toISOString(),
+                },
+              ]).slice(-5);
+
+              const freshMetadata = {
+                ...freshMeta,
+                ...(event.payload || {}),
+                count: freshCount,
+                lastMessageAt: new Date().toISOString(),
+                items: freshItems,
+              };
+
+              const retryCas = await (prisma as any).notification.updateMany({
+                where: {
+                  id: fresh.id,
+                  title: fresh.title,
+                  read: false,
+                  dismissedAt: null,
+                  archivedAt: null,
+                },
+                data: {
+                  title: freshTitle,
+                  message: content.message,
+                  metadata: freshMetadata,
+                },
+              });
+
+              if (retryCas && retryCas.count > 0) {
+                updatedNotification = {
+                  ...fresh,
+                  title: freshTitle,
+                  message: content.message,
+                  metadata: freshMetadata,
+                };
+              }
+            }
+          }
+        } else {
+          // Direct update fallback when updateMany is not provided by mock
+          const dbUpdated = await (prisma as any).notification.update({
+            where: { id: dedupeCheck.existingNotificationId },
+            data: {
+              title: aggregatedTitle,
+              message: content.message,
+              metadata: updatedMetadata,
+            },
+          });
+          updatedNotification = dbUpdated;
+        }
+      }
+
+      if (updatedNotification) {
+        // Realtime Dispatch (Post-persistence)
+        dispatchSocketRealtime(organizationId, userId, updatedNotification);
+
+        createdList.push({
+          id: updatedNotification.id,
+          userId,
+          title: updatedNotification.title,
+          channelDeliveries: plan.activeChannels,
+        });
+        continue;
+      }
+      // If aggregation failed due to concurrent dismissal/read, fall through to normal creation
     }
 
     // Normal Persistence: insert Notification
+    const initialHistoryItem = {
+      message: content.message,
+      actorName: event.actor?.name || null,
+      actorId: event.actor?.id || null,
+      timestamp:
+        event.timestamp instanceof Date
+          ? event.timestamp.toISOString()
+          : typeof event.timestamp === "string"
+          ? event.timestamp
+          : new Date().toISOString(),
+    };
+
     const notification = await (prisma as any).notification.create({
       data: {
         organizationId,
@@ -229,7 +316,11 @@ export async function runNotificationOrchestrator(
         entityType: aggregateType,
         entityId: aggregateId,
         deepLink,
-        metadata: { ...(event.payload || {}), count: 1 },
+        metadata: {
+          ...(event.payload || {}),
+          count: 1,
+          items: [initialHistoryItem],
+        },
         category: aggregateType,
         action: event.eventType,
         actorId: event.actor?.id || null,

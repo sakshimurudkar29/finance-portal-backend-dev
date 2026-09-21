@@ -3,6 +3,7 @@ const mockPrisma: any = {
     findFirst: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   notificationEvent: {
     findFirst: jest.fn(),
@@ -54,6 +55,7 @@ describe("Notification Decision Pipeline & Orchestrator", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIo.to.mockReturnThis();
+    mockPrisma.task.findFirst.mockResolvedValue({ id: "task-99", status: "TODO" });
   });
 
   describe("1. Contract & Zod Validation", () => {
@@ -277,7 +279,7 @@ describe("Notification Decision Pipeline & Orchestrator", () => {
       expect(dedupe.existingNotificationId).toBe("notif-recent");
     });
 
-    it("aggregates high-frequency messages using groupKey", async () => {
+    it("aggregates high-frequency messages using groupKey within window", async () => {
       mockPrisma.notification.findFirst.mockResolvedValue({
         id: "grouped-notif-1",
         title: "WhatsApp message",
@@ -300,6 +302,266 @@ describe("Notification Decision Pipeline & Orchestrator", () => {
       expect(dedupe.isDuplicate).toBe(false);
       expect(dedupe.isAggregation).toBe(true);
       expect(dedupe.aggregatedCount).toBe(4);
+
+      // Verify the query required read: false, archivedAt: null, dismissedAt: null, and createdAt gte window cutoff
+      expect(mockPrisma.notification.findFirst).toHaveBeenCalledWith({
+        where: {
+          organizationId: "org-1",
+          userId: "user-rep",
+          groupKey: "chat_conv_100",
+          read: false,
+          archivedAt: null,
+          dismissedAt: null,
+          createdAt: { gte: expect.any(Date) },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+    });
+
+    it("does not aggregate when existing grouped notification is outside aggregation window", async () => {
+      // findFirst returns null because existing record is older than the 2-hour window
+      mockPrisma.notification.findFirst.mockResolvedValue(null);
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-group-old",
+        organizationId: "org-1",
+        eventType: "COMMUNICATION.WHATSAPP_RECEIVED",
+        aggregateType: "COMMUNICATION",
+        aggregateId: "chat-100",
+        groupKey: "chat_conv_100",
+        idempotencyKey: "msg-new-window",
+        payload: {},
+        timestamp: new Date(),
+      };
+
+      const dedupe = await evaluateDeduplication(event, "user-rep");
+      expect(dedupe.isAggregation).toBe(false);
+      expect(dedupe.isDuplicate).toBe(false);
+    });
+
+    it("does not aggregate into a dismissed notification (dismissedAt != null)", async () => {
+      // findFirst returns null because dismissed notifications are excluded by dismissedAt: null
+      mockPrisma.notification.findFirst.mockResolvedValue(null);
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-group-dismissed",
+        organizationId: "org-1",
+        eventType: "COMMUNICATION.WHATSAPP_RECEIVED",
+        aggregateType: "COMMUNICATION",
+        aggregateId: "chat-100",
+        groupKey: "chat_conv_100",
+        idempotencyKey: "msg-post-dismiss",
+        payload: {},
+        timestamp: new Date(),
+      };
+
+      const dedupe = await evaluateDeduplication(event, "user-rep");
+      expect(dedupe.isAggregation).toBe(false);
+    });
+
+    it("orchestrator preserves existing metadata, increments count, and caps history items at 5", async () => {
+      const existingItems = [
+        { message: "First message", actorName: "Alice", timestamp: "2026-09-21T10:00:00.000Z" },
+        { message: "Second message", actorName: "Alice", timestamp: "2026-09-21T10:05:00.000Z" },
+      ];
+
+      const existingRecord = {
+        id: "notif-agg-1",
+        organizationId: "org-1",
+        userId: "user-target",
+        title: "WhatsApp message from Alice (2)",
+        message: "Second message",
+        createdAt: new Date("2026-09-21T10:00:00.000Z"),
+        metadata: {
+          count: 2,
+          customPreservedField: "important-value",
+          items: existingItems,
+        },
+      };
+
+      mockPrisma.notificationRule.findMany.mockResolvedValue([]);
+      mockPrisma.notificationPreference.findUnique.mockResolvedValue(null);
+      // First findFirst for dedupeCheck
+      mockPrisma.notification.findFirst
+        .mockResolvedValueOnce(existingRecord) // evaluateDeduplication
+        .mockResolvedValueOnce(existingRecord); // orchestrator live read
+
+      mockPrisma.notification.updateMany.mockResolvedValue({ count: 1 });
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-msg-3",
+        organizationId: "org-1",
+        eventType: "COMMUNICATION.WHATSAPP_RECEIVED",
+        aggregateType: "COMMUNICATION",
+        aggregateId: "conv-1",
+        groupKey: "chat_conv_1",
+        idempotencyKey: "msg-3-key",
+        targetRecipients: { userIds: ["user-target"] },
+        actor: { id: "alice-id", name: "Alice" },
+        payload: { messagePreview: "Third message from Alice" },
+        timestamp: new Date(),
+      };
+
+      const result = await runNotificationOrchestrator(event);
+      expect(result.status).toBe("PROCESSED");
+      expect(result.recipientCount).toBe(1);
+
+      expect(mockPrisma.notification.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "notif-agg-1",
+          title: "WhatsApp message from Alice (2)",
+          read: false,
+          dismissedAt: null,
+          archivedAt: null,
+        },
+        data: expect.objectContaining({
+          title: "WhatsApp message from Alice (3)",
+          message: "Third message from Alice",
+          metadata: expect.objectContaining({
+            count: 3,
+            customPreservedField: "important-value",
+            lastMessageAt: expect.any(String),
+            items: expect.arrayContaining([
+              expect.objectContaining({ message: "First message" }),
+              expect.objectContaining({ message: "Second message" }),
+              expect.objectContaining({ message: "Third message from Alice", actorName: "Alice" }),
+            ]),
+          }),
+        }),
+      });
+
+      const calledData = mockPrisma.notification.updateMany.mock.calls[0][0].data;
+      expect(calledData.metadata.items).toHaveLength(3);
+    });
+
+    it("caps history items at 5 when exceeding threshold", async () => {
+      const fiveItems = [
+        { message: "Msg 1", actorName: "Alice", timestamp: "2026-09-21T10:01:00.000Z" },
+        { message: "Msg 2", actorName: "Alice", timestamp: "2026-09-21T10:02:00.000Z" },
+        { message: "Msg 3", actorName: "Alice", timestamp: "2026-09-21T10:03:00.000Z" },
+        { message: "Msg 4", actorName: "Alice", timestamp: "2026-09-21T10:04:00.000Z" },
+        { message: "Msg 5", actorName: "Alice", timestamp: "2026-09-21T10:05:00.000Z" },
+      ];
+
+      const existingRecord = {
+        id: "notif-agg-overflow",
+        organizationId: "org-1",
+        userId: "user-target",
+        title: "WhatsApp message from Alice (5)",
+        message: "Msg 5",
+        createdAt: new Date("2026-09-21T10:00:00.000Z"),
+        metadata: {
+          count: 5,
+          items: fiveItems,
+        },
+      };
+
+      mockPrisma.notificationRule.findMany.mockResolvedValue([]);
+      mockPrisma.notificationPreference.findUnique.mockResolvedValue(null);
+      mockPrisma.notification.findFirst
+        .mockResolvedValueOnce(existingRecord) // evaluateDeduplication
+        .mockResolvedValueOnce(existingRecord); // orchestrator live read
+      mockPrisma.notification.updateMany.mockResolvedValue({ count: 1 });
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-msg-6",
+        organizationId: "org-1",
+        eventType: "COMMUNICATION.WHATSAPP_RECEIVED",
+        aggregateType: "COMMUNICATION",
+        aggregateId: "conv-1",
+        groupKey: "chat_conv_1",
+        idempotencyKey: "msg-6-key",
+        targetRecipients: { userIds: ["user-target"] },
+        actor: { id: "alice-id", name: "Alice" },
+        payload: { messagePreview: "Msg 6" },
+        timestamp: new Date(),
+      };
+
+      await runNotificationOrchestrator(event);
+
+      const calledData = mockPrisma.notification.updateMany.mock.calls[0][0].data;
+      expect(calledData.metadata.items).toHaveLength(5);
+      // Oldest item ("Msg 1") should be dropped; newest item ("Msg 6") should be present
+      expect(calledData.metadata.items[0].message).toBe("Msg 2");
+      expect(calledData.metadata.items[4].message).toBe("Msg 6");
+    });
+
+    it("handles concurrent aggregation collisions using CAS retry", async () => {
+      const initialRecord = {
+        id: "notif-collision-1",
+        organizationId: "org-1",
+        userId: "user-target",
+        title: "WhatsApp message from Alice (1)",
+        message: "Initial",
+        createdAt: new Date(),
+        metadata: { count: 1, items: [{ message: "Initial", timestamp: "2026-09-21T10:00:00.000Z" }] },
+      };
+
+      const freshUpdatedByAnotherThread = {
+        id: "notif-collision-1",
+        organizationId: "org-1",
+        userId: "user-target",
+        title: "WhatsApp message from Alice (2)",
+        message: "Concurrent msg",
+        createdAt: new Date(),
+        metadata: {
+          count: 2,
+          items: [
+            { message: "Initial", timestamp: "2026-09-21T10:00:00.000Z" },
+            { message: "Concurrent msg", timestamp: "2026-09-21T10:01:00.000Z" },
+          ],
+        },
+      };
+
+      mockPrisma.notificationRule.findMany.mockResolvedValue([]);
+      mockPrisma.notificationPreference.findUnique.mockResolvedValue(null);
+      mockPrisma.notification.findFirst
+        .mockResolvedValueOnce(initialRecord) // evaluateDeduplication
+        .mockResolvedValueOnce(initialRecord) // orchestrator first read
+        .mockResolvedValueOnce(freshUpdatedByAnotherThread); // orchestrator retry read after CAS collision
+
+      // First CAS fails (count: 0) because another concurrent request updated the title to "... (2)"
+      // Second CAS succeeds (count: 1) on the fresh title
+      mockPrisma.notification.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+
+      const event: NotificationEventEnvelope = {
+        eventId: "evt-concurrent",
+        organizationId: "org-1",
+        eventType: "COMMUNICATION.WHATSAPP_RECEIVED",
+        aggregateType: "COMMUNICATION",
+        aggregateId: "conv-1",
+        groupKey: "chat_conv_1",
+        idempotencyKey: "concurrent-key",
+        targetRecipients: { userIds: ["user-target"] },
+        actor: { id: "alice-id", name: "Alice" },
+        payload: { messagePreview: "My message arriving concurrently" },
+        timestamp: new Date(),
+      };
+
+      const result = await runNotificationOrchestrator(event);
+      expect(result.status).toBe("PROCESSED");
+      expect(result.recipientCount).toBe(1);
+
+      // Verify updateMany was called twice (first attempt then retry)
+      expect(mockPrisma.notification.updateMany).toHaveBeenCalledTimes(2);
+
+      // Verify second attempt was called with fresh title guard and count: 3
+      expect(mockPrisma.notification.updateMany).toHaveBeenNthCalledWith(2, {
+        where: {
+          id: "notif-collision-1",
+          title: "WhatsApp message from Alice (2)",
+          read: false,
+          dismissedAt: null,
+          archivedAt: null,
+        },
+        data: expect.objectContaining({
+          title: "WhatsApp message from Alice (3)",
+          message: "My message arriving concurrently",
+          metadata: expect.objectContaining({ count: 3 }),
+        }),
+      });
     });
   });
 

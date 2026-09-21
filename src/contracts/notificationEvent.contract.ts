@@ -8,7 +8,11 @@ export const NOTIFICATION_AGGREGATE_TYPES = [
   "PAYMENT",
   "INVOICE",
   "PROJECT",
+  "MEETING",
+  "HR",
   "SYSTEM",
+  "MARKETING",
+  "DOCUMENT",
 ] as const;
 export type NotificationAggregateType = (typeof NOTIFICATION_AGGREGATE_TYPES)[number];
 
@@ -21,7 +25,10 @@ export const NOTIFICATION_CATEGORIES = [
   "CALL",
   "CALENDAR",
   "PAYMENT",
+  "HR",
   "SYSTEM",
+  "MARKETING",
+  "DOCUMENT",
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -39,6 +46,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "LEAD.STATUS_UPDATED",
   "LEAD.CONVERTED",
   "LEAD.SLA_BREACHED",
+  "LEAD.NOTE_ADDED",
 
   // Deal Events
   "DEAL.CREATED",
@@ -46,6 +54,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "DEAL.WON",
   "DEAL.LOST",
   "DEAL.VALUE_UPDATED",
+  "DEAL.NOTE_ADDED",
 
   // Task Events
   "TASK.CREATED",
@@ -64,6 +73,26 @@ export const NOTIFICATION_EVENT_TYPES = [
   "PAYMENT.FAILED",
   "INVOICE.CREATED",
   "INVOICE.OVERDUE",
+
+  // HR Events
+  "HR.LEAVE_APPLIED",
+  "HR.LEAVE_APPROVED",
+  "HR.LEAVE_REJECTED",
+  "HR.PAYSLIP_GENERATED",
+
+  // Project Events
+  "PROJECT.MILESTONE_CREATED",
+
+  // Meeting Events
+  "MEETING.SCHEDULED",
+
+  // Marketing Events
+  "MARKETING.CAMPAIGN_LAUNCHED",
+  "MARKETING.CAMPAIGN_COMPLETED",
+
+  // File / Document Events
+  "FILE.PROCESSED",
+  "FILE.FAILED",
 
   // System Events
   "SYSTEM.ALERT",
@@ -121,7 +150,7 @@ export type NotificationEventEnvelope = z.infer<typeof NotificationEventEnvelope
 // Orchestrator Processed Result
 export interface OrchestratorResult {
   eventId: string;
-  status: "PROCESSED" | "SKIPPED_DUPLICATE" | "SUPPRESSED_BY_RULE" | "FAILED";
+  status: "PROCESSED" | "SKIPPED_DUPLICATE" | "SKIPPED_STALE" | "SUPPRESSED_BY_RULE" | "FAILED";
   reason?: string;
   recipientCount: number;
   notificationsCreated: Array<{
