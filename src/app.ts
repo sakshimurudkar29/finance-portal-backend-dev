@@ -367,6 +367,7 @@ app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter)
 app.use("/api/customers", requireAuth, requireOrganization, customerRelationshipsRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
+app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealHealthRouter);
