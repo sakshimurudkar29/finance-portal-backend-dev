@@ -471,26 +471,19 @@ model User {
   overriddenLeadEnrichmentFields LeadEnrichmentField[] @relation("LeadEnrichmentFieldOverrides")
   overriddenLeadQualifications   LeadQualification[]   @relation("LeadQualificationOverrides")
 
-  // ── Workspace MVP ──
-  createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
-  workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
-  // ── Agent Registry ──
-  createdAgents         Agent[]        @relation("CreatedAgents")
-  createdAgentVersions  AgentVersion[] @relation("CreatedAgentVersions")
-  pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
-  pagePermissions       PagePermission[]   @relation("PagePermissionUser")
-  pageAnalytics         PageAnalyticsEvent[] @relation("PageAnalyticsUser")
-
-  // ── Agent Registry & Runtime ──
+  // ── Workspace MVP & Agent Registry ──
+  createdWorkspacePages WorkspacePage[]        @relation("WorkspacePageCreatedBy")
+  workspaceComments     WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
   createdAgents         Agent[]                @relation("CreatedAgents")
   createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
+  pageRevisions         PageRevision[]         @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]       @relation("PagePermissionUser")
+  pageAnalytics         PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
   requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
   decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
   initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
   agentMemories         AgentMemory[]          @relation("UserAgentMemories")
-  pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
-  pagePermissions       PagePermission[]   @relation("PagePermissionUser")
-  attachmentsCreated    Attachment[]       @relation("AttachmentCreatedBy")
+  attachmentsCreated    Attachment[]           @relation("AttachmentCreatedBy")
   dealSharedOwners      DealSharedOwner[]
   decidedNbaProposals   DealNbaProposal[]
 
