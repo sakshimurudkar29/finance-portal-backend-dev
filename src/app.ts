@@ -57,6 +57,8 @@ import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
+import { salesActivityRouter } from "./routes/salesActivity";
+import { salesMeetingRouter } from "./routes/salesMeeting";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
@@ -494,6 +496,8 @@ app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplat
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
+app.use("/api/sales/activities", requireAuth, requireOrganization, salesActivityRouter);
+app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);

@@ -304,6 +304,9 @@ model Organization {
   customerEnrichmentFields CustomerEnrichmentField[]
   leadEnrichmentFields     LeadEnrichmentField[]
   leadQualifications       LeadQualification[]
+  capturedActivities       CapturedActivity[]
+  activityManualReviews   ActivityManualReview[]
+  meetingIntelligences     MeetingIntelligence[]
   attachments            Attachment[]
 }
 
@@ -347,6 +350,7 @@ model Company {
   contacts       Contact[]
   Deal           Deal[]
   customers      Customer[]
+  capturedActivities CapturedActivity[]
 
   @@index([organizationId])
   @@index([organizationId, name])
@@ -469,6 +473,7 @@ model User {
   pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
   pagePermissions       PagePermission[]   @relation("PagePermissionUser")
   attachmentsCreated    Attachment[]       @relation("AttachmentCreatedBy")
+  reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
 
   @@index([organizationId])
 }
@@ -626,6 +631,8 @@ model Deal {
   whatsappConversations WhatsAppConversation[]
   meetings              Meeting[]
   invoices              Invoice[]
+  capturedActivities    CapturedActivity[]
+  meetingIntelligences  MeetingIntelligence[]
 
   @@index([customerId])
   @@index([organizationId, name])
@@ -1105,6 +1112,7 @@ model Lead {
   customers             Customer[]
   enrichmentFields      LeadEnrichmentField[]
   qualifications        LeadQualification[]
+  capturedActivities    CapturedActivity[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
@@ -1477,6 +1485,8 @@ model Contact {
   calls                 Call[]
   meetings              Meeting[]
   customers             Customer[]
+  capturedActivities    CapturedActivity[]
+  meetingIntelligences  MeetingIntelligence[]
 
   @@index([email]) //@@unique([email, organizationId])
   @@index([organizationId])
@@ -1939,8 +1949,9 @@ model Meeting {
   aiSummary  String?
 
   // Structured relations
-  reminders        MeetingReminder[]
-  meetingAttendees MeetingAttendee[]
+  reminders            MeetingReminder[]
+  meetingAttendees     MeetingAttendee[]
+  meetingIntelligences MeetingIntelligence[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -3111,6 +3122,8 @@ model Customer {
   updatedAt DateTime @updatedAt
 
   deals Deal[]
+  capturedActivities   CapturedActivity[]
+  meetingIntelligences MeetingIntelligence[]
 
   @@unique([organizationId, normalizedEmail])
   @@unique([organizationId, normalizedPhone])
@@ -3909,3 +3922,151 @@ model AgentMemory {
   @@index([agentId])
   @@index([memoryKey])
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BE-1 Sales Execution: Automatic Activity Capture, Deduplication & Intelligence
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model CapturedActivity {
+  id                    String        @id @default(cuid())
+  organizationId        String
+  organization          Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  channel               String        // EMAIL | CALENDAR | CALLS | MEETINGS | WHATSAPP
+  activityType          String        // EMAIL.RECEIVED, EMAIL.SENT, CALENDAR.EVENT, CALL.COMPLETED, MEETING.HELD, WHATSAPP.MESSAGE, etc.
+  source                String        // GMAIL, OUTLOOK, GOOGLE_CALENDAR, TWILIO, ZOOM, GOOGLE_MEET, META_WHATSAPP, etc.
+  externalId            String?       // Provider external ID (e.g. msg_123, call_sid, etc.)
+
+  idempotencyKey        String        // Deterministic composite idempotency key
+  fingerprint           String        // Deterministic deduplication fingerprint
+  duplicateStatus       String        @default("UNIQUE") // UNIQUE | EXACT_DUPLICATE | LIKELY_DUPLICATE | CONFLICT
+
+  identityStatus        String        @default("UNRESOLVED") // RESOLVED | POTENTIALLY_MATCHED | AMBIGUOUS | UNRESOLVED | MANUAL_REVIEW
+  identityConfidence    Float?
+  identityMatchReasons  String[]      @default([])
+
+  customerId            String?
+  customer              Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  contactId             String?
+  contact               Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  companyId             String?
+  company               Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  dealId                String?
+  deal                  Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+
+  leadId                String?
+  lead                  Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  subject               String?
+  content               String?       @db.Text
+  participants          Json?
+  actor                 Json?
+  sourceMetadata        Json?
+  rawPayload            Json?
+
+  processingStatus      String        @default("COMPLETED") // PENDING | PROCESSING | COMPLETED | FAILED
+  errorMessage          String?
+
+  occurredAt            DateTime      @default(now())
+  receivedAt            DateTime      @default(now())
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  manualReviews         ActivityManualReview[]
+  meetingIntelligences  MeetingIntelligence[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, fingerprint])
+  @@index([organizationId, channel, occurredAt(sort: Desc)])
+  @@index([organizationId, customerId])
+  @@index([organizationId, dealId])
+  @@index([organizationId, contactId])
+  @@index([organizationId, companyId])
+  @@index([organizationId, leadId])
+  @@index([organizationId, identityStatus])
+  @@index([organizationId, externalId])
+}
+
+model ActivityManualReview {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  activityId            String
+  activity              CapturedActivity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  candidateCustomerIds  String[]          @default([])
+  candidateDealIds      String[]          @default([])
+  candidateContactIds   String[]          @default([])
+  candidateIdentities   Json?
+  confidence            Float?
+  evidence              Json?
+  conflictingFields     String[]          @default([])
+  reason                String
+
+  reviewStatus          String            @default("PENDING") // PENDING | RESOLVED | DISMISSED
+  resolutionDecision    String?           // LINKED_EXISTING | CREATED_NEW | DISMISSED
+  resolvedCustomerId    String?
+  resolvedDealId        String?
+
+  reviewedById          String?
+  reviewedBy            User?             @relation("ActivityManualReviewsReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt            DateTime?
+  reviewNotes           String?
+
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  @@index([organizationId, reviewStatus])
+  @@index([organizationId, activityId])
+  @@index([reviewedById])
+}
+
+model MeetingIntelligence {
+  id                    String            @id @default(cuid())
+  organizationId        String
+  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  meetingId             String?
+  meeting               Meeting?          @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
+  activityId            String?
+  activity              CapturedActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  dealId                String?
+  deal                  Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
+
+  customerId            String?
+  customer              Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  contactId             String?
+  contact               Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  transcript            String            @db.Text
+  status                String            @default("PENDING") // PENDING | PROCESSING | COMPLETED | FAILED
+  summary               String?           @db.Text
+  actionItems           Json?
+  commitments           Json?
+  objections            Json?
+  requirements          Json?
+  importantTopics       String[]          @default([])
+  risks                 Json?
+  participants          Json?
+  modelMetadata         Json?
+  errorMessage          String?           @db.Text
+  processedAt           DateTime?
+
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  @@index([organizationId, status])
+  @@index([organizationId, meetingId])
+  @@index([organizationId, activityId])
+  @@index([organizationId, dealId])
+  @@index([organizationId, customerId])
+  @@index([organizationId, createdAt(sort: Desc)])
+}
+
