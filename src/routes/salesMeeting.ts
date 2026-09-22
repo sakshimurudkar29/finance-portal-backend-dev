@@ -74,6 +74,49 @@ salesMeetingRouter.post("/prep", async (req, res, next) => {
 
 /**
  * @openapi
+ * /api/sales/meetings/{id}/prep:
+ *   get:
+ *     tags: [Meeting Intelligence]
+ *     summary: Generate grounded meeting preparation context by meeting ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: Meeting ID
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Grounded meeting preparation brief.
+ *       404:
+ *         description: Not found.
+ */
+salesMeetingRouter.get("/:id/prep", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!canReadActivity(user)) {
+      return next(AppError.forbidden("You do not have permission to access meeting intelligence."));
+    }
+
+    const organizationId = user.organizationId!;
+    const result = await meetingPreparationService.prepareMeeting({
+      organizationId,
+      meetingId: req.params.id,
+    });
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
  * /api/sales/meetings/transcript:
  *   post:
  *     tags: [Meeting Intelligence]
@@ -133,7 +176,7 @@ salesMeetingRouter.post("/transcript", async (req, res, next) => {
 
 /**
  * @openapi
- * /api/sales/meetings/intelligence/{id}:
+ * /api/sales/meetings/{id}/intelligence:
  *   get:
  *     tags: [Meeting Intelligence]
  *     summary: Retrieve structured meeting intelligence
@@ -152,7 +195,7 @@ salesMeetingRouter.post("/transcript", async (req, res, next) => {
  *       404:
  *         description: Not found.
  */
-salesMeetingRouter.get("/intelligence/:id", async (req, res, next) => {
+salesMeetingRouter.get(["/:id/intelligence", "/intelligence/:id"], async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canReadActivity(user)) {

@@ -15,7 +15,7 @@ export const salesActivityRouter = Router();
 
 /**
  * @openapi
- * /api/sales/activities/capture:
+ * /api/sales/activities:
  *   post:
  *     tags: [Sales Activities]
  *     summary: Ingest sales activity from any supported channel
@@ -59,7 +59,7 @@ export const salesActivityRouter = Router();
  *       403:
  *         description: Forbidden.
  */
-salesActivityRouter.post("/capture", async (req, res, next) => {
+salesActivityRouter.post(["/", "/capture"], async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canCreateActivity(user)) {
@@ -96,7 +96,7 @@ salesActivityRouter.post("/capture", async (req, res, next) => {
 
 /**
  * @openapi
- * /api/sales/activities/capture/{channel}:
+ * /api/sales/activities/{channel}:
  *   post:
  *     tags: [Sales Activities]
  *     summary: Ingest activity via channel-specific endpoint
@@ -122,7 +122,7 @@ salesActivityRouter.post("/capture", async (req, res, next) => {
  *       201:
  *         description: Activity created.
  */
-salesActivityRouter.post("/capture/:channel", async (req, res, next) => {
+salesActivityRouter.post(["/:channel(email|calendar|calls|meetings|whatsapp|EMAIL|CALENDAR|CALLS|MEETINGS|WHATSAPP)", "/capture/:channel"], async (req, res, next) => {
   try {
     const user = req.user!;
     if (!canCreateActivity(user)) {
