@@ -32,10 +32,13 @@ export class WorkspaceBlockService {
     // Validate page exists and belongs to organization
     const page = await prisma.workspacePage.findFirst({
       where: { id: data.pageId, organizationId },
-      select: { id: true },
+      select: { id: true, isLocked: true },
     });
     if (!page) {
       throw AppError.notFound("Page not found or belongs to another organization.");
+    }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     if (data.parentBlockId) {
@@ -80,9 +83,13 @@ export class WorkspaceBlockService {
   ) {
     const block = await prisma.workspaceBlock.findFirst({
       where: { id: blockId, organizationId },
+      include: { page: { select: { isLocked: true } } },
     });
     if (!block) {
       throw AppError.notFound("Block not found.");
+    }
+    if (block.page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     return prisma.workspaceBlock.update({
@@ -101,9 +108,13 @@ export class WorkspaceBlockService {
   async deleteBlock(blockId: string, organizationId: string) {
     const block = await prisma.workspaceBlock.findFirst({
       where: { id: blockId, organizationId },
+      include: { page: { select: { isLocked: true } } },
     });
     if (!block) {
       throw AppError.notFound("Block not found.");
+    }
+    if (block.page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     await prisma.workspaceBlock.delete({
@@ -123,10 +134,13 @@ export class WorkspaceBlockService {
   ) {
     const page = await prisma.workspacePage.findFirst({
       where: { id: pageId, organizationId },
-      select: { id: true },
+      select: { id: true, isLocked: true },
     });
     if (!page) {
       throw AppError.notFound("Page not found or belongs to another organization.");
+    }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     const blockIds = updates.map((u) => u.id);

@@ -313,6 +313,7 @@ model Organization {
   pagePermissions          PagePermission[]
   workspaceComments        WorkspaceComment[]
   pageRevisions            PageRevision[]
+  pageAnalytics            PageAnalyticsEvent[]
   customerScoreSnapshots   CustomerScoreSnapshot[]
   customerScoringConfigs   CustomerScoringConfig[]
   customerEnrichmentFields CustomerEnrichmentField[]
@@ -473,6 +474,12 @@ model User {
   // ── Workspace MVP ──
   createdWorkspacePages WorkspacePage[]    @relation("WorkspacePageCreatedBy")
   workspaceComments     WorkspaceComment[] @relation("WorkspaceCommentAuthor")
+  // ── Agent Registry ──
+  createdAgents         Agent[]        @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[] @relation("CreatedAgentVersions")
+  pageRevisions         PageRevision[]     @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]   @relation("PagePermissionUser")
+  pageAnalytics         PageAnalyticsEvent[] @relation("PageAnalyticsUser")
 
   // ── Agent Registry & Runtime ──
   createdAgents         Agent[]                @relation("CreatedAgents")
@@ -3697,6 +3704,8 @@ model WorkspacePage {
   icon       String?
   coverImage String?
   isArchived Boolean @default(false)
+  settings   Json?   @default("{}")
+  isLocked   Boolean @default(false)
 
   parentId String?
   parent   WorkspacePage?  @relation("PageToSubPages", fields: [parentId], references: [id], onDelete: Cascade)
@@ -3719,6 +3728,7 @@ model WorkspacePage {
   permissions PagePermission[]
   comments    WorkspaceComment[]
   revisions   PageRevision[]
+  analytics   PageAnalyticsEvent[]
   attachments Attachment[]
 
   @@index([organizationId])
@@ -3882,6 +3892,27 @@ model PageRevision {
 
   @@index([pageId, createdAt])
   @@index([organizationId])
+}
+
+model PageAnalyticsEvent {
+  id String @id @default(cuid())
+  
+  pageId String
+  page WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  
+  userId String
+  user User @relation("PageAnalyticsUser", fields: [userId], references: [id], onDelete: Cascade)
+  
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  eventType String // "view", "edit", etc.
+  
+  createdAt DateTime @default(now())
+
+  @@index([pageId, eventType])
+  @@index([organizationId])
+  @@index([userId, eventType, createdAt])
 }
 
 model CustomerScoreSnapshot {

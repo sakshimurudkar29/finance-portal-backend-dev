@@ -20,6 +20,11 @@ export interface UpdatePageInput {
   parentId?: string | null;
 }
 
+export interface UpdateSettingsInput {
+  settings?: any;
+  isLocked?: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -203,6 +208,9 @@ export class WorkspacePageService {
     if (!page) {
       throw AppError.notFound("Workspace page not found.");
     }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
+    }
 
     if (data.parentId !== undefined) {
       if (data.parentId === id) {
@@ -245,6 +253,26 @@ export class WorkspacePageService {
   }
 
   /**
+   * Update page settings and lock status
+   */
+  async updateSettings(id: string, data: UpdateSettingsInput, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id, organizationId },
+    });
+    if (!page) {
+      throw AppError.notFound("Workspace page not found.");
+    }
+
+    return await prisma.workspacePage.update({
+      where: { id },
+      data: {
+        ...(data.settings !== undefined && { settings: data.settings }),
+        ...(data.isLocked !== undefined && { isLocked: data.isLocked }),
+      },
+    });
+  }
+
+  /**
    * Archive a page and all its descendants (Soft Delete)
    */
   async archivePage(id: string, organizationId: string) {
@@ -253,6 +281,9 @@ export class WorkspacePageService {
     });
     if (!page) {
       throw AppError.notFound("Workspace page not found.");
+    }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     const descendantIds: string[] = [];
@@ -298,6 +329,9 @@ export class WorkspacePageService {
     if (!page) {
       throw AppError.notFound("Workspace page not found.");
     }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
+    }
 
     let newParentId = page.parentId;
     if (newParentId) {
@@ -324,6 +358,9 @@ export class WorkspacePageService {
     });
     if (!page) {
       throw AppError.notFound("Workspace page not found.");
+    }
+    if (page.isLocked) {
+      throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
     await prisma.workspacePage.delete({
