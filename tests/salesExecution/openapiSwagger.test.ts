@@ -46,6 +46,18 @@ describe("OpenAPI / Swagger Specification Verification", () => {
 
     expect(paths["/api/sales/meetings/{id}/intelligence"]).toBeDefined();
     expect(paths["/api/sales/meetings/{id}/intelligence"].get).toBeDefined();
+
+    // Check Task 2 Proposals, Outreach, Sequences endpoints
+    expect(paths["/api/sales/proposals"]).toBeDefined();
+    expect(paths["/api/sales/proposals"].post).toBeDefined();
+    expect(paths["/api/sales/proposals"].get).toBeDefined();
+
+    expect(paths["/api/sales/outreach/generate"]).toBeDefined();
+    expect(paths["/api/sales/outreach/generate"].post).toBeDefined();
+
+    expect(paths["/api/sales/sequences"]).toBeDefined();
+    expect(paths["/api/sales/sequences"].post).toBeDefined();
+    expect(paths["/api/sales/sequences"].get).toBeDefined();
   });
 
   it("contains canonical Sales Execution components and schemas with no broken refs", () => {
@@ -64,6 +76,22 @@ describe("OpenAPI / Swagger Specification Verification", () => {
     expect(schemas.MeetingIntelligence.properties.status).toBeDefined();
     expect(schemas.MeetingIntelligence.properties.actionItems).toBeDefined();
     expect(schemas.MeetingIntelligence.properties.commitments).toBeDefined();
+
+    // Check Task 2 CRM Proposal, Outreach, Sequence schemas
+    expect(schemas.CrmUpdateProposal).toBeDefined();
+    expect(schemas.CrmUpdateProposal.properties.riskLevel).toBeDefined();
+    expect(schemas.CrmUpdateProposal.properties.approvalRequirement).toBeDefined();
+
+    expect(schemas.CrmApprovalRule).toBeDefined();
+    expect(schemas.CrmApprovalRule.properties.targetEntityType).toBeDefined();
+
+    expect(schemas.OutreachDraft).toBeDefined();
+    expect(schemas.OutreachDraft.properties.groundingMetadata).toBeDefined();
+
+    expect(schemas.Sequence).toBeDefined();
+    expect(schemas.SequenceStep).toBeDefined();
+    expect(schemas.SequenceEnrollment).toBeDefined();
+    expect(schemas.SequenceExecutionLog).toBeDefined();
   });
 
   it("serves the generated OpenAPI document via GET /docs.json without error", async () => {

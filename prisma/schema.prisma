@@ -308,6 +308,10 @@ model Organization {
   activityManualReviews   ActivityManualReview[]
   meetingIntelligences     MeetingIntelligence[]
   attachments            Attachment[]
+  crmApprovalRules         CrmApprovalRule[]
+  outreachDrafts           OutreachDraft[]
+  sequences                Sequence[]
+  sequenceEnrollments      SequenceEnrollment[]
 }
 
 model Company {
@@ -454,7 +458,8 @@ model User {
   AnalysisSession               AnalysisSession[]
   ownedCustomers                Customer[]                @relation("CustomerOwner")
   customerMergeAudits           CustomerMergeAudit[]      @relation("CustomerMergeAudits")
-  reviewedProposals             CrmUpdateProposal[]
+  reviewedProposals             CrmUpdateProposal[]       @relation("ProposalReviewedBy")
+  appliedProposals              CrmUpdateProposal[]       @relation("ProposalAppliedBy")
   overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
   overriddenLeadEnrichmentFields LeadEnrichmentField[] @relation("LeadEnrichmentFieldOverrides")
   overriddenLeadQualifications   LeadQualification[]   @relation("LeadQualificationOverrides")
@@ -3173,29 +3178,234 @@ enum ProposalStatus {
   APPROVED
   REJECTED
   APPLIED
+  CANCELLED
+}
+
+enum ProposalApprovalRequirement {
+  AUTO_APPLY
+  REQUIRES_APPROVAL
+  BLOCKED
 }
 
 model CrmUpdateProposal {
-  id               String            @id @default(cuid())
-  organizationId   String
-  targetEntityType String
-  targetEntityId   String
-  fieldChanges     Json
-  evidenceIds      String[]
-  riskLevel        ProposalRiskLevel
-  rationale        String
-  status           ProposalStatus    @default(PENDING)
-  reviewedById     String?
-  reviewedAt       DateTime?
+  id                  String                       @id @default(cuid())
+  organizationId      String
+  targetEntityType    String                       // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD'
+  targetEntityId      String
+  field               String?                      // Specific field being changed, e.g. 'stage', 'mrr', 'status'
+  currentValue        Json?                        // Snapshot of current value before change
+  proposedValue       Json?                        // Suggested new value
+  fieldChanges        Json                         // For multi-field or legacy compatibility { [field]: { oldValue, newValue } }
+  confidence          Float?                       // Model/heuristic confidence score [0.0 - 1.0]
+  riskLevel           ProposalRiskLevel            @default(LOW)
+  riskCategory        String?                      // 'FINANCIAL' | 'STAGE_CHANGE' | 'OWNERSHIP' | 'LIFECYCLE' | 'SENSITIVE_DATA' | 'METADATA'
+  approvalRequirement ProposalApprovalRequirement  @default(REQUIRES_APPROVAL)
+  rationale           String
+  rejectionReason     String?
+  evidenceIds         String[]
+  status              ProposalStatus               @default(PENDING)
+  reviewedById        String?
+  reviewedAt          DateTime?
+  appliedById         String?
+  appliedAt           DateTime?
+  triggeringSignal    String?                      // e.g. 'ACTIVITY_CAPTURED', 'TRANSCRIPT_INTELLIGENCE', 'SEQUENCE_STEP'
+  source              String?                      // e.g. 'MEETING_TRANSCRIPT', 'INCOMING_EMAIL', 'USER_PROPOSAL'
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  reviewedBy   User?        @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedBy   User?        @relation("ProposalReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  appliedBy    User?        @relation("ProposalAppliedBy", fields: [appliedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@index([targetEntityType, targetEntityId])
+  @@index([organizationId, status])
+  @@index([organizationId, riskLevel])
+}
+
+model CrmApprovalRule {
+  id                     String                      @id @default(cuid())
+  organizationId         String
+  targetEntityType       String                      // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD' | '*'
+  fieldName              String                      // e.g. 'mrr', 'stage', 'status', 'ownerId', '*'
+  riskLevel              ProposalRiskLevel           @default(LOW)
+  approvalRequirement    ProposalApprovalRequirement @default(REQUIRES_APPROVAL)
+  minConfidenceAutoApply Float?
+  isActive               Boolean                     @default(true)
+  description            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, targetEntityType, fieldName])
+  @@index([organizationId, isActive])
+}
+
+enum OutreachChannel {
+  EMAIL
+  WHATSAPP
+  CALL_SCRIPT
+  LINKEDIN
+}
+
+enum OutreachDraftStatus {
+  DRAFT
+  APPROVED
+  SENT
+  DISCARDED
+}
+
+model OutreachDraft {
+  id                String              @id @default(cuid())
+  organizationId    String
+  targetEntityType  String              // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'LEAD'
+  targetEntityId    String
+  channel           OutreachChannel     @default(EMAIL)
+  subject           String?
+  body              String
+  tone              String?             // 'PROFESSIONAL' | 'CASUAL' | 'PERSUASIVE' | 'URGENT'
+  callToAction      String?
+  groundingMetadata Json                // Array of verifiable citations: [{ source, entity, field, value, fact }]
+  templateId        String?
+  modelMetadata     Json?               // { model, latencyMs, tokenUsage }
+  status            OutreachDraftStatus @default(DRAFT)
+  createdByUserId   String?
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  sentAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([organizationId, targetEntityType, targetEntityId])
+}
+
+enum SequenceStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum SequenceStepType {
+  SEND_EMAIL
+  SEND_WHATSAPP
+  CALL_TASK
+  WAIT_DELAY
+  WAIT_CONDITION
+  BRANCH_CONDITION
+  CUSTOM_ACTION
+}
+
+enum SequenceEnrollmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  TERMINATED_REPLY
+  TERMINATED_OPT_OUT
+  TERMINATED_CONVERTED
+  CANCELLED
+  FAILED
+}
+
+enum SequenceExecutionStatus {
+  PENDING
+  EXECUTING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+model Sequence {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  status         SequenceStatus @default(DRAFT)
+  exitCriteria   Json?          // { stopOnReply: true, stopOnOptOut: true, stopOnConversion: true }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  steps        SequenceStep[]
+  enrollments  SequenceEnrollment[]
+
+  @@index([organizationId, status])
+}
+
+model SequenceStep {
+  id         String           @id @default(cuid())
+  sequenceId String
+  stepOrder  Int
+  stepType   SequenceStepType
+  name       String?
+  config     Json             // { delayMinutes, templateId, channel, condition, ... }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sequence      Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  executionLogs SequenceExecutionLog[]
+
+  @@unique([sequenceId, stepOrder])
+  @@index([sequenceId])
+}
+
+model SequenceEnrollment {
+  id                String                   @id @default(cuid())
+  organizationId    String
+  sequenceId        String
+  targetEntityType  String                   // 'CUSTOMER' | 'CONTACT' | 'LEAD'
+  targetEntityId    String
+  status            SequenceEnrollmentStatus @default(ACTIVE)
+  currentStepOrder  Int                      @default(1)
+  nextExecutionAt   DateTime?
+  enrolledById      String?
+  terminationReason String?
+  metadata          Json?
+
+  enrolledAt   DateTime  @default(now())
+  completedAt  DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sequence      Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  executionLogs SequenceExecutionLog[]
+
+  @@unique([organizationId, sequenceId, targetEntityType, targetEntityId])
+  @@index([organizationId, status])
+  @@index([organizationId, nextExecutionAt])
+  @@index([organizationId, targetEntityType, targetEntityId])
+}
+
+model SequenceExecutionLog {
+  id             String                  @id @default(cuid())
+  organizationId String
+  enrollmentId   String
+  stepId         String?
+  stepOrder      Int
+  status         SequenceExecutionStatus @default(PENDING)
+  scheduledAt    DateTime                @default(now())
+  executedAt     DateTime?
+  result         Json?
+  errorMessage   String?
+  idempotencyKey String                  @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  enrollment SequenceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  step       SequenceStep?      @relation(fields: [stepId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, enrollmentId])
+  @@index([enrollmentId, stepOrder])
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

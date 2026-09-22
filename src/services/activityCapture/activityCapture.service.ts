@@ -222,6 +222,21 @@ export class ActivityCaptureService {
         }
       }
 
+      // Check Sequence Termination on Incoming Reply / Activity (Task 2)
+      try {
+        const { SequenceEngineService } = await import("../sales/sequenceEngine.service");
+        await SequenceEngineService.handleActivitySignal({
+          organizationId,
+          channel: createdActivity.channel,
+          activityType: createdActivity.activityType,
+          customerId: identityResult.customerId || createdActivity.customerId,
+          contactId: identityResult.contactId || createdActivity.contactId,
+          leadId: identityResult.leadId || createdActivity.leadId,
+        });
+      } catch (seqErr) {
+        logger.warn({ err: seqErr }, "Failed checking sequence reply signal, continuing activity capture.");
+      }
+
       return {
         activity: createdActivity,
         isDuplicate: false,
