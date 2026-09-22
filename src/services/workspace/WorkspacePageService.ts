@@ -508,6 +508,146 @@ export class WorkspacePageService {
       }
     );
   }
+  async serializePageContent(pageId: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id: pageId, organizationId },
+      include: {
+        blocks: {
+          orderBy: { position: 'asc' }
+        }
+      }
+    });
+
+    if (!page) {
+      throw AppError.notFound("Page not found");
+    }
+
+    let serialized = `# ${page.title}\n\n`;
+    if (page.icon) serialized += `Icon: ${page.icon}\n`;
+    
+    for (const block of page.blocks) {
+      const content = block.content as any;
+      const text = content?.text || '';
+      
+      switch(block.type) {
+        case 'HEADING':
+          serialized += `${'#'.repeat(content.level || 1)} ${text}\n`;
+          break;
+        case 'BULLET_LIST':
+          serialized += `- ${text}\n`;
+          break;
+        case 'NUMBERED_LIST':
+          serialized += `1. ${text}\n`;
+          break;
+        case 'QUOTE':
+          serialized += `> ${text}\n`;
+          break;
+        case 'CODE':
+          serialized += `\`\`\`${content.language || ''}\n${text}\n\`\`\`\n`;
+          break;
+        case 'DIVIDER':
+          serialized += `---\n`;
+          break;
+        default:
+          serialized += `${text}\n\n`;
+      }
+    }
+
+    return {
+      title: page.title,
+      icon: page.icon,
+      markdown: serialized,
+      rawBlocks: page.blocks,
+    };
+  }
+
+  async getAiContext(pageId: string, organizationId: string) {
+    const serialized = await this.serializePageContent(pageId, organizationId);
+    
+    return {
+      title: serialized.title,
+      content: serialized.markdown,
+      // Minimal metadata explicitly for AI
+      contextId: pageId,
+      timestamp: new Date().toISOString()
+    };
+  }
+  async translatePage(pageId: string, organizationId: string, targetLanguage: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id: pageId, organizationId },
+      include: {
+        blocks: {
+          orderBy: { position: 'asc' }
+        }
+      }
+    });
+
+    if (!page) {
+      throw AppError.notFound("Page not found");
+    }
+
+    const { modelRouter } = require("../ai/core/modelRouter");
+
+    const translatedBlocks = [];
+
+    for (const block of page.blocks) {
+      const content = block.content as any;
+      const text = content?.text || '';
+
+      if (text && block.type !== 'CODE') {
+        const prompt = `Translate the following text into ${targetLanguage}. Maintain the exact same formatting, tone, and any Markdown links/markup. Return ONLY the translated text.\n\n${text}`;
+        
+        try {
+          const res = await modelRouter.routeCompletion({
+            tier: "FAST",
+            userPrompt: prompt,
+            jsonFormat: false
+          });
+          
+          translatedBlocks.push({
+            ...block,
+            content: {
+              ...content,
+              text: res.data?.trim() || text
+            }
+          });
+        } catch (e) {
+          console.error("Translation failed for block", block.id, e);
+          translatedBlocks.push(block);
+        }
+      } else {
+        translatedBlocks.push(block);
+      }
+    }
+
+    return {
+      title: page.title, // Optionally translate title too
+      blocks: translatedBlocks,
+    };
+  }
+
+  async turnIntoWiki(pageId: string, organizationId: string) {
+    const page = await prisma.workspacePage.findFirst({
+      where: { id: pageId, organizationId }
+    });
+
+    if (!page) {
+      throw AppError.notFound("Page not found");
+    }
+
+    const currentSettings = (page.settings as any) || {};
+
+    return await prisma.workspacePage.update({
+      where: { id: pageId },
+      data: {
+        settings: {
+          ...currentSettings,
+          isWiki: true,
+          wikiConvertedAt: new Date().toISOString()
+        }
+      }
+    });
+  }
 }
 
 export const workspacePageService = new WorkspacePageService();
