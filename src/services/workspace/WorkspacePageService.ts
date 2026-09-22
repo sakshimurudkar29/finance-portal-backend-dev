@@ -106,25 +106,33 @@ export class WorkspacePageService {
    * child pages, and the embedded database (if any).
    */
   async getPageById(id: string, organizationId: string) {
-    const page = await prisma.workspacePage.findFirst({
-      where: { id, organizationId },
-      include: {
-        blocks: { orderBy: { position: "asc" } },
-        children: {
-          where: { isArchived: false },
-          select: { id: true, title: true, icon: true, createdAt: true },
-          orderBy: { createdAt: "asc" },
+    try {
+      const page = await prisma.workspacePage.findFirst({
+        where: { id, organizationId },
+        include: {
+          blocks: { orderBy: { position: "asc" } },
+          children: {
+            where: { isArchived: false },
+            select: { id: true, title: true, icon: true, createdAt: true },
+            orderBy: { createdAt: "asc" },
+          },
+          database: true,
+          createdBy: { select: { id: true, name: true, email: true } },
         },
-        database: true,
-        createdBy: { select: { id: true, name: true, email: true } },
-      },
-    });
+      });
 
-    if (!page) {
-      throw AppError.notFound("Workspace page not found.");
+      if (!page) {
+        throw AppError.notFound("Workspace page not found.");
+      }
+
+      return page;
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      console.error("Database error fetching page details and blocks:", error);
+      throw AppError.internal("A database error occurred while fetching page details.");
     }
-
-    return page;
   }
 
   /**
@@ -135,46 +143,59 @@ export class WorkspacePageService {
    * nested children are loaded recursively up to `maxDepth`.
    */
   async getPageTree(organizationId: string, maxDepth = 3) {
-    // Build a nested include object up to `maxDepth` levels
-    const buildChildrenInclude = (
-      depth: number,
-    ): Prisma.WorkspacePageInclude | undefined => {
-      if (depth <= 0) return undefined;
-      const nested = buildChildrenInclude(depth - 1);
-      return {
-        children: {
-          where: { isArchived: false },
-          select: {
-            id: true,
-            title: true,
-            icon: true,
-            parentId: true,
-            createdAt: true,
-            ...(nested ? { include: nested } : {}),
-          } as Prisma.WorkspacePageSelect,
-          orderBy: { createdAt: "asc" as const },
-        },
+    try {
+      // Build a nested include object up to `maxDepth` levels
+      const buildChildrenInclude = (
+        depth: number,
+      ): Prisma.WorkspacePageInclude | undefined => {
+        if (depth <= 0) return undefined;
+        const nested = buildChildrenInclude(depth - 1);
+        return {
+          children: {
+            where: { isArchived: false },
+            select: {
+              id: true,
+              title: true,
+              icon: true,
+              parentId: true,
+              createdAt: true,
+              ...(nested ? { include: nested } : {}),
+            } as Prisma.WorkspacePageSelect,
+            orderBy: { createdAt: "asc" as const },
+          },
+        };
       };
-    };
 
-    const childrenInclude = buildChildrenInclude(maxDepth);
+      const childrenInclude = buildChildrenInclude(maxDepth);
 
-    return prisma.workspacePage.findMany({
-      where: {
-        organizationId,
-        parentId: null,
-        isArchived: false,
-      },
-      select: {
-        id: true,
-        title: true,
-        icon: true,
-        parentId: true,
-        createdAt: true,
-        ...(childrenInclude ?? {}),
-      },
-      orderBy: { createdAt: "asc" },
-    });
+      return await prisma.workspacePage.findMany({
+        where: {
+          organizationId,
+          parentId: null,
+          isArchived: false,
+        },
+        select: {
+          id: true,
+          title: true,
+          icon: true,
+          parentId: true,
+          createdAt: true,
+          ...(childrenInclude ?? {}),
+        },
+        orderBy: { createdAt: "asc" },
+      });
+    } catch (error: unknown) {
+      // Log the underlying error for server-side observability without
+      // exposing internals to the client or crashing the frontend.
+      const message =
+        error instanceof Error ? error.message : "Unknown database error";
+      console.error(
+        `[WorkspacePageService.getPageTree] Failed to fetch page tree for org="${organizationId}": ${message}`,
+      );
+
+      // Return an empty tree so the sidebar renders gracefully
+      return [];
+    }
   }
 
   /**

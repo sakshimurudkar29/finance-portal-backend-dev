@@ -1,5 +1,7 @@
 import { google } from "googleapis";
 import { prisma } from "../lib/prisma";
+import { CommunicationNotificationAdapter } from "./notification/adapters/communicationNotification.adapter";
+import { logger } from "../shared/logger";
 
 const GMAIL_FOLDER_LABEL_MAP: Record<string, string> = {
   INBOX: "INBOX",
@@ -174,7 +176,7 @@ export async function syncGmailFolder(
       [fromEmail, toEmail].filter((e): e is string => !!e)
     );
 
-    await prisma.email.create({
+    const createdEmail = await prisma.email.create({
       data: {
         organizationId,
         to: toEmail ?? account.emailAddress,
@@ -190,6 +192,22 @@ export async function syncGmailFolder(
         dealId,
       },
     });
+
+    if (isInbound) {
+      try {
+        const senderName = fromRaw ? fromRaw.replace(/<.*>/, "").replace(/"/g, "").trim() : undefined;
+        await CommunicationNotificationAdapter.notifyEmailReceived({
+          organizationId,
+          emailId: createdEmail.id,
+          subject,
+          fromAddress: fromEmail ?? fromRaw ?? "unknown",
+          senderName: senderName || fromEmail || undefined,
+          recipientEmail: toEmail ?? account.emailAddress,
+        });
+      } catch (notifErr: any) {
+        logger.error({ err: notifErr?.message, emailId: createdEmail.id }, "Failed to dispatch email received notification");
+      }
+    }
 
     synced += 1;
   }

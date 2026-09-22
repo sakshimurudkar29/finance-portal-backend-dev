@@ -143,6 +143,24 @@ export class WorkspaceBlockService {
       throw AppError.badRequest("Page is locked and cannot be edited.");
     }
 
+    const blockIds = updates.map((u) => u.id);
+    if (blockIds.length > 0) {
+      const existingBlocks = await prisma.workspaceBlock.findMany({
+        where: {
+          id: { in: blockIds },
+          pageId,
+          organizationId,
+        },
+        select: { id: true },
+      });
+      const validBlockIds = new Set(existingBlocks.map((b) => b.id));
+      for (const id of blockIds) {
+        if (!validBlockIds.has(id)) {
+          throw AppError.notFound(`Block ${id} not found on this page`);
+        }
+      }
+    }
+
     // Execute in transaction
     await prisma.$transaction(
       updates.map((update) =>
