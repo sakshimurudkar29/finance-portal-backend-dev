@@ -127,6 +127,8 @@ const commentIdParamSchema = z.object({
 
 const revisionIdParamSchema = z.object({
   revisionId: z.string().cuid("Invalid revision ID"),
+});
+
 // Day 5 — Global Search schema
 const searchQuerySchema = z.object({
   q: z.string().min(1, "Search query is required").max(500),
