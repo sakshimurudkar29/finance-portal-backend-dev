@@ -90,6 +90,34 @@ const importCommitSchema = z.object({
   rows: z.array(z.any()),
 });
 
+// Day 2 — Page Settings, Analytics, Comments
+const updateSettingsSchema = z.object({
+  settings: z.any().optional(),
+  isLocked: z.boolean().optional(),
+});
+
+const analyticsEventSchema = z.object({
+  eventType: z.string().min(1),
+});
+
+const createCommentSchema = z.object({
+  content: z.string().min(1, "Content is required"),
+  blockId: z.string().cuid("Invalid block ID").optional().nullable(),
+});
+
+const updateCommentSchema = z.object({
+  content: z.string().min(1).optional(),
+  resolvedAt: z.union([z.string().datetime(), z.null()]).optional(),
+});
+
+const commentIdParamSchema = z.object({
+  commentId: z.string().cuid("Invalid comment ID"),
+});
+
+const revisionIdParamSchema = z.object({
+  revisionId: z.string().cuid("Invalid revision ID"),
+});
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -608,6 +636,322 @@ workspaceRouter.delete("/pages/:pageId/blocks/:blockId", async (req, res, next) 
       req.user!.organizationId!
     );
     res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Day 2 — Settings, Revisions, Analytics, Comments
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/settings:
+ *   patch:
+ *     tags:
+ *       - Workspace
+ *     summary: Update page settings and lock status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/pages/:id/settings", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = updateSettingsSchema.parse(req.body);
+    const page = await workspacePageService.updateSettings(
+      id,
+      body,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/analytics:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Record an analytics event for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:id/analytics", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = analyticsEventSchema.parse(req.body);
+    const { workspaceAnalyticsService } = await import("../services/workspace/WorkspaceAnalyticsService");
+    const result = await workspaceAnalyticsService.recordEvent(
+      id,
+      req.user!.userId,
+      req.user!.organizationId!,
+      body.eventType
+    );
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/analytics:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get aggregated analytics for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/analytics", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceAnalyticsService } = await import("../services/workspace/WorkspaceAnalyticsService");
+    const result = await workspaceAnalyticsService.getAnalytics(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/revisions:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get all revisions for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/revisions", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceRevisionService } = await import("../services/workspace/WorkspaceRevisionService");
+    const result = await workspaceRevisionService.getRevisions(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/restore-revision:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Restore a page from a revision
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/restore-revision", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = revisionIdParamSchema.parse(req.body); // e.g. { revisionId: "..." }
+    const { workspaceRevisionService } = await import("../services/workspace/WorkspaceRevisionService");
+    const result = await workspaceRevisionService.restoreRevision(
+      id,
+      body.revisionId,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/comments:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Create a comment on a page or block
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:id/comments", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = createCommentSchema.parse(req.body);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.createComment(
+      id,
+      body.blockId,
+      body.content,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/comments:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get comments for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/comments", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.getComments(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/comments/{commentId}:
+ *   patch:
+ *     tags:
+ *       - Workspace
+ *     summary: Update a comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/comments/:commentId", async (req, res, next) => {
+  try {
+    const { commentId } = commentIdParamSchema.parse(req.params);
+    const body = updateCommentSchema.parse(req.body);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.updateComment(
+      commentId,
+      body,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/comments/{commentId}:
+ *   delete:
+ *     tags:
+ *       - Workspace
+ *     summary: Delete a comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.delete("/comments/:commentId", async (req, res, next) => {
+  try {
+    const { commentId } = commentIdParamSchema.parse(req.params);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.deleteComment(
+      commentId,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
