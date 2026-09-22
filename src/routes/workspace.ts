@@ -101,6 +101,15 @@ const importCommitSchema = z.object({
   rows: z.array(z.any()),
 });
 
+const pageImportSchema = z.object({
+  content: z.string().min(1, "Content must not be empty"),
+  format: z.enum(["markdown", "html", "text", "csv"]).default("text"),
+});
+
+const translatePageSchema = z.object({
+  targetLanguage: z.string().min(2, "Target language is required"),
+});
+
 // Day 2 — Page Settings, Analytics, Comments
 const updateSettingsSchema = z.object({
   settings: z.any().optional(),
@@ -1567,6 +1576,232 @@ workspaceRouter.delete("/databases/rows/:rowId", async (req, res, next) => {
  *       401:
  *         description: Unauthorized
  */
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/preview:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Preview page content import
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/import/preview", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    // Basic permissions check
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.previewPageImport(content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/commit:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Commit page content import
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/import/commit", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.commitPageImport(id, user.organizationId, content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/content:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get serialized page content
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.get("/pages/:id/content", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.serializePageContent(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/ai-context:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get AI-ready page context
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.get("/pages/:id/ai-context", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.getAiContext(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/translate:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Translate page content
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/translate", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { targetLanguage } = translatePageSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to translate this page"));
+    }
+
+    const result = await workspacePageService.translatePage(id, user.organizationId, targetLanguage);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/wiki:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Convert page to wiki
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/wiki", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to convert this page to a wiki"));
+    }
+
+    const result = await workspacePageService.turnIntoWiki(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, next) => {
   try {
     const user = req.user;
