@@ -18,7 +18,7 @@ import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabas
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
 import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
 import { workspaceAssignmentService } from "../services/workspace/WorkspaceAssignmentService";
-import { assignPageAsTaskSchema } from "../validators/workspaceAssignment.validator";
+import { assignPageAsTaskSchema, reassignTaskSchema, bulkAssignTasksSchema, importTasksFromCsvSchema } from "../validators/workspaceAssignment.validator";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -375,7 +375,8 @@ workspaceRouter.get("/assignable-scopes", requireAuth, async (req, res, next) =>
       throw AppError.unauthorized("Authentication and organization context required");
     }
     const scopes = await workspaceAssignmentService.getAssignableScopes(
-      req.user.organizationId
+      req.user.organizationId,
+      req.user
     );
     res.json({ success: true, data: scopes });
   } catch (err) {
@@ -453,6 +454,84 @@ workspaceRouter.post("/pages/:id/assign-as-task", requireAuth, async (req, res, 
       req.user
     );
 
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/{id}/reassign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Reassign an existing task preserving assignment history
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const taskId = req.params.id;
+    const body = reassignTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.reassignTask(
+      {
+        ...body,
+        taskId,
+      },
+      req.user
+    );
+
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/bulk-assign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Bulk assign tasks using unified assignment engine
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = bulkAssignTasksSchema.parse(req.body);
+    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/import-csv:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Import CSV task rows through assignment service enforcing RBAC
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = importTasksFromCsvSchema.parse(req.body);
+    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
@@ -1690,6 +1769,84 @@ workspaceRouter.post("/pages/:id/duplicate", requireAuth, async (req, res, next)
   }
 });
 
+/**
+ * @openapi
+ * /workspace/tasks/{id}/reassign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Reassign an existing task preserving assignment history
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const taskId = req.params.id;
+    const body = reassignTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.reassignTask(
+      {
+        ...body,
+        taskId,
+      },
+      req.user
+    );
+
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/bulk-assign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Bulk assign tasks using unified assignment engine
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = bulkAssignTasksSchema.parse(req.body);
+    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/import-csv:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Import CSV task rows through assignment service enforcing RBAC
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = importTasksFromCsvSchema.parse(req.body);
+    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Day 5 — Global Search
 
 /**
@@ -1826,3 +1983,4 @@ workspaceRouter.get("/search", async (req, res, next) => {
     return next(err);
   }
 });
+
