@@ -5536,15 +5536,6 @@ leadsRouter.post("/:id/enrichment/override", async (req: Request, res: Response,
   }
 });
 
-leadsRouter.post("/:id/qualify", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    if (!id || id.length < 5) {
-      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
-    }
-    const result = await aiQualificationService.qualifyLead({ id });
-    return res.status(200).json(result);
-  } catch (err) { return next(err); } });
 /**
  * @openapi
  * /leads/{id}/qualify:

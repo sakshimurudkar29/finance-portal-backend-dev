@@ -416,6 +416,46 @@ export class SequenceEngineService {
   }
 
   /**
+   * Inspects execution logs for a sequence across its enrollments
+   */
+  static async listSequenceExecutions(
+    sequenceId: string,
+    organizationId: string,
+    filter: { limit?: number; offset?: number; status?: SequenceExecutionStatus } = {}
+  ) {
+    const sequence = await prisma.sequence.findFirst({
+      where: { id: sequenceId, organizationId },
+    });
+    if (!sequence) throw new Error(`Sequence with ID ${sequenceId} not found`);
+
+    const where: any = {
+      organizationId,
+      enrollment: { sequenceId },
+    };
+    if (filter.status) where.status = filter.status;
+
+    const [items, total] = await Promise.all([
+      prisma.sequenceExecutionLog.findMany({
+        where,
+        take: filter.limit || 50,
+        skip: filter.offset || 0,
+        orderBy: { scheduledAt: "desc" },
+        include: {
+          enrollment: {
+            select: { id: true, targetEntityType: true, targetEntityId: true, status: true },
+          },
+          step: {
+            select: { id: true, stepOrder: true, stepType: true, name: true },
+          },
+        },
+      }),
+      prisma.sequenceExecutionLog.count({ where }),
+    ]);
+
+    return { items, total };
+  }
+
+  /**
    * Worker-Safe Tick Processor: Claims and executes due sequence steps idempotently
    */
   static async processSequenceTick(organizationId?: string, batchSize: number = 25) {
@@ -544,7 +584,11 @@ export class SequenceEngineService {
 
     // Execute step logic based on stepType
     let executionOutput: any = {};
-    let nextStepOrder: number | null = currentStep.stepOrder + 1;
+    let nextStepOrder: number | null = (currentStep.config as any)?.nextStepOrder !== undefined
+      ? (currentStep.config as any).nextStepOrder
+      : (currentStep.config as any)?.isTerminal
+      ? null
+      : currentStep.stepOrder + 1;
     let delayMinutesUntilNext = 0;
 
     switch (currentStep.stepType) {
@@ -556,14 +600,36 @@ export class SequenceEngineService {
       }
 
       case "BRANCH_CONDITION": {
+        const conditionConfig = (currentStep.config as any)?.condition || currentStep.config;
         const branchEval = await this.evaluateBranchCondition(
           enrollment.organizationId,
           enrollment.targetEntityType,
           enrollment.targetEntityId,
-          (currentStep.config as any)?.condition
+          conditionConfig
         );
         executionOutput = branchEval;
-        nextStepOrder = branchEval.matched ? branchEval.trueStepOrder : branchEval.falseStepOrder;
+
+        if (branchEval.missingCondition) {
+          throw new Error("Missing condition configuration in BRANCH_CONDITION step");
+        }
+
+        const targetBranch = branchEval.matched ? branchEval.trueStepOrder : branchEval.falseStepOrder;
+
+        if (targetBranch === null || targetBranch === undefined) {
+          throw new Error(
+            `Invalid branch target: No target step defined for condition outcome (matched=${branchEval.matched})`
+          );
+        }
+
+        const parsedTarget = Number(targetBranch);
+        if (isNaN(parsedTarget) || parsedTarget <= 0 || !steps.some((s: any) => s.stepOrder === parsedTarget)) {
+          throw new Error(
+            `Invalid branch target: Step order ${targetBranch} is outside the sequence bounds`
+          );
+        }
+
+        nextStepOrder = parsedTarget;
+        executionOutput.selectedBranch = nextStepOrder;
         break;
       }
 
@@ -683,8 +749,14 @@ export class SequenceEngineService {
     targetEntityId: string,
     conditionConfig?: any
   ) {
-    if (!conditionConfig) {
-      return { matched: true, trueStepOrder: null, falseStepOrder: null };
+    if (!conditionConfig || !conditionConfig.field || !conditionConfig.operator) {
+      return {
+        matched: false,
+        missingCondition: true,
+        reason: "Condition configuration missing or incomplete",
+        trueStepOrder: null,
+        falseStepOrder: null,
+      };
     }
 
     const { field, operator, value, trueStepOrder, falseStepOrder } = conditionConfig;
@@ -730,8 +802,8 @@ export class SequenceEngineService {
       field,
       entityVal,
       expectedVal: value,
-      trueStepOrder: trueStepOrder || null,
-      falseStepOrder: falseStepOrder || null,
+      trueStepOrder: trueStepOrder !== undefined ? trueStepOrder : null,
+      falseStepOrder: falseStepOrder !== undefined ? falseStepOrder : null,
     };
   }
 

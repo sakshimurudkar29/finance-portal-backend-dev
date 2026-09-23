@@ -216,94 +216,94 @@ model Organization {
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
-  agents                  Agent[]
-  toolPolicies            ToolPolicy[]
-  agentApprovals          AgentApprovalRequest[]
-  executionLedgers        AgentExecutionLedger[]
-  agentMemories           AgentMemory[]
-  automationWorkflows     AutomationWorkflow[]
-  activities              Activity[]
-  auditLogs               AuditLog[]
-  calls                   Call[]
-  campaigns               Campaign[]
-  employees               Employee[]
-  shifts                  Shift[]
-  inventories             Inventory[]
-  knowledgeCategories     KnowledgeCategory[]
-  knowledgeArticles       Knowledge[]
-  chatSessions            ChatSession[]
-  companies               Company[]
-  contacts                Contact[]
-  dashboardLayouts        DashboardLayout[]
-  deals                   Deal[]
-  dealActivities          DealActivity[]
-  pipelines               Pipeline[]
-  dealHealthRecords       DealHealth[]
-  dealRisks               DealRisk[]
-  dealRiskDetectorConfigs DealRiskDetectorConfig[]
+  agents                      Agent[]
+  toolPolicies                ToolPolicy[]
+  agentApprovals              AgentApprovalRequest[]
+  executionLedgers            AgentExecutionLedger[]
+  agentMemories               AgentMemory[]
+  automationWorkflows         AutomationWorkflow[]
+  activities                  Activity[]
+  auditLogs                   AuditLog[]
+  calls                       Call[]
+  campaigns                   Campaign[]
+  employees                   Employee[]
+  shifts                      Shift[]
+  inventories                 Inventory[]
+  knowledgeCategories         KnowledgeCategory[]
+  knowledgeArticles           Knowledge[]
+  chatSessions                ChatSession[]
+  companies                   Company[]
+  contacts                    Contact[]
+  dashboardLayouts            DashboardLayout[]
+  deals                       Deal[]
+  dealActivities              DealActivity[]
+  pipelines                   Pipeline[]
+  dealHealthRecords           DealHealth[]
+  dealRisks                   DealRisk[]
+  dealRiskDetectorConfigs     DealRiskDetectorConfig[]
   dealWinProbabilitySnapshots DealWinProbabilitySnapshot[]
-  dealPredictionEvaluations  DealPredictionEvaluation[]
-  dealForecastSnapshots   DealForecastSnapshot[]
-  exchangeRates           OrganizationExchangeRate[]
-  legalEntities           LegalEntity[]
-  dealSharedOwners        DealSharedOwner[]
-  dealNbaProposals        DealNbaProposal[]
-  emails                 Email[]
-  emailTemplates         EmailTemplate[]
-  whatsAppTemplates      WhatsAppTemplate[]
-  campaignTemplates      CampaignTemplate[]
-  expenses               Expense[]
-  fileUploads            FileUpload[]
-  financeExpenses        FinanceExpense[]
-  invoices               Invoice[]
-  leads                  Lead[]
-  leadSignals            LeadSignal[]
-  scoringConfigs         OrgScoringConfig[]
-  scoreDimensions        ScoreDimension[]
-  leadScoreSnapshots     LeadScoreSnapshot[]
-  notifications          Notification[]
-  notificationEvents     NotificationEvent[]
-  notificationRules      NotificationRule[]
-  notificationPreferences NotificationPreference[]
-  notes                  Note[]
-  userSettings           UserSetting[]
-  emailAccounts          EmailAccount[]
-  scheduledEmails        ScheduledEmail[]
-  reminders              Reminder[]
-  leadFollowUps          LeadFollowUp[]
-  marketing              MarketingSpend[]
-  meetings               Meeting[]
-  teamMessages           TeamMessage[]
-  projects               Project[]
-  clients                Client[]
-  members                OrganizationMembership[]
-  refreshTokens          RefreshToken[]
-  revenues               Revenue[]
-  savedFilters           SavedFilter[]
-  tasks                  Task[]
-  users                  User[]
-  whatsAppConversations  WhatsAppConversation[]
-  assignmentRules        LeadAssignmentRule[]
-  leadImportJobs         LeadImportJob[]          @relation("OrganizationLeadImports")
-  leadAssignmentHistory  LeadAssignmentHistory[]
-  customerGraphNodes     CustomerGraphNode[]
-  customerGraphEdges     CustomerGraphEdge[]
-  products               Product[]
-  subscriptions          Subscription[]
-  interactions           Interaction[]
-  aiActions              AIAction[]
-  AnalysisSession        AnalysisSession[]
-  integrations           Integration[]
-  integrationCredentials IntegrationCredential[]
-  integrationMappings    IntegrationMapping[]
-  syncRuns               SyncRun[]
-  syncErrors             SyncError[]
-  syncCursors            SyncCursor[]
-  webhookEvents          WebhookEvent[]
-  customerTimelineEvents CustomerTimelineEvent[]  @relation("OrganizationCustomerTimelineEvents")
-  customers              Customer[]
-  customerMergeAudits    CustomerMergeAudit[]
-  crmUpdateProposals     CrmUpdateProposal[]
+  dealPredictionEvaluations   DealPredictionEvaluation[]
+  dealForecastSnapshots       DealForecastSnapshot[]
+  exchangeRates               OrganizationExchangeRate[]
+  legalEntities               LegalEntity[]
+  dealSharedOwners            DealSharedOwner[]
+  dealNbaProposals            DealNbaProposal[]
+  emails                      Email[]
+  emailTemplates              EmailTemplate[]
+  whatsAppTemplates           WhatsAppTemplate[]
+  campaignTemplates           CampaignTemplate[]
+  expenses                    Expense[]
+  fileUploads                 FileUpload[]
+  financeExpenses             FinanceExpense[]
+  invoices                    Invoice[]
+  leads                       Lead[]
+  leadSignals                 LeadSignal[]
+  scoringConfigs              OrgScoringConfig[]
+  scoreDimensions             ScoreDimension[]
+  leadScoreSnapshots          LeadScoreSnapshot[]
+  notifications               Notification[]
+  notificationEvents          NotificationEvent[]
+  notificationRules           NotificationRule[]
+  notificationPreferences     NotificationPreference[]
+  notes                       Note[]
+  userSettings                UserSetting[]
+  emailAccounts               EmailAccount[]
+  scheduledEmails             ScheduledEmail[]
+  reminders                   Reminder[]
+  leadFollowUps               LeadFollowUp[]
+  marketing                   MarketingSpend[]
+  meetings                    Meeting[]
+  teamMessages                TeamMessage[]
+  projects                    Project[]
+  clients                     Client[]
+  members                     OrganizationMembership[]
+  refreshTokens               RefreshToken[]
+  revenues                    Revenue[]
+  savedFilters                SavedFilter[]
+  tasks                       Task[]
+  users                       User[]
+  whatsAppConversations       WhatsAppConversation[]
+  assignmentRules             LeadAssignmentRule[]
+  leadImportJobs              LeadImportJob[]              @relation("OrganizationLeadImports")
+  leadAssignmentHistory       LeadAssignmentHistory[]
+  customerGraphNodes          CustomerGraphNode[]
+  customerGraphEdges          CustomerGraphEdge[]
+  products                    Product[]
+  subscriptions               Subscription[]
+  interactions                Interaction[]
+  aiActions                   AIAction[]
+  AnalysisSession             AnalysisSession[]
+  integrations                Integration[]
+  integrationCredentials      IntegrationCredential[]
+  integrationMappings         IntegrationMapping[]
+  syncRuns                    SyncRun[]
+  syncErrors                  SyncError[]
+  syncCursors                 SyncCursor[]
+  webhookEvents               WebhookEvent[]
+  customerTimelineEvents      CustomerTimelineEvent[]      @relation("OrganizationCustomerTimelineEvents")
+  customers                   Customer[]
+  customerMergeAudits         CustomerMergeAudit[]
+  crmUpdateProposals          CrmUpdateProposal[]
 
   // ── Workspace MVP ──
   workspacePages           WorkspacePage[]
@@ -320,7 +320,7 @@ model Organization {
   leadEnrichmentFields     LeadEnrichmentField[]
   leadQualifications       LeadQualification[]
   capturedActivities       CapturedActivity[]
-  activityManualReviews   ActivityManualReview[]
+  activityManualReviews    ActivityManualReview[]
   meetingIntelligences     MeetingIntelligence[]
   attachments              Attachment[]
   crmApprovalRules         CrmApprovalRule[]
@@ -362,13 +362,13 @@ model Company {
   accountNumber     String?
   ifscCode          String?
 
-  organizationId String
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contacts       Contact[]
-  Deal           Deal[]
-  customers      Customer[]
+  organizationId     String
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contacts           Contact[]
+  Deal               Deal[]
+  customers          Customer[]
   capturedActivities CapturedActivity[]
 
   @@index([organizationId])
@@ -421,77 +421,77 @@ model User {
   country      String?
   pinCode      String?
 
-  isActive                      Boolean                   @default(true)
-  isSuspended                   Boolean                   @default(false)
-  isOffline                     Boolean                   @default(false)
-  createdAt                     DateTime                  @default(now())
-  updatedAt                     DateTime                  @updatedAt
-  roleId                        String
-  organizationId                String?
-  activities                    Activity[]                @relation("UserActivities")
-  auditLogs                     AuditLog[]
-  chatSessions                  ChatSession[]
-  assignedDeals                 Deal[]
-  dealAssignmentsBy             DealAssignment[]          @relation("DealAssignedBy")
-  dealAssignmentsTo             DealAssignment[]          @relation("DealAssignedTo")
-  dealNotes                     DealNote[]
-  sentEmails                    Email[]
-  employee                      Employee?
-  fileUploads                   FileUpload[]
-  submittedExpenses             FinanceExpense[]
-  assignedLeads                 Lead[]                    @relation("LeadAssignedTo")
-  leadActivities                LeadActivity[]            @relation("LeadActivityCreatedBy")
-  leadAssignments               LeadAssignment[]          @relation("LeadAssignmentAssignedBy")
-  assignedLeadAssignments       LeadAssignment[]          @relation("LeadAssignmentAssignedTo")
-  assignmentHistoryAssigned     LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedTo")
-  assignmentHistoryCreated      LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedBy")
-  createdLeadNotes              LeadNote[]                @relation("LeadNoteCreatedBy")
-  memberships                   OrganizationMembership[]
-  dashboardLayouts              DashboardLayout[]
-  projectMemberships            ProjectMember[]
-  sentTeamMessages              TeamMessage[]             @relation("TeamMessageSender")
-  receivedTeamMessages          TeamMessage[]             @relation("TeamMessageReceiver")
-  refreshTokens                 RefreshToken[]
-  savedLeadFilters              SavedFilter[]
-  assignedTasks                 Task[]                    @relation("TaskAssignedTo")
-  taskComments                  TaskComment[]             @relation("TaskCommentAuthor")
-  taskActivities                TaskActivity[]            @relation("TaskActivityActor")
-  assignedWhatsAppConversations WhatsAppConversation[]    @relation("WhatsAppAssignedTo")
-  createdCalls                  Call[]                    @relation("CallCreatedBy")
-  createdCallNotes              CallNote[]                @relation("CallNoteCreatedBy")
-  organization                  Organization?             @relation(fields: [organizationId], references: [id])
-  role                          Role                      @relation(fields: [roleId], references: [id])
-  createdLeadImports            LeadImportJob[]           @relation("LeadImportCreatedBy")
-  notifications                 Notification[]            @relation("UserNotifications")
-  notificationPreferences       NotificationPreference[]
-  emailAccounts                 EmailAccount[]
-  remindersCreated              Reminder[]                @relation("ReminderCreatedBy")
-  remindersAssigned             Reminder[]                @relation("ReminderAssignedTo")
-  leadFollowUpsCreated          LeadFollowUp[]            @relation("LeadFollowUpCreatedBy")
-  leadFollowUpsAssigned         LeadFollowUp[]            @relation("LeadFollowUpAssignedTo")
-  notes                         Note[]
-  settings                      UserSetting[]
-  AnalysisSession               AnalysisSession[]
-  ownedCustomers                Customer[]                @relation("CustomerOwner")
-  customerMergeAudits           CustomerMergeAudit[]      @relation("CustomerMergeAudits")
-  reviewedProposals             CrmUpdateProposal[]       @relation("ProposalReviewedBy")
-  appliedProposals              CrmUpdateProposal[]       @relation("ProposalAppliedBy")
-  overriddenEnrichmentFields    CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
-  overriddenLeadEnrichmentFields LeadEnrichmentField[] @relation("LeadEnrichmentFieldOverrides")
-  overriddenLeadQualifications   LeadQualification[]   @relation("LeadQualificationOverrides")
+  isActive                       Boolean                   @default(true)
+  isSuspended                    Boolean                   @default(false)
+  isOffline                      Boolean                   @default(false)
+  createdAt                      DateTime                  @default(now())
+  updatedAt                      DateTime                  @updatedAt
+  roleId                         String
+  organizationId                 String?
+  activities                     Activity[]                @relation("UserActivities")
+  auditLogs                      AuditLog[]
+  chatSessions                   ChatSession[]
+  assignedDeals                  Deal[]
+  dealAssignmentsBy              DealAssignment[]          @relation("DealAssignedBy")
+  dealAssignmentsTo              DealAssignment[]          @relation("DealAssignedTo")
+  dealNotes                      DealNote[]
+  sentEmails                     Email[]
+  employee                       Employee?
+  fileUploads                    FileUpload[]
+  submittedExpenses              FinanceExpense[]
+  assignedLeads                  Lead[]                    @relation("LeadAssignedTo")
+  leadActivities                 LeadActivity[]            @relation("LeadActivityCreatedBy")
+  leadAssignments                LeadAssignment[]          @relation("LeadAssignmentAssignedBy")
+  assignedLeadAssignments        LeadAssignment[]          @relation("LeadAssignmentAssignedTo")
+  assignmentHistoryAssigned      LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedTo")
+  assignmentHistoryCreated       LeadAssignmentHistory[]   @relation("AssignmentHistoryAssignedBy")
+  createdLeadNotes               LeadNote[]                @relation("LeadNoteCreatedBy")
+  memberships                    OrganizationMembership[]
+  dashboardLayouts               DashboardLayout[]
+  projectMemberships             ProjectMember[]
+  sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
+  receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
+  refreshTokens                  RefreshToken[]
+  savedLeadFilters               SavedFilter[]
+  assignedTasks                  Task[]                    @relation("TaskAssignedTo")
+  taskComments                   TaskComment[]             @relation("TaskCommentAuthor")
+  taskActivities                 TaskActivity[]            @relation("TaskActivityActor")
+  assignedWhatsAppConversations  WhatsAppConversation[]    @relation("WhatsAppAssignedTo")
+  createdCalls                   Call[]                    @relation("CallCreatedBy")
+  createdCallNotes               CallNote[]                @relation("CallNoteCreatedBy")
+  organization                   Organization?             @relation(fields: [organizationId], references: [id])
+  role                           Role                      @relation(fields: [roleId], references: [id])
+  createdLeadImports             LeadImportJob[]           @relation("LeadImportCreatedBy")
+  notifications                  Notification[]            @relation("UserNotifications")
+  notificationPreferences        NotificationPreference[]
+  emailAccounts                  EmailAccount[]
+  remindersCreated               Reminder[]                @relation("ReminderCreatedBy")
+  remindersAssigned              Reminder[]                @relation("ReminderAssignedTo")
+  leadFollowUpsCreated           LeadFollowUp[]            @relation("LeadFollowUpCreatedBy")
+  leadFollowUpsAssigned          LeadFollowUp[]            @relation("LeadFollowUpAssignedTo")
+  notes                          Note[]
+  settings                       UserSetting[]
+  AnalysisSession                AnalysisSession[]
+  ownedCustomers                 Customer[]                @relation("CustomerOwner")
+  customerMergeAudits            CustomerMergeAudit[]      @relation("CustomerMergeAudits")
+  reviewedProposals              CrmUpdateProposal[]       @relation("ProposalReviewedBy")
+  appliedProposals               CrmUpdateProposal[]       @relation("ProposalAppliedBy")
+  overriddenEnrichmentFields     CustomerEnrichmentField[] @relation("EnrichmentFieldOverrides")
+  overriddenLeadEnrichmentFields LeadEnrichmentField[]     @relation("LeadEnrichmentFieldOverrides")
+  overriddenLeadQualifications   LeadQualification[]       @relation("LeadQualificationOverrides")
 
   // ── Workspace MVP & Agent Registry ──
-  createdWorkspacePages WorkspacePage[]        @relation("WorkspacePageCreatedBy")
-  workspaceComments     WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
-  createdAgents         Agent[]                @relation("CreatedAgents")
-  createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
-  pageRevisions         PageRevision[]         @relation("PageRevisionEditedBy")
-  pagePermissions       PagePermission[]       @relation("PagePermissionUser")
-  pageAnalytics         PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
-  requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
-  decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
-  initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
-  agentMemories         AgentMemory[]          @relation("UserAgentMemories")
+  createdWorkspacePages         WorkspacePage[]        @relation("WorkspacePageCreatedBy")
+  workspaceComments             WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
+  createdAgents                 Agent[]                @relation("CreatedAgents")
+  createdAgentVersions          AgentVersion[]         @relation("CreatedAgentVersions")
+  pageRevisions                 PageRevision[]         @relation("PageRevisionEditedBy")
+  pagePermissions               PagePermission[]       @relation("PagePermissionUser")
+  pageAnalytics                 PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
+  requestedApprovals            AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals              AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions           AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories                 AgentMemory[]          @relation("UserAgentMemories")
   attachmentsCreated            Attachment[]           @relation("AttachmentCreatedBy")
   reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
   dealSharedOwners              DealSharedOwner[]
@@ -645,23 +645,23 @@ model Deal {
   pipelineStageId String?
   pipelineStage   PipelineStage? @relation(fields: [pipelineStageId], references: [id], onDelete: SetNull)
 
-  health         DealHealth?
-  risks          DealRisk[]
+  health                  DealHealth?
+  risks                   DealRisk[]
   winProbabilitySnapshots DealWinProbabilitySnapshot[]
 
   // Enterprise Opportunity Support (BE-2 Day 5)
-  opportunityType        OpportunityType       @default(NEW_BUSINESS)
+  opportunityType        OpportunityType   @default(NEW_BUSINESS)
   region                 String?
   legalEntityId          String?
-  legalEntity            LegalEntity?          @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
-  channelType            ChannelType           @default(DIRECT)
+  legalEntity            LegalEntity?      @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  channelType            ChannelType       @default(DIRECT)
   partnerId              String?
   partnerName            String?
-  partnerSplitPercentage Float                 @default(0.0)
+  partnerSplitPercentage Float             @default(0.0)
   parentSubscriptionId   String?
-  parentSubscription     Subscription?         @relation(fields: [parentSubscriptionId], references: [id], onDelete: SetNull)
+  parentSubscription     Subscription?     @relation(fields: [parentSubscriptionId], references: [id], onDelete: SetNull)
   productId              String?
-  product                Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  product                Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
   sharedOwners           DealSharedOwner[]
   nbaProposals           DealNbaProposal[]
 
@@ -927,20 +927,20 @@ model DealRiskDetectorConfig {
 }
 
 model DealWinProbabilitySnapshot {
-  id                  String       @id @default(cuid())
+  id                  String   @id @default(cuid())
   dealId              String
   organizationId      String
   probability         Float
   confidence          Float
-  modelVersion        String       @default("1.0.0")
-  predictionTimestamp DateTime     @default(now())
-  evidenceTimestamp   DateTime     @default(now())
+  modelVersion        String   @default("1.0.0")
+  predictionTimestamp DateTime @default(now())
+  evidenceTimestamp   DateTime @default(now())
   features            Json
   metadata            Json?
-  createdAt           DateTime     @default(now())
+  createdAt           DateTime @default(now())
 
-  deal                Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
-  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deal         Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([dealId])
   @@index([organizationId])
@@ -949,19 +949,19 @@ model DealWinProbabilitySnapshot {
 }
 
 model DealPredictionEvaluation {
-  id                String       @id @default(cuid())
-  organizationId    String
-  modelVersion      String       @default("1.0.0")
-  evaluatedAt       DateTime     @default(now())
-  sampleSize        Int
-  actualWinRate     Float
-  predictedWinRate  Float
-  brierScore        Float
-  calibrationError  Float
-  metrics           Json
-  createdAt         DateTime     @default(now())
+  id               String   @id @default(cuid())
+  organizationId   String
+  modelVersion     String   @default("1.0.0")
+  evaluatedAt      DateTime @default(now())
+  sampleSize       Int
+  actualWinRate    Float
+  predictedWinRate Float
+  brierScore       Float
+  calibrationError Float
+  metrics          Json
+  createdAt        DateTime @default(now())
 
-  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([organizationId, modelVersion])
@@ -969,9 +969,9 @@ model DealPredictionEvaluation {
 }
 
 model DealForecastSnapshot {
-  id                   String       @id @default(cuid())
+  id                   String   @id @default(cuid())
   organizationId       String
-  reportingCurrency    String       @default("USD")
+  reportingCurrency    String   @default("USD")
   commitAmount         Float
   commitCount          Int
   bestCaseAmount       Float
@@ -981,29 +981,29 @@ model DealForecastSnapshot {
   totalDealsCount      Int
   totalConvertedAmount Float
   exchangeRates        Json
-  ratesTimestamp       DateTime     @default(now())
+  ratesTimestamp       DateTime @default(now())
   categoryBreakdown    Json
-  rulesVersion         String       @default("1.0.0")
-  snapshotTimestamp    DateTime     @default(now())
-  createdAt            DateTime     @default(now())
+  rulesVersion         String   @default("1.0.0")
+  snapshotTimestamp    DateTime @default(now())
+  createdAt            DateTime @default(now())
 
-  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([organizationId, snapshotTimestamp])
 }
 
 model OrganizationExchangeRate {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   organizationId String
   sourceCurrency String
   targetCurrency String
   rate           Float
-  effectiveDate  DateTime     @default(now())
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  effectiveDate  DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, sourceCurrency, targetCurrency])
   @@index([organizationId])
@@ -1042,18 +1042,18 @@ enum NbaProposalStatus {
 }
 
 model LegalEntity {
-  id                 String       @id @default(cuid())
+  id                 String   @id @default(cuid())
   organizationId     String
   name               String
   code               String
   country            String
   registrationNumber String?
-  isActive           Boolean      @default(true)
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  deals              Deal[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deals        Deal[]
 
   @@unique([organizationId, code])
   @@index([organizationId])
@@ -1061,18 +1061,18 @@ model LegalEntity {
 }
 
 model DealSharedOwner {
-  id              String       @id @default(cuid())
+  id              String   @id @default(cuid())
   dealId          String
   organizationId  String
   userId          String
-  role            String       @default("CO_OWNER")
-  splitPercentage Float        @default(0.0)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  role            String   @default("CO_OWNER")
+  splitPercentage Float    @default(0.0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  deal            Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deal         Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([dealId])
   @@index([organizationId])
@@ -1099,8 +1099,8 @@ model DealNbaProposal {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
-  deal               Deal              @relation(fields: [dealId], references: [id], onDelete: Cascade)
-  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deal         Deal         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([dealId])
   @@index([organizationId])
@@ -2321,8 +2321,8 @@ model Meeting {
   reminders            MeetingReminder[]
   meetingAttendees     MeetingAttendee[]
   meetingIntelligences MeetingIntelligence[]
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   @@index([organizationId])
   @@index([startTime])
@@ -2732,18 +2732,18 @@ model NotificationEvent {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  eventType      String       // e.g. LEAD.ASSIGNED, DEAL.WON, PAYMENT.FAILED
-  aggregateType  String       // LEAD | DEAL | TASK | INVOICE | PAYMENT | SYSTEM
+  eventType      String // e.g. LEAD.ASSIGNED, DEAL.WON, PAYMENT.FAILED
+  aggregateType  String // LEAD | DEAL | TASK | INVOICE | PAYMENT | SYSTEM
   aggregateId    String
   actorId        String?
   payload        Json
   idempotencyKey String
-  status         String       @default("PENDING") // PENDING | PROCESSED | FAILED
+  status         String    @default("PENDING") // PENDING | PROCESSED | FAILED
   error          String?
   processedAt    DateTime?
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime  @default(now())
 
-  notifications  Notification[]
+  notifications Notification[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, eventType])
@@ -2756,14 +2756,14 @@ model NotificationRule {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  name           String
-  eventType      String
-  conditions     Json         // e.g. { "minAmount": 10000, "suppressSelfAction": true }
-  actions        Json         // e.g. { "notifyRoles": ["ADMIN"], "priority": "high", "channels": ["inApp", "email"] }
-  enabled        Boolean      @default(true)
-  priority       Int          @default(0)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  name       String
+  eventType  String
+  conditions Json // e.g. { "minAmount": 10000, "suppressSelfAction": true }
+  actions    Json // e.g. { "notifyRoles": ["ADMIN"], "priority": "high", "channels": ["inApp", "email"] }
+  enabled    Boolean  @default(true)
+  priority   Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   @@index([organizationId, enabled])
   @@index([organizationId, eventType])
@@ -2771,20 +2771,20 @@ model NotificationRule {
 }
 
 model NotificationPreference {
-  id                String       @id @default(cuid())
-  organizationId    String
-  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  userId            String
-  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  category          String       // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
-  channels          Json         // { "inApp": true, "email": false, "push": false, "whatsapp": false }
-  quietHoursStart   String?      // "22:00"
-  quietHoursEnd     String?      // "07:00"
-  dnd               Boolean      @default(false)
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  category        String // LEAD | DEAL | TASK | WHATSAPP | EMAIL | CALL | CALENDAR | PAYMENT | SYSTEM
+  channels        Json // { "inApp": true, "email": false, "push": false, "whatsapp": false }
+  quietHoursStart String? // "22:00"
+  quietHoursEnd   String? // "07:00"
+  dnd             Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([organizationId, userId, category])
   @@index([userId])
@@ -2796,12 +2796,12 @@ model NotificationDelivery {
   notificationId String
   notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
-  channel        String       // IN_APP | EMAIL | PUSH | WHATSAPP
-  status         String       @default("PENDING") // PENDING | SENT | DELIVERED | FAILED
-  attempts       Int          @default(0)
-  error          String?
-  sentAt         DateTime?
-  createdAt      DateTime     @default(now())
+  channel   String // IN_APP | EMAIL | PUSH | WHATSAPP
+  status    String    @default("PENDING") // PENDING | SENT | DELIVERED | FAILED
+  attempts  Int       @default(0)
+  error     String?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
 
   @@index([notificationId, channel])
   @@map("notification_deliveries")
@@ -3190,7 +3190,7 @@ model Subscription {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  deals     Deal[]
+  deals Deal[]
 
   @@index([organizationId])
   @@index([contactId])
@@ -3584,7 +3584,7 @@ model Customer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  deals Deal[]
+  deals                Deal[]
   capturedActivities   CapturedActivity[]
   meetingIntelligences MeetingIntelligence[]
 
@@ -3646,28 +3646,28 @@ enum ProposalApprovalRequirement {
 }
 
 model CrmUpdateProposal {
-  id                  String                       @id @default(cuid())
+  id                  String                      @id @default(cuid())
   organizationId      String
-  targetEntityType    String                       // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD'
+  targetEntityType    String // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD'
   targetEntityId      String
-  field               String?                      // Specific field being changed, e.g. 'stage', 'mrr', 'status'
-  currentValue        Json?                        // Snapshot of current value before change
-  proposedValue       Json?                        // Suggested new value
-  fieldChanges        Json                         // For multi-field or legacy compatibility { [field]: { oldValue, newValue } }
-  confidence          Float?                       // Model/heuristic confidence score [0.0 - 1.0]
-  riskLevel           ProposalRiskLevel            @default(LOW)
-  riskCategory        String?                      // 'FINANCIAL' | 'STAGE_CHANGE' | 'OWNERSHIP' | 'LIFECYCLE' | 'SENSITIVE_DATA' | 'METADATA'
-  approvalRequirement ProposalApprovalRequirement  @default(REQUIRES_APPROVAL)
+  field               String? // Specific field being changed, e.g. 'stage', 'mrr', 'status'
+  currentValue        Json? // Snapshot of current value before change
+  proposedValue       Json? // Suggested new value
+  fieldChanges        Json // For multi-field or legacy compatibility { [field]: { oldValue, newValue } }
+  confidence          Float? // Model/heuristic confidence score [0.0 - 1.0]
+  riskLevel           ProposalRiskLevel           @default(LOW)
+  riskCategory        String? // 'FINANCIAL' | 'STAGE_CHANGE' | 'OWNERSHIP' | 'LIFECYCLE' | 'SENSITIVE_DATA' | 'METADATA'
+  approvalRequirement ProposalApprovalRequirement @default(REQUIRES_APPROVAL)
   rationale           String
   rejectionReason     String?
   evidenceIds         String[]
-  status              ProposalStatus               @default(PENDING)
+  status              ProposalStatus              @default(PENDING)
   reviewedById        String?
   reviewedAt          DateTime?
   appliedById         String?
   appliedAt           DateTime?
-  triggeringSignal    String?                      // e.g. 'ACTIVITY_CAPTURED', 'TRANSCRIPT_INTELLIGENCE', 'SEQUENCE_STEP'
-  source              String?                      // e.g. 'MEETING_TRANSCRIPT', 'INCOMING_EMAIL', 'USER_PROPOSAL'
+  triggeringSignal    String? // e.g. 'ACTIVITY_CAPTURED', 'TRANSCRIPT_INTELLIGENCE', 'SEQUENCE_STEP'
+  source              String? // e.g. 'MEETING_TRANSCRIPT', 'INCOMING_EMAIL', 'USER_PROPOSAL'
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3685,8 +3685,8 @@ model CrmUpdateProposal {
 model CrmApprovalRule {
   id                     String                      @id @default(cuid())
   organizationId         String
-  targetEntityType       String                      // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD' | '*'
-  fieldName              String                      // e.g. 'mrr', 'stage', 'status', 'ownerId', '*'
+  targetEntityType       String // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'COMPANY' | 'LEAD' | '*'
+  fieldName              String // e.g. 'mrr', 'stage', 'status', 'ownerId', '*'
   riskLevel              ProposalRiskLevel           @default(LOW)
   approvalRequirement    ProposalApprovalRequirement @default(REQUIRES_APPROVAL)
   minConfidenceAutoApply Float?
@@ -3719,16 +3719,16 @@ enum OutreachDraftStatus {
 model OutreachDraft {
   id                String              @id @default(cuid())
   organizationId    String
-  targetEntityType  String              // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'LEAD'
+  targetEntityType  String // 'CUSTOMER' | 'DEAL' | 'CONTACT' | 'LEAD'
   targetEntityId    String
   channel           OutreachChannel     @default(EMAIL)
   subject           String?
   body              String
-  tone              String?             // 'PROFESSIONAL' | 'CASUAL' | 'PERSUASIVE' | 'URGENT'
+  tone              String? // 'PROFESSIONAL' | 'CASUAL' | 'PERSUASIVE' | 'URGENT'
   callToAction      String?
-  groundingMetadata Json                // Array of verifiable citations: [{ source, entity, field, value, fact }]
+  groundingMetadata Json // Array of verifiable citations: [{ source, entity, field, value, fact }]
   templateId        String?
-  modelMetadata     Json?               // { model, latencyMs, tokenUsage }
+  modelMetadata     Json? // { model, latencyMs, tokenUsage }
   status            OutreachDraftStatus @default(DRAFT)
   createdByUserId   String?
   approvedByUserId  String?
@@ -3786,7 +3786,7 @@ model Sequence {
   name           String
   description    String?
   status         SequenceStatus @default(DRAFT)
-  exitCriteria   Json?          // { stopOnReply: true, stopOnOptOut: true, stopOnConversion: true }
+  exitCriteria   Json? // { stopOnReply: true, stopOnOptOut: true, stopOnConversion: true }
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3804,7 +3804,7 @@ model SequenceStep {
   stepOrder  Int
   stepType   SequenceStepType
   name       String?
-  config     Json             // { delayMinutes, templateId, channel, condition, ... }
+  config     Json // { delayMinutes, templateId, channel, condition, ... }
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3820,7 +3820,7 @@ model SequenceEnrollment {
   id                String                   @id @default(cuid())
   organizationId    String
   sequenceId        String
-  targetEntityType  String                   // 'CUSTOMER' | 'CONTACT' | 'LEAD'
+  targetEntityType  String // 'CUSTOMER' | 'CONTACT' | 'LEAD'
   targetEntityId    String
   status            SequenceEnrollmentStatus @default(ACTIVE)
   currentStepOrder  Int                      @default(1)
@@ -3829,9 +3829,9 @@ model SequenceEnrollment {
   terminationReason String?
   metadata          Json?
 
-  enrolledAt   DateTime  @default(now())
-  completedAt  DateTime?
-  updatedAt    DateTime  @updatedAt
+  enrolledAt  DateTime  @default(now())
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
 
   organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   sequence      Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
@@ -4112,18 +4112,18 @@ model PageRevision {
 
 model PageAnalyticsEvent {
   id String @id @default(cuid())
-  
+
   pageId String
-  page WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  
+  page   WorkspacePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
   userId String
-  user User @relation("PageAnalyticsUser", fields: [userId], references: [id], onDelete: Cascade)
-  
+  user   User   @relation("PageAnalyticsUser", fields: [userId], references: [id], onDelete: Cascade)
+
   organizationId String
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
   eventType String // "view", "edit", etc.
-  
+
   createdAt DateTime @default(now())
 
   @@index([pageId, eventType])
@@ -4660,55 +4660,55 @@ model AgentMemory {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 model CapturedActivity {
-  id                    String        @id @default(cuid())
-  organizationId        String
-  organization          Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  channel               String        // EMAIL | CALENDAR | CALLS | MEETINGS | WHATSAPP
-  activityType          String        // EMAIL.RECEIVED, EMAIL.SENT, CALENDAR.EVENT, CALL.COMPLETED, MEETING.HELD, WHATSAPP.MESSAGE, etc.
-  source                String        // GMAIL, OUTLOOK, GOOGLE_CALENDAR, TWILIO, ZOOM, GOOGLE_MEET, META_WHATSAPP, etc.
-  externalId            String?       // Provider external ID (e.g. msg_123, call_sid, etc.)
+  channel      String // EMAIL | CALENDAR | CALLS | MEETINGS | WHATSAPP
+  activityType String // EMAIL.RECEIVED, EMAIL.SENT, CALENDAR.EVENT, CALL.COMPLETED, MEETING.HELD, WHATSAPP.MESSAGE, etc.
+  source       String // GMAIL, OUTLOOK, GOOGLE_CALENDAR, TWILIO, ZOOM, GOOGLE_MEET, META_WHATSAPP, etc.
+  externalId   String? // Provider external ID (e.g. msg_123, call_sid, etc.)
 
-  idempotencyKey        String        // Deterministic composite idempotency key
-  fingerprint           String        // Deterministic deduplication fingerprint
-  duplicateStatus       String        @default("UNIQUE") // UNIQUE | EXACT_DUPLICATE | LIKELY_DUPLICATE | CONFLICT
+  idempotencyKey  String // Deterministic composite idempotency key
+  fingerprint     String // Deterministic deduplication fingerprint
+  duplicateStatus String @default("UNIQUE") // UNIQUE | EXACT_DUPLICATE | LIKELY_DUPLICATE | CONFLICT
 
-  identityStatus        String        @default("UNRESOLVED") // RESOLVED | POTENTIALLY_MATCHED | AMBIGUOUS | UNRESOLVED | MANUAL_REVIEW
-  identityConfidence    Float?
-  identityMatchReasons  String[]      @default([])
+  identityStatus       String   @default("UNRESOLVED") // RESOLVED | POTENTIALLY_MATCHED | AMBIGUOUS | UNRESOLVED | MANUAL_REVIEW
+  identityConfidence   Float?
+  identityMatchReasons String[] @default([])
 
-  customerId            String?
-  customer              Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  contactId             String?
-  contact               Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
-  companyId             String?
-  company               Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
-  dealId                String?
-  deal                  Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  dealId String?
+  deal   Deal?   @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
-  leadId                String?
-  lead                  Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadId String?
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
-  subject               String?
-  content               String?       @db.Text
-  participants          Json?
-  actor                 Json?
-  sourceMetadata        Json?
-  rawPayload            Json?
+  subject        String?
+  content        String? @db.Text
+  participants   Json?
+  actor          Json?
+  sourceMetadata Json?
+  rawPayload     Json?
 
-  processingStatus      String        @default("COMPLETED") // PENDING | PROCESSING | COMPLETED | FAILED
-  errorMessage          String?
+  processingStatus String  @default("COMPLETED") // PENDING | PROCESSING | COMPLETED | FAILED
+  errorMessage     String?
 
-  occurredAt            DateTime      @default(now())
-  receivedAt            DateTime      @default(now())
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  occurredAt DateTime @default(now())
+  receivedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  manualReviews         ActivityManualReview[]
-  meetingIntelligences  MeetingIntelligence[]
+  manualReviews        ActivityManualReview[]
+  meetingIntelligences MeetingIntelligence[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, fingerprint])
@@ -4723,34 +4723,34 @@ model CapturedActivity {
 }
 
 model ActivityManualReview {
-  id                    String            @id @default(cuid())
-  organizationId        String
-  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  activityId            String
-  activity              CapturedActivity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  activityId String
+  activity   CapturedActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
 
-  candidateCustomerIds  String[]          @default([])
-  candidateDealIds      String[]          @default([])
-  candidateContactIds   String[]          @default([])
-  candidateIdentities   Json?
-  confidence            Float?
-  evidence              Json?
-  conflictingFields     String[]          @default([])
-  reason                String
+  candidateCustomerIds String[] @default([])
+  candidateDealIds     String[] @default([])
+  candidateContactIds  String[] @default([])
+  candidateIdentities  Json?
+  confidence           Float?
+  evidence             Json?
+  conflictingFields    String[] @default([])
+  reason               String
 
-  reviewStatus          String            @default("PENDING") // PENDING | RESOLVED | DISMISSED
-  resolutionDecision    String?           // LINKED_EXISTING | CREATED_NEW | DISMISSED
-  resolvedCustomerId    String?
-  resolvedDealId        String?
+  reviewStatus       String  @default("PENDING") // PENDING | RESOLVED | DISMISSED
+  resolutionDecision String? // LINKED_EXISTING | CREATED_NEW | DISMISSED
+  resolvedCustomerId String?
+  resolvedDealId     String?
 
-  reviewedById          String?
-  reviewedBy            User?             @relation("ActivityManualReviewsReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewedAt            DateTime?
-  reviewNotes           String?
+  reviewedById String?
+  reviewedBy   User?     @relation("ActivityManualReviewsReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  reviewNotes  String?
 
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([organizationId, reviewStatus])
   @@index([organizationId, activityId])
@@ -4758,41 +4758,41 @@ model ActivityManualReview {
 }
 
 model MeetingIntelligence {
-  id                    String            @id @default(cuid())
-  organizationId        String
-  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  meetingId             String?
-  meeting               Meeting?          @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  meetingId String?
+  meeting   Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
 
-  activityId            String?
-  activity              CapturedActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  activityId String?
+  activity   CapturedActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
 
-  dealId                String?
-  deal                  Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  dealId String?
+  deal   Deal?   @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
-  customerId            String?
-  customer              Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  contactId             String?
-  contact               Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
-  transcript            String            @db.Text
-  status                String            @default("PENDING") // PENDING | PROCESSING | COMPLETED | FAILED
-  summary               String?           @db.Text
-  actionItems           Json?
-  commitments           Json?
-  objections            Json?
-  requirements          Json?
-  importantTopics       String[]          @default([])
-  risks                 Json?
-  participants          Json?
-  modelMetadata         Json?
-  errorMessage          String?           @db.Text
-  processedAt           DateTime?
+  transcript      String    @db.Text
+  status          String    @default("PENDING") // PENDING | PROCESSING | COMPLETED | FAILED
+  summary         String?   @db.Text
+  actionItems     Json?
+  commitments     Json?
+  objections      Json?
+  requirements    Json?
+  importantTopics String[]  @default([])
+  risks           Json?
+  participants    Json?
+  modelMetadata   Json?
+  errorMessage    String?   @db.Text
+  processedAt     DateTime?
 
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([organizationId, status])
   @@index([organizationId, meetingId])
@@ -4801,4 +4801,3 @@ model MeetingIntelligence {
   @@index([organizationId, customerId])
   @@index([organizationId, createdAt(sort: Desc)])
 }
-

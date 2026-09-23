@@ -453,6 +453,35 @@ salesSequenceRouter.post("/:id/pause", async (req, res, next) => {
 
 /**
  * @openapi
+ * /api/sales/sequences/{id}/deactivate:
+ *   post:
+ *     tags: [Sales Sequences]
+ *     summary: Deactivate / pause a sequence
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sequence deactivated.
+ */
+salesSequenceRouter.post("/:id/deactivate", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+    const sequence = await SequenceEngineService.setSequenceStatus(req.params.id, organizationId, "PAUSED");
+    res.json({ success: true, sequence });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
  * /api/sales/sequences/{id}/archive:
  *   post:
  *     tags: [Sales Sequences]
@@ -538,6 +567,69 @@ salesSequenceRouter.post("/:id/enroll", async (req, res, next) => {
     res.status(201).json({
       success: true,
       enrollment,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/sales/sequences/{id}/executions:
+ *   get:
+ *     tags: [Sales Sequences]
+ *     summary: Inspect sequence execution logs
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [PENDING, EXECUTING, COMPLETED, FAILED, SKIPPED]
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *           default: 0
+ *     responses:
+ *       200:
+ *         description: Execution logs for the sequence.
+ */
+salesSequenceRouter.get("/:id/executions", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!canReadActivity(user)) {
+      return next(AppError.forbidden("You do not have permission to view sequences."));
+    }
+
+    const organizationId = user.organizationId!;
+    const status = req.query.status as any;
+    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const offset = req.query.offset ? Number(req.query.offset) : 0;
+
+    const result = await SequenceEngineService.listSequenceExecutions(req.params.id, organizationId, {
+      status,
+      limit,
+      offset,
+    });
+
+    res.json({
+      success: true,
+      items: result.items,
+      total: result.total,
+      limit,
+      offset,
     });
   } catch (err) {
     next(err);

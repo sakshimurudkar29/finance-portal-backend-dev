@@ -366,9 +366,14 @@ salesProposalRouter.post("/:id/reject", async (req, res, next) => {
  *             properties:
  *               force:
  *                 type: boolean
+ *                 description: Explicit override for low-risk proposals. Cannot bypass mandatory approval for MEDIUM/HIGH risk or approval-required proposals.
  *     responses:
  *       200:
  *         description: Proposal applied and CRM updated.
+ *       400:
+ *         description: Proposal cannot be applied due to missing approval, rejection, or already applied state.
+ *       403:
+ *         description: Forbidden if user lacks approval/apply permissions.
  */
 salesProposalRouter.post("/:id/apply", async (req, res, next) => {
   try {

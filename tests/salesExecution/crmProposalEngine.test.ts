@@ -415,10 +415,53 @@ describe("BE-1 Sales Execution: CRM Update Proposals & Risk Rule Engine", () => 
       ).rejects.toThrow("already been applied");
     });
 
-    it("prevents applying proposal in PENDING status without explicit force", async () => {
+    it("Regression 1: force=true + approval-required proposal MUST fail", async () => {
+      expect(pendingProposal.approvalRequirement).toBe("REQUIRES_APPROVAL");
+      await expect(
+        CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser, true)
+      ).rejects.toThrow("Cannot apply proposal requiring mandatory approval");
+    });
+
+    it("Regression 2: force=true + high-risk proposal MUST fail", async () => {
+      expect(pendingProposal.riskLevel).toBe("HIGH");
+      await expect(
+        CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser, true)
+      ).rejects.toThrow("Cannot apply proposal requiring mandatory approval");
+    });
+
+    it("Regression 3: approved proposal -> apply succeeds", async () => {
+      await CrmUpdateProposalService.approveProposal(pendingProposal.id, orgA, privilegedUser);
+      const applied = await CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser);
+      expect(applied.status).toBe("APPLIED");
+    });
+
+    it("Regression 4: rejected proposal -> apply fails even if force=true is passed", async () => {
+      await CrmUpdateProposalService.rejectProposal(
+        pendingProposal.id,
+        orgA,
+        privilegedUser,
+        "Proposal rejected due to budget dispute"
+      );
+
+      await expect(
+        CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser, true)
+      ).rejects.toThrow("Cannot apply a rejected proposal");
+    });
+
+    it("Regression 5: duplicate apply -> safely rejected and idempotent", async () => {
+      await CrmUpdateProposalService.approveProposal(pendingProposal.id, orgA, privilegedUser);
+      await CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser);
+
       await expect(
         CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, privilegedUser)
-      ).rejects.toThrow("must be in APPROVED status");
+      ).rejects.toThrow("already been applied");
+    });
+
+    it("blocks unprivileged user from applying proposal", async () => {
+      await CrmUpdateProposalService.approveProposal(pendingProposal.id, orgA, privilegedUser);
+      await expect(
+        CrmUpdateProposalService.applyProposal(pendingProposal.id, orgA, standardUser)
+      ).rejects.toThrow("User does not have permission to apply CRM proposals");
     });
   });
 
