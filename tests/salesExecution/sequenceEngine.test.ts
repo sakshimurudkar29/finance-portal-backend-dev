@@ -27,6 +27,8 @@ jest.mock("../../src/lib/prisma", () => {
       },
       sequenceExecutionLog: {
         findUnique: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
         upsert: jest.fn(),
       },
       customer: { findFirst: jest.fn() },
@@ -62,6 +64,15 @@ describe("BE-1 Sales Execution: Sequence / Cadence Domain & Durable Execution En
         name: "Apex Solutions",
         doNotContact: false,
         lifecycleState: "ACTIVE",
+        tier: "ENTERPRISE",
+      },
+      {
+        id: "cust_growth_02",
+        organizationId: orgA,
+        name: "Growth Corp",
+        doNotContact: false,
+        lifecycleState: "ACTIVE",
+        tier: "SMB",
       },
       {
         id: "cust_opted_out_02",
@@ -191,6 +202,17 @@ describe("BE-1 Sales Execution: Sequence / Cadence Domain & Durable Execution En
     (prisma.sequenceExecutionLog.findUnique as jest.Mock).mockImplementation(async ({ where }) => {
       return inMemoryLogs.find((l) => l.idempotencyKey === where.idempotencyKey) || null;
     });
+
+    (prisma.sequenceExecutionLog.findMany as jest.Mock).mockImplementation(async ({ where }) => {
+      return inMemoryLogs.filter((l) => {
+        if (where?.organizationId && l.organizationId !== where.organizationId) return false;
+        if (where?.enrollmentId && l.enrollmentId !== where.enrollmentId) return false;
+        if (where?.status && l.status !== where.status) return false;
+        return true;
+      });
+    });
+
+    (prisma.sequenceExecutionLog.count as jest.Mock).mockImplementation(async () => inMemoryLogs.length);
 
     (prisma.sequenceExecutionLog.upsert as jest.Mock).mockImplementation(async ({ where, create, update }) => {
       let l = inMemoryLogs.find((x) => x.idempotencyKey === where.idempotencyKey);
@@ -518,6 +540,334 @@ describe("BE-1 Sales Execution: Sequence / Cadence Domain & Durable Execution En
 
       expect(cancelled.status).toBe("CANCELLED");
       expect(cancelled.terminationReason).toBe("Customer requested phone call instead");
+    });
+  });
+
+  describe("Sequence Branching & Wait Handling", () => {
+    let branchingSequence: any;
+
+    beforeEach(async () => {
+      // Step 1: EMAIL
+      // Step 2: WAIT (60 min)
+      // Step 3: CONDITION (true -> Step 4, false -> Step 5)
+      // Step 4: EMAIL (Enterprise branch, terminal)
+      // Step 5: WHATSAPP (SMB branch, terminal)
+      branchingSequence = await SequenceEngineService.createSequence(orgA, {
+        name: "Branching Cadence Real Workflow",
+        steps: [
+          {
+            stepOrder: 1,
+            stepType: "SEND_EMAIL",
+            name: "Initial Outreach Email",
+            config: { templateId: "tmpl_intro" },
+          },
+          {
+            stepOrder: 2,
+            stepType: "WAIT_DELAY",
+            name: "Wait 1 Hour",
+            config: { delayMinutes: 60 },
+          },
+          {
+            stepOrder: 3,
+            stepType: "BRANCH_CONDITION",
+            name: "Check Customer Tier",
+            config: {
+              condition: {
+                field: "tier",
+                operator: "EQUALS",
+                value: "ENTERPRISE",
+                trueStepOrder: 4,
+                falseStepOrder: 5,
+              },
+            },
+          },
+          {
+            stepOrder: 4,
+            stepType: "SEND_EMAIL",
+            name: "Enterprise Pitch",
+            config: { templateId: "tmpl_enterprise", isTerminal: true },
+          },
+          {
+            stepOrder: 5,
+            stepType: "SEND_WHATSAPP",
+            name: "SMB Quick Connect",
+            config: { message: "SMB connect message", isTerminal: true },
+          },
+        ],
+      });
+
+      await SequenceEngineService.setSequenceStatus(branchingSequence.id, orgA, "ACTIVE");
+    });
+
+    it("evaluates condition = true: selects Step 4, executes Step 4, and strictly avoids Step 5", async () => {
+      // cust_apex_01 has tier: 'ENTERPRISE'
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: branchingSequence.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_apex_01",
+        },
+        testUser.id
+      );
+
+      // Force due for Step 1
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      // Tick 1: Step 1 (EMAIL) executes
+      await SequenceEngineService.processSequenceTick(orgA);
+      expect(enrollment.currentStepOrder).toBe(2);
+
+      // Tick 2: Step 2 (WAIT) executes and schedules nextExecutionAt 60 min in future
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+      await SequenceEngineService.processSequenceTick(orgA);
+      expect(enrollment.currentStepOrder).toBe(3);
+      // Wait handling check: nextExecutionAt should be ~60 min from now
+      expect(enrollment.nextExecutionAt.getTime()).toBeGreaterThan(Date.now());
+
+      // Advance time past wait interval
+      enrollment.nextExecutionAt = new Date(Date.now() - 1000);
+
+      // Tick 3: Step 3 (BRANCH_CONDITION) evaluates tier == 'ENTERPRISE' -> true
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Verify branch decision was persisted in execution log
+      const branchLog = inMemoryLogs.find((l) => l.stepOrder === 3);
+      expect(branchLog).toBeDefined();
+      expect(branchLog.status).toBe("COMPLETED");
+      expect(branchLog.result.matched).toBe(true);
+      expect(branchLog.result.selectedBranch).toBe(4);
+
+      // Enrollment must be at Step 4 (NOT Step 5)
+      expect(enrollment.currentStepOrder).toBe(4);
+
+      // Advance time for Step 4
+      enrollment.nextExecutionAt = new Date(Date.now() - 1000);
+
+      // Tick 4: Step 4 executes (terminal)
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Step 4 executed and completed
+      const step4Log = inMemoryLogs.find((l) => l.stepOrder === 4);
+      expect(step4Log).toBeDefined();
+      expect(step4Log.status).toBe("COMPLETED");
+
+      // Enrollment marked COMPLETED
+      expect(enrollment.status).toBe("COMPLETED");
+
+      // STRICT PROOF: Step 5 was NEVER executed
+      const step5Log = inMemoryLogs.find((l) => l.stepOrder === 5);
+      expect(step5Log).toBeUndefined();
+    });
+
+    it("evaluates condition = false: selects Step 5, executes Step 5, and strictly avoids Step 4", async () => {
+      // cust_growth_02 has tier: 'SMB'
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: branchingSequence.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_growth_02",
+        },
+        testUser.id
+      );
+
+      // Execute Step 1
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Execute Step 2
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Advance time for Step 3
+      enrollment.nextExecutionAt = new Date(Date.now() - 1000);
+
+      // Tick 3: Step 3 (BRANCH_CONDITION) evaluates tier == 'ENTERPRISE' -> false
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Verify branch decision
+      const branchLog = inMemoryLogs.find((l) => l.stepOrder === 3);
+      expect(branchLog).toBeDefined();
+      expect(branchLog.result.matched).toBe(false);
+      expect(branchLog.result.selectedBranch).toBe(5);
+
+      // Enrollment must jump directly to Step 5
+      expect(enrollment.currentStepOrder).toBe(5);
+
+      // Advance time for Step 5
+      enrollment.nextExecutionAt = new Date(Date.now() - 1000);
+
+      // Tick 4: Step 5 executes (terminal)
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      const step5Log = inMemoryLogs.find((l) => l.stepOrder === 5);
+      expect(step5Log).toBeDefined();
+      expect(step5Log.status).toBe("COMPLETED");
+
+      // Enrollment marked COMPLETED
+      expect(enrollment.status).toBe("COMPLETED");
+
+      // STRICT PROOF: Step 4 was NEVER executed
+      const step4Log = inMemoryLogs.find((l) => l.stepOrder === 4);
+      expect(step4Log).toBeUndefined();
+    });
+
+    it("fails safely if branch target step is outside sequence bounds (e.g. step 999)", async () => {
+      const invalidSeq = await SequenceEngineService.createSequence(orgA, {
+        name: "Invalid Target Sequence",
+        steps: [
+          {
+            stepOrder: 1,
+            stepType: "BRANCH_CONDITION",
+            config: {
+              condition: {
+                field: "tier",
+                operator: "EQUALS",
+                value: "ENTERPRISE",
+                trueStepOrder: 999, // Outside bounds
+                falseStepOrder: 2,
+              },
+            },
+          },
+          { stepOrder: 2, stepType: "SEND_EMAIL", config: {} },
+        ],
+      });
+      await SequenceEngineService.setSequenceStatus(invalidSeq.id, orgA, "ACTIVE");
+
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: invalidSeq.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_apex_01",
+        },
+        testUser.id
+      );
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      const tick = await SequenceEngineService.processSequenceTick(orgA);
+      expect(tick.results[0].success).toBe(false);
+      expect(tick.results[0].error).toContain("outside the sequence bounds");
+    });
+
+    it("fails safely when condition configuration is missing", async () => {
+      const missingCondSeq = await SequenceEngineService.createSequence(orgA, {
+        name: "Missing Condition Sequence",
+        steps: [
+          {
+            stepOrder: 1,
+            stepType: "BRANCH_CONDITION",
+            config: {}, // Missing condition
+          },
+        ],
+      });
+      await SequenceEngineService.setSequenceStatus(missingCondSeq.id, orgA, "ACTIVE");
+
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: missingCondSeq.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_apex_01",
+        },
+        testUser.id
+      );
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      const tick = await SequenceEngineService.processSequenceTick(orgA);
+      expect(tick.results[0].success).toBe(false);
+      expect(tick.results[0].error).toContain("Missing condition configuration");
+    });
+
+    it("prevents duplicate execution during retry after branch decision via idempotencyKey", async () => {
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: branchingSequence.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_apex_01",
+        },
+        testUser.id
+      );
+
+      // Fast forward to Step 3
+      enrollment.currentStepOrder = 3;
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      // Tick executes Step 3
+      await SequenceEngineService.processSequenceTick(orgA);
+      expect(inMemoryLogs.length).toBe(1);
+
+      // Simulate worker retry with currentStepOrder still at 3
+      enrollment.currentStepOrder = 3;
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      // Idempotency prevents re-creating or duplicate execution
+      expect(inMemoryLogs.length).toBe(1);
+    });
+  });
+
+  describe("Sequence Lifecycle APIs & Execution Inspection", () => {
+    it("updates an existing sequence definition", async () => {
+      const seq = await SequenceEngineService.createSequence(orgA, {
+        name: "Initial Name",
+        description: "Initial description",
+        steps: [{ stepOrder: 1, stepType: "SEND_EMAIL", config: {} }],
+      });
+
+      const updated = await SequenceEngineService.updateSequence(seq.id, orgA, {
+        name: "Updated Name",
+        description: "Updated description",
+      });
+
+      expect(updated.name).toBe("Updated Name");
+      expect(updated.description).toBe("Updated description");
+    });
+
+    it("activates, pauses, and archives sequence status", async () => {
+      const seq = await SequenceEngineService.createSequence(orgA, {
+        name: "Status Test Sequence",
+        steps: [{ stepOrder: 1, stepType: "SEND_EMAIL", config: {} }],
+      });
+
+      const active = await SequenceEngineService.setSequenceStatus(seq.id, orgA, "ACTIVE");
+      expect(active.status).toBe("ACTIVE");
+
+      const paused = await SequenceEngineService.setSequenceStatus(seq.id, orgA, "PAUSED");
+      expect(paused.status).toBe("PAUSED");
+
+      const archived = await SequenceEngineService.setSequenceStatus(seq.id, orgA, "ARCHIVED");
+      expect(archived.status).toBe("ARCHIVED");
+    });
+
+    it("inspects execution logs for a sequence across its enrollments", async () => {
+      const seq = await SequenceEngineService.createSequence(orgA, {
+        name: "Execution Inspection Cadence",
+        steps: [{ stepOrder: 1, stepType: "SEND_EMAIL", config: {} }],
+      });
+      await SequenceEngineService.setSequenceStatus(seq.id, orgA, "ACTIVE");
+
+      const enrollment = await SequenceEngineService.enrollTarget(
+        orgA,
+        {
+          sequenceId: seq.id,
+          targetEntityType: "CUSTOMER",
+          targetEntityId: "cust_apex_01",
+        },
+        testUser.id
+      );
+      enrollment.nextExecutionAt = new Date(Date.now() - 5000);
+
+      await SequenceEngineService.processSequenceTick(orgA);
+
+      const inspection = await SequenceEngineService.listSequenceExecutions(seq.id, orgA);
+      expect(inspection.total).toBe(1);
+      expect(inspection.items.length).toBe(1);
+      expect(inspection.items[0].stepOrder).toBe(1);
+      expect(inspection.items[0].status).toBe("COMPLETED");
     });
   });
 });

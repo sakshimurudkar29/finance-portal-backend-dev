@@ -234,10 +234,44 @@ export class CrmUpdateProposalService {
         throw new Error("Proposal not found");
       }
 
+      // 1. Guard against duplicate application
       if (proposal.status === "APPLIED") {
         throw new Error("Proposal has already been applied");
       }
 
+      // 2. Rejected proposals can NEVER be applied under any circumstances
+      if (proposal.status === "REJECTED") {
+        throw new Error("Cannot apply a rejected proposal");
+      }
+
+      // 3. Cancelled proposals can never be applied
+      if (proposal.status === "CANCELLED") {
+        throw new Error("Cannot apply a cancelled proposal");
+      }
+
+      // 4. Role check for applying proposals: must have privileged role (ADMIN, SUPER_ADMIN, MANAGER, SALES_HEAD, LEAD)
+      const userRole = (user.role || "").toUpperCase();
+      const privilegedRoles = ["ADMIN", "SUPER_ADMIN", "MANAGER", "SALES_HEAD", "LEAD"];
+      if (userRole && !privilegedRoles.some((r) => userRole.includes(r))) {
+        throw new Error("User does not have permission to apply CRM proposals");
+      }
+
+      // 5. Strict enforcement: Sensitive updates or updates with mandatory approval requirements
+      // MUST NEVER be applied using force=true or any other parameter unless formally APPROVED.
+      const requiresMandatoryApproval =
+        proposal.approvalRequirement === "REQUIRES_APPROVAL" ||
+        proposal.approvalRequirement === "BLOCKED" ||
+        proposal.riskLevel === "HIGH" ||
+        proposal.riskLevel === "MEDIUM";
+
+      if (requiresMandatoryApproval && proposal.status !== "APPROVED") {
+        throw new Error(
+          `Cannot apply proposal requiring mandatory approval. Sensitive updates (${proposal.riskLevel} risk, approval requirement: ${proposal.approvalRequirement}) must be formally approved before applying. Force parameter cannot bypass mandatory approval.`
+        );
+      }
+
+      // 6. For non-mandatory approval proposals (e.g. LOW risk eligible for auto-apply),
+      // status must still be APPROVED unless force=true is explicitly provided for manual override.
       if (proposal.status !== "APPROVED" && !force) {
         throw new Error(`Proposal must be in APPROVED status to apply (current: ${proposal.status})`);
       }
