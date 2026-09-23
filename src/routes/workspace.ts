@@ -478,6 +478,15 @@ workspaceRouter.post("/pages/:id/assign-as-task", requireAuth, async (req, res, 
  *     summary: Reassign an existing task preserving assignment history
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
   try {
@@ -510,6 +519,9 @@ workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) 
  *     summary: Bulk assign tasks using unified assignment engine
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
   try {
@@ -533,6 +545,9 @@ workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) =
  *     summary: Import CSV task rows through assignment service enforcing RBAC
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Created
  */
 workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
   try {
@@ -1585,6 +1600,15 @@ workspaceRouter.delete("/databases/rows/:rowId", async (req, res, next) => {
  *     summary: Preview page content import
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/pages/:id/import/preview", requireAuth, async (req, res, next) => {
   try {
@@ -1624,6 +1648,15 @@ workspaceRouter.post("/pages/:id/import/preview", requireAuth, async (req, res, 
  *     summary: Commit page content import
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/pages/:id/import/commit", requireAuth, async (req, res, next) => {
   try {
@@ -1662,6 +1695,15 @@ workspaceRouter.post("/pages/:id/import/commit", requireAuth, async (req, res, n
  *     summary: Get serialized page content
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.get("/pages/:id/content", requireAuth, async (req, res, next) => {
   try {
@@ -1699,6 +1741,15 @@ workspaceRouter.get("/pages/:id/content", requireAuth, async (req, res, next) =>
  *     summary: Get AI-ready page context
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.get("/pages/:id/ai-context", requireAuth, async (req, res, next) => {
   try {
@@ -1736,6 +1787,15 @@ workspaceRouter.get("/pages/:id/ai-context", requireAuth, async (req, res, next)
  *     summary: Translate page content
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/pages/:id/translate", requireAuth, async (req, res, next) => {
   try {
@@ -1774,6 +1834,15 @@ workspaceRouter.post("/pages/:id/translate", requireAuth, async (req, res, next)
  *     summary: Convert page to wiki
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
  */
 workspaceRouter.post("/pages/:id/wiki", requireAuth, async (req, res, next) => {
   try {
@@ -1998,84 +2067,6 @@ workspaceRouter.post("/pages/:id/duplicate", requireAuth, async (req, res, next)
       req.user!.userId!,
       req.user!.organizationId!
     );
-    res.status(201).json({ success: true, data: result });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * @openapi
- * /workspace/tasks/{id}/reassign:
- *   post:
- *     tags:
- *       - Workspace Tasks
- *     summary: Reassign an existing task preserving assignment history
- *     security:
- *       - bearerAuth: []
- */
-workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
-  try {
-    if (!req.user?.organizationId) {
-      throw AppError.unauthorized("Authentication and organization context required");
-    }
-    const taskId = req.params.id;
-    const body = reassignTaskSchema.parse(req.body);
-
-    const result = await workspaceAssignmentService.reassignTask(
-      {
-        ...body,
-        taskId,
-      },
-      req.user
-    );
-
-    res.status(200).json({ success: true, data: result });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * @openapi
- * /workspace/tasks/bulk-assign:
- *   post:
- *     tags:
- *       - Workspace Tasks
- *     summary: Bulk assign tasks using unified assignment engine
- *     security:
- *       - bearerAuth: []
- */
-workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
-  try {
-    if (!req.user?.organizationId) {
-      throw AppError.unauthorized("Authentication and organization context required");
-    }
-    const body = bulkAssignTasksSchema.parse(req.body);
-    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
-    res.status(200).json({ success: true, data: result });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * @openapi
- * /workspace/tasks/import-csv:
- *   post:
- *     tags:
- *       - Workspace Tasks
- *     summary: Import CSV task rows through assignment service enforcing RBAC
- *     security:
- *       - bearerAuth: []
- */
-workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
-  try {
-    if (!req.user?.organizationId) {
-      throw AppError.unauthorized("Authentication and organization context required");
-    }
-    const body = importTasksFromCsvSchema.parse(req.body);
-    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);

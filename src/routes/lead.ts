@@ -5621,6 +5621,17 @@ const routingService = new RoutingService();
  *   post:
  *     tags: [Leads]
  *     summary: Score a lead
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead scored successfully
+ *       400:
+ *         description: Bad request
  */
 /**
  * @openapi
@@ -5711,11 +5722,6 @@ leadsRouter.get("/:id/intelligence", async (req: Request, res: Response, next: N
  *   post:
  *     tags: [Leads]
  *     summary: Route a lead
- * /leads/{id}/qualification/override:
- *   post:
- *     tags: [Leads]
- *     summary: Manually override lead qualification status
- *     description: Allows authorized managers to manually override automated qualification, preserving user audit trail and reasons.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -5725,7 +5731,7 @@ leadsRouter.get("/:id/intelligence", async (req: Request, res: Response, next: N
  *         schema:
  *           type: string
  *     requestBody:
- *       required: true
+ *       required: false
  *       content:
  *         application/json:
  *           schema:
@@ -5842,6 +5848,25 @@ leadsRouter.post("/:id/nurture/start", async (req, res, next) => {
     return res.status(201).json(result);
   } catch (err) { return next(err); } });
 /**
+ * @openapi
+ * /leads/{id}/qualification/override:
+ *   post:
+ *     tags: [Leads]
+ *     summary: Manually override lead qualification status
+ *     description: Allows authorized managers to manually override automated qualification, preserving user audit trail and reasons.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
  *             $ref: '#/components/schemas/LeadQualificationOverrideRequest'
  *     responses:
  *       200:
