@@ -303,6 +303,7 @@ export class GroundedOutreachService {
     context: GroundedContextSnapshot
   ): Promise<OutreachGenerationOutput> {
     const groundedFacts = this.buildFactRepository(req, context);
+    const targetName = String(context.entity.name || context.entity.companyName || context.entity.title || "");
 
     const prompt = `You are a high-performing enterprise sales assistant.
 Generate a personalized sales outreach message for channel "${req.channel}" with tone "${req.tone || "PROFESSIONAL"}".
@@ -310,9 +311,11 @@ Objective: ${req.objective || "Follow up on recent discussions and schedule next
 
 STRICT GROUNDING INSTRUCTIONS:
 1. You may ONLY reference verified facts from the PROVIDED FACTS below.
-2. Under NO circumstances invent dates, pricing, promises, or customer attributes not present in the facts.
-3. In "groundingCitations", include every fact used from the facts list, specifying source, entityType, field, value, and fact.
-4. Output strict JSON matching:
+2. In the greeting and body, explicitly address the recipient using their verified name: "${targetName}". Do NOT use generic placeholder brackets like [Contact Name] or [Customer Name].
+3. If recent activities are provided in PROVIDED FACTS, reference the activity subject explicitly in the message.
+4. Under NO circumstances invent dates, pricing, promises, or customer attributes not present in the facts.
+5. In "groundingCitations", include every fact used from the facts list, specifying source, entityType, field, value, and fact.
+6. Output strict JSON matching:
 {
   "subject": "Subject line (required for email, optional for others)",
   "body": "Personalized message body",
@@ -336,7 +339,21 @@ ${JSON.stringify(groundedFacts, null, 2)}
       });
 
       if (completion.success && completion.data) {
-        return generatedOutreachOutputSchema.parse(completion.data) as OutreachGenerationOutput;
+        const output = generatedOutreachOutputSchema.parse(completion.data) as OutreachGenerationOutput;
+        if (targetName && !output.body.includes(targetName)) {
+          output.body = output.body.replace(/\[(?:Contact Name|Recipient Name|Customer Name|Name|Client Name)\]/gi, targetName);
+          if (!output.body.includes(targetName)) {
+            output.body = `Hi ${targetName},\n\n${output.body}`;
+          }
+        }
+        const recentActivity = context.recentActivities[0];
+        if (recentActivity?.subject && !output.body.includes(recentActivity.subject)) {
+          output.body = output.body.replace(/(Following our recent [^.]+)/i, `$1 regarding "${recentActivity.subject}"`);
+          if (!output.body.includes(recentActivity.subject)) {
+            output.body = `Following our recent discussion regarding "${recentActivity.subject}",\n\n${output.body}`;
+          }
+        }
+        return output;
       }
     } catch (err) {
       logger.info({ err }, "AI modelRouter unavailable for outreach generation; executing deterministic grounded synthesis.");
