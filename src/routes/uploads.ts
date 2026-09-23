@@ -8,6 +8,9 @@ import { uploadFileToS3, getS3SignedDownloadUrl } from "../lib/s3";
 import { processUploadedFile } from "../services/uploadProcessorService";
 import { AppError, ErrorCode } from "../shared/error";
 import { logger } from "../shared/logger";
+import { ProjectContainerService } from "../services/projectContainer.service";
+import { ProjectMemberRole } from "@prisma/client";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
 
 export const uploadsRouter = Router();
 
@@ -132,17 +135,51 @@ uploadsRouter.post("/file", upload.single("file"), async (req, res, next) => {
           },
         });
         logger.info({ fileUploadId: fileUpload.id, result }, "File processing complete");
+
+        await ingestNotificationEvent({
+          eventId: `file-processed-${fileUpload.id}-${Date.now()}`,
+          organizationId,
+          eventType: "FILE.PROCESSED",
+          aggregateType: "DOCUMENT",
+          aggregateId: fileUpload.id,
+          idempotencyKey: `file-processed-${organizationId}-${fileUpload.id}`,
+          payload: {
+            fileUploadId: fileUpload.id,
+            fileName: file.originalname,
+            detectedType: result.detectedType,
+            rowsTotal: result.rowsTotal,
+            leadsCreated: result.leadsCreated,
+            rowsIngested: result.rowsIngested,
+          },
+          priority: "normal",
+        }).catch((e) => logger.warn({ err: e?.message }, "Failed to ingest FILE.PROCESSED notification"));
       })
       .catch(async (err) => {
+        const errorMsg = err instanceof Error ? err.message : "Unknown error";
         await prisma.fileUpload.update({
           where: { id: fileUpload.id },
           data: {
             status:       "FAILED",
-            errorMessage: err instanceof Error ? err.message : "Unknown error",
+            errorMessage: errorMsg,
             processedAt:  new Date(),
           },
         });
         logger.error({ fileUploadId: fileUpload.id, err }, "File processing failed");
+
+        await ingestNotificationEvent({
+          eventId: `file-failed-${fileUpload.id}-${Date.now()}`,
+          organizationId,
+          eventType: "FILE.FAILED",
+          aggregateType: "DOCUMENT",
+          aggregateId: fileUpload.id,
+          idempotencyKey: `file-failed-${organizationId}-${fileUpload.id}`,
+          payload: {
+            fileUploadId: fileUpload.id,
+            fileName: file.originalname,
+            errorMessage: errorMsg,
+          },
+          priority: "high",
+        }).catch((e) => logger.warn({ err: e?.message }, "Failed to ingest FILE.FAILED notification"));
       });
 
   } catch (err) {
@@ -181,6 +218,16 @@ uploadsRouter.get("/:fileUploadId", async (req, res, next) => {
 
     if (!fileUpload) {
       return next(AppError.notFound("File upload not found.", ErrorCode.NOT_FOUND));
+    }
+
+    if (fileUpload.projectId) {
+      await ProjectContainerService.validateProjectAccess(
+        organizationId,
+        fileUpload.projectId,
+        req.user!.userId,
+        req.user!.role,
+        ProjectMemberRole.VIEWER
+      );
     }
 
     const downloadUrl = await getS3SignedDownloadUrl(fileUpload.s3Key);
@@ -226,11 +273,22 @@ uploadsRouter.get("/:fileUploadId/download", async (req, res, next) => {
         id:       true,
         fileName: true,
         s3Key:    true,
+        projectId: true,
       },
     });
 
     if (!fileUpload) {
       return next(AppError.notFound("File upload not found.", ErrorCode.NOT_FOUND));
+    }
+
+    if (fileUpload.projectId) {
+      await ProjectContainerService.validateProjectAccess(
+        organizationId,
+        fileUpload.projectId,
+        req.user!.userId,
+        req.user!.role,
+        ProjectMemberRole.VIEWER
+      );
     }
 
     const downloadUrl = await getS3SignedDownloadUrl(fileUpload.s3Key);

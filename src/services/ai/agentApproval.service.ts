@@ -175,4 +175,46 @@ export class AgentApprovalService {
 
     return updated;
   }
+
+  static async executeApproval(id: string, executedById?: string | null) {
+    const request = await this.getApprovalById(id);
+
+    if (request.status !== ApprovalStatus.APPROVED) {
+      throw new AppError(
+        ErrorCode.BAD_REQUEST,
+        `Cannot execute approval request '${id}' because its status is '${request.status}', expected 'APPROVED'.`,
+        400
+      );
+    }
+
+    if (request.expiresAt < new Date()) {
+      await prisma.agentApprovalRequest.update({
+        where: { id: request.id },
+        data: { status: ApprovalStatus.EXPIRED },
+      });
+      throw new AppError(
+        ErrorCode.BAD_REQUEST,
+        `Approval request '${id}' has expired and cannot be executed.`,
+        400
+      );
+    }
+
+    // Here we would ideally integrate with the actual action execution logic (e.g. messaging, CRM updates)
+    // For now, we update the state to EXECUTED.
+
+    const updated = await prisma.agentApprovalRequest.update({
+      where: { id: request.id },
+      data: {
+        status: ApprovalStatus.EXECUTED,
+        updatedAt: new Date(),
+      },
+      include: {
+        agent: { select: { id: true, name: true, slug: true, riskTier: true, permissionLevel: true } },
+        requestedBy: { select: { id: true, name: true, email: true } },
+        decidedBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    return updated;
+  }
 }

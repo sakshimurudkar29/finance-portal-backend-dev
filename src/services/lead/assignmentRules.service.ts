@@ -4,7 +4,7 @@ import {
   LeadAssignmentStrategy,
 } from "@prisma/client";
 import { leadAssignmentRecommendationService, LeadAssignmentRecommendationResult } from "../ai/leadAssignmentRecommendation.service";
-import { notifyLeadAssigned } from "../notificationEvent.service";
+import { ingestNotificationEvent } from "../notification/eventIngestion.service";
 
 export type AssignmentStrategy = "round_robin" | "load_balanced" | "ai_recommendation" | "manual";
 
@@ -230,15 +230,27 @@ export class AssignmentRulesService {
 
     if (targetRepId !== performedByUserId) {
       try {
-        await notifyLeadAssigned({
-          userId: targetRepId,
+        await ingestNotificationEvent({
+          eventId: `evt_lead_assigned_${lead.id}_${targetRepId}`,
           organizationId,
-          leadId: lead.id,
-          leadName: lead.name,
-          message: `You've been assigned lead "${lead.name}" via ${
-            rule.strategy === "ai_recommendation" ? "AI Best Match" : "Assignment Rules"
-          }.`,
-          metadata: { assignmentStrategy: rule.strategy },
+          eventType: "LEAD.ASSIGNED",
+          aggregateType: "LEAD",
+          aggregateId: lead.id,
+          idempotencyKey: `${organizationId}:lead_assigned:${lead.id}:${targetRepId}`,
+          actor: performedByUserId ? { id: performedByUserId } : undefined,
+          targetRecipients: { userIds: [targetRepId] },
+          payload: {
+            leadId: lead.id,
+            leadName: lead.name,
+            assignedToId: targetRepId,
+            message: `You've been assigned lead "${lead.name}" via ${
+              rule.strategy === "ai_recommendation" ? "AI Best Match" : "Assignment Rules"
+            }.`,
+            metadata: { assignmentStrategy: rule.strategy },
+          },
+          priority: "normal",
+          deepLink: `/leads/${lead.id}`,
+          timestamp: new Date(),
         });
       } catch (e) {
         console.warn(

@@ -2,6 +2,8 @@ import { prisma } from "../../lib/prisma";
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
+import { HrNotificationAdapter } from "../notification/adapters/hrNotification.adapter";
+import { logger } from "../../shared/logger";
 
 
 export async function generatePayslip(
@@ -348,6 +350,21 @@ export async function generatePayslip(
       pdfUrl: `/uploads/payslips/${pdfFileName}`,
     },
   });
+
+  // Notify via HR adapter
+  try {
+    await HrNotificationAdapter.notifyPayslipGenerated({
+      organizationId: employee.organizationId,
+      payslipId: payslip.id,
+      employeeId: employee.id,
+      employeeUserId: employee.userId,
+      month: payslip.month,
+      year: payslip.year,
+      netSalary: payslip.netSalary,
+    });
+  } catch (notifErr: any) {
+    logger.error({ err: notifErr?.message, payslipId: payslip.id }, "Failed to dispatch payslip generated notification");
+  }
 
   return {
     ...payslip,

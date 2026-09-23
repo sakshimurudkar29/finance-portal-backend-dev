@@ -2,13 +2,16 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
-import { DealStage, Prisma, AutomationTrigger } from "@prisma/client";
+import { DealStage, Prisma, AutomationTrigger, OpportunityType, ChannelType } from "@prisma/client";
 import { withActivityLog } from "../middleware/activityMiddleware";
 import { Request, Response, NextFunction } from "express";
 import { runAutomation } from "../services/automation.service";
 import { notifyDealAssigned, notifyDealWon, notifyDealLost, notifyDealStageChanged } from "../services/notificationEvent.service";
 import { validateDealRelations, } from "../services/relationshipValidation.service";
+import { EnterpriseOpportunityService } from "../services/enterpriseOpportunity/enterpriseOpportunity.service";
 import { bulkAssignSchema, bulkDealUpdateSchema, bulkDeleteSchema, } from "../validators/bulk.validator";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
+import { logger } from "../shared/logger";
 
 
 export const dealRouter = Router();
@@ -21,6 +24,24 @@ const createDealSchema = z.object({
   assignedToId: z.string().optional().nullable(),
   contactId: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
+  currency: z.string().optional().default("INR"),
+  closeDate: z.string().optional().nullable(),
+  opportunityType: z.nativeEnum(OpportunityType).optional().default(OpportunityType.NEW_BUSINESS),
+  region: z.string().optional().nullable(),
+  legalEntityId: z.string().optional().nullable(),
+  channelType: z.nativeEnum(ChannelType).optional().default(ChannelType.DIRECT),
+  partnerId: z.string().optional().nullable(),
+  partnerName: z.string().optional().nullable(),
+  partnerSplitPercentage: z.coerce.number().min(0).max(100).optional().default(0),
+  parentSubscriptionId: z.string().optional().nullable(),
+  productId: z.string().optional().nullable(),
+  sharedOwners: z.array(
+    z.object({
+      userId: z.string().min(1),
+      role: z.string().optional(),
+      splitPercentage: z.number().min(0).max(100),
+    })
+  ).optional(),
 });
 
 const updateDealSchema = z.object({
@@ -31,6 +52,24 @@ const updateDealSchema = z.object({
   contactId: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
   createClient: z.boolean().optional(),
+  currency: z.string().optional(),
+  closeDate: z.string().optional().nullable(),
+  opportunityType: z.nativeEnum(OpportunityType).optional(),
+  region: z.string().optional().nullable(),
+  legalEntityId: z.string().optional().nullable(),
+  channelType: z.nativeEnum(ChannelType).optional(),
+  partnerId: z.string().optional().nullable(),
+  partnerName: z.string().optional().nullable(),
+  partnerSplitPercentage: z.coerce.number().min(0).max(100).optional(),
+  parentSubscriptionId: z.string().optional().nullable(),
+  productId: z.string().optional().nullable(),
+  sharedOwners: z.array(
+    z.object({
+      userId: z.string().min(1),
+      role: z.string().optional(),
+      splitPercentage: z.number().min(0).max(100),
+    })
+  ).optional(),
 });
 
 
@@ -103,7 +142,10 @@ dealRouter.post("/create",
           input.companyId
         );
 
-       const deal = await prisma.deal.create({
+        // Validate Enterprise Opportunity relations & rules (BE-2 Day 5)
+        await EnterpriseOpportunityService.validateEnterpriseDeal(user.organizationId, input);
+
+        const deal = await prisma.deal.create({
           data: {
             name: input.name,
             amount: input.amount,
@@ -113,9 +155,29 @@ dealRouter.post("/create",
             companyId: input.companyId ?? null,
             organizationId: user.organizationId,
             sourceSystem: "CRM",
-            currency: "INR",
+            currency: input.currency || "INR",
+            closeDate: input.closeDate ? new Date(input.closeDate) : null,
+            opportunityType: input.opportunityType,
+            region: input.region ?? null,
+            legalEntityId: input.legalEntityId ?? null,
+            channelType: input.channelType,
+            partnerId: input.partnerId ?? null,
+            partnerName: input.partnerName ?? null,
+            partnerSplitPercentage: input.partnerSplitPercentage ?? 0,
+            parentSubscriptionId: input.parentSubscriptionId ?? null,
+            productId: input.productId ?? null,
           },
         });
+
+        // Persist shared owners if supplied (BE-2 Day 5)
+        let sharedOwners: any[] = [];
+        if (input.sharedOwners && input.sharedOwners.length > 0) {
+          sharedOwners = await EnterpriseOpportunityService.syncSharedOwners(
+            deal.id,
+            user.organizationId,
+            input.sharedOwners
+          );
+        }
 
        // Notify assignee about the new deal
         if (input.assignedToId && input.assignedToId !== user.userId) {
@@ -128,7 +190,7 @@ dealRouter.post("/create",
           });
         }
 
-        return res.status(201).json(deal);
+        return res.status(201).json({ ...deal, sharedOwners });
       } catch (err) {
         return next(err);
       }
@@ -181,9 +243,12 @@ dealRouter.get("/get-deals", async (req, res, next) => {
       limit: z.coerce.number().max(1000).default(10),
       stage: z.nativeEnum(DealStage).optional(),
       owner: z.string().optional(),
+      opportunityType: z.nativeEnum(OpportunityType).optional(),
+      region: z.string().optional(),
+      channelType: z.nativeEnum(ChannelType).optional(),
     });
 
-    const { page, limit, stage, owner } = schema.parse(req.query);
+    const { page, limit, stage, owner, opportunityType, region, channelType } = schema.parse(req.query);
     const skip = (page - 1) * limit;
 
     // proper typing (removed `any`)
@@ -199,6 +264,18 @@ dealRouter.get("/get-deals", async (req, res, next) => {
       where.assignedToId = owner;
     }
 
+    if (opportunityType) {
+      where.opportunityType = opportunityType;
+    }
+
+    if (region) {
+      where.region = region;
+    }
+
+    if (channelType) {
+      where.channelType = channelType;
+    }
+
     const [deals, total] = await Promise.all([
       prisma.deal.findMany({
         where,
@@ -209,6 +286,11 @@ dealRouter.get("/get-deals", async (req, res, next) => {
           name: true,
           amount: true,
           stage: true,
+          currency: true,
+          opportunityType: true,
+          region: true,
+          channelType: true,
+          partnerName: true,
           createdAt: true,
           contact: {
             select: {
@@ -326,6 +408,52 @@ dealRouter.get("/get-deal/:id", async (req, res, next) => {
             createdAt: true,
           },
         },
+        opportunityType: true,
+        region: true,
+        legalEntityId: true,
+        legalEntity: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            country: true,
+          },
+        },
+        channelType: true,
+        partnerId: true,
+        partnerName: true,
+        partnerSplitPercentage: true,
+        parentSubscriptionId: true,
+        parentSubscription: {
+          select: {
+            id: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+          },
+        },
+        productId: true,
+        product: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        sharedOwners: {
+          select: {
+            id: true,
+            userId: true,
+            role: true,
+            splitPercentage: true,
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -407,6 +535,9 @@ dealRouter.patch("/update-deal/:id",
           input.companyId
         );
 
+        // Validate Enterprise Opportunity relations & rules (BE-2 Day 5)
+        await EnterpriseOpportunityService.validateEnterpriseDeal(user.organizationId, input);
+
         const existing = await prisma.deal.findFirst({
           where: {
             id,
@@ -424,12 +555,17 @@ dealRouter.patch("/update-deal/:id",
           );
         }
 
+        const { sharedOwners, closeDate, ...dealData } = input;
+        const updatePayload: any = { ...dealData };
+        if (closeDate !== undefined) {
+          updatePayload.closeDate = closeDate ? new Date(closeDate) : null;
+        }
 
         const updated = await prisma.$transaction(async (tx) => {
 
           const updatedDeal = await tx.deal.update({
             where: { id },
-            data: input,
+            data: updatePayload,
           });
 
           // CLIENT CREATION LOGIC ADDED
@@ -523,7 +659,20 @@ dealRouter.patch("/update-deal/:id",
             console.error("Automation failed:", e);
           }
         }
-        return res.json(updated);
+
+        let sharedOwnersResult;
+        if (sharedOwners !== undefined) {
+          sharedOwnersResult = await EnterpriseOpportunityService.syncSharedOwners(
+            id,
+            user.organizationId,
+            sharedOwners
+          );
+        }
+
+        return res.json({
+          ...updated,
+          ...(sharedOwnersResult ? { sharedOwners: sharedOwnersResult } : {}),
+        });
       } catch (err) {
         return next(err);
       }
@@ -710,6 +859,33 @@ dealRouter.post(
             note,
           },
         });
+
+        await ingestNotificationEvent({
+          eventId: `deal-note-${deal.id}-${created.id}-${Date.now()}`,
+          organizationId: user.organizationId,
+          eventType: "DEAL.NOTE_ADDED",
+          aggregateType: "DEAL",
+          aggregateId: deal.id,
+          idempotencyKey: `deal-note-${user.organizationId}-${deal.id}-${created.id}`,
+          actor: {
+            id: user.userId,
+            name: (user as any)?.name || (user as any)?.email,
+          },
+          targetRecipients: {
+            excludeUserIds: [user.userId],
+          },
+          payload: {
+            dealId: deal.id,
+            dealTitle: deal.name || "Deal",
+            dealName: deal.name || "Deal",
+            noteId: created.id,
+            note: created.note,
+            actorId: user.userId,
+            actorName: (user as any)?.name || (user as any)?.email,
+          },
+          priority: "normal",
+          deepLink: `/crm/deals/${deal.id}`,
+        }).catch((err) => logger.warn({ err: err?.message }, "Failed to ingest DEAL.NOTE_ADDED notification"));
 
         return res.status(201).json(created);
       } catch (err) {

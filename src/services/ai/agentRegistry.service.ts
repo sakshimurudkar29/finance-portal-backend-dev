@@ -4,6 +4,7 @@ import {
   AgentPermissionLevel,
   AgentStatus,
   AgentPolicyType,
+  AgentVersionStatus,
   Prisma,
 } from '@prisma/client';
 import { AppError, ErrorCode } from '../../shared/error';
@@ -123,7 +124,7 @@ export class AgentRegistryService {
             memoryPolicy: defaultMemoryPolicy,
             allowedTools,
             dataScope: defaultDataScope,
-            isPublished: true,
+            status: AgentVersionStatus.DRAFT,
             createdById: input.createdById || null,
           },
         },
@@ -303,7 +304,7 @@ export class AgentRegistryService {
       memoryPolicy?: any;
       allowedTools?: string[];
       dataScope?: any;
-      isPublished?: boolean;
+      status?: AgentVersionStatus;
       createdById?: string | null;
     }
   ) {
@@ -321,7 +322,7 @@ export class AgentRegistryService {
         memoryPolicy: data.memoryPolicy || agent.memoryPolicy,
         allowedTools: data.allowedTools || agent.allowedTools,
         dataScope: data.dataScope || agent.dataScope,
-        isPublished: data.isPublished ?? true,
+        status: data.status || AgentVersionStatus.DRAFT,
         createdById: data.createdById || null,
       },
     });
@@ -343,5 +344,237 @@ export class AgentRegistryService {
       where: { id: agent.id },
       data: { status: AgentStatus.DEPRECATED },
     });
+  }
+
+  static async promoteAgentVersion(agentId: string, versionId: string) {
+    const version = await prisma.agentVersion.findFirst({
+      where: { id: versionId, agentId }
+    });
+    if (!version) {
+      throw new AppError(ErrorCode.NOT_FOUND, `Agent version '${versionId}' not found for agent '${agentId}'.`, 404);
+    }
+    
+    // In a real scenario, check evaluationResults here to ensure offline regression gates passed.
+    // For now, we update the state directly.
+    return prisma.agentVersion.update({
+      where: { id: version.id },
+      data: { status: AgentVersionStatus.PUBLISHED }
+    });
+  }
+
+  static async seedDay4Agents() {
+    const agentsToSeed = [
+      {
+        slug: 'research-agent',
+        name: 'Context & Account Research Agent',
+        purpose: 'Researches accounts, contacts, and deals using CRM records and approved external enrichment sources.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['crm_read', 'enrichment_lookup', 'notes_read'],
+        dataScope: ['crm:leads', 'crm:contacts', 'crm:customers', 'crm:deals', 'crm:activities'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'lead-qualification-agent',
+        name: 'Intelligent Lead Qualification Agent',
+        purpose: 'Qualifies inbound and outbound leads against Ideal Customer Profile (ICP), intent signals, engagement, and customer affinity.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'notes_read'],
+        dataScope: ['crm:leads', 'crm:signals', 'crm:activities', 'crm:qualifications'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'sales-prep-agent',
+        name: 'Sales Meeting Preparation & Account Planning Agent',
+        purpose: 'Prepares sales reps before customer calls with pre-meeting briefings, stakeholder maps, talking points, and risk warnings.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'customer360_read', 'calendar_manage'],
+        dataScope: ['crm:customers', 'crm:deals', 'crm:contacts', 'crm:activities', 'calendar:meetings'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'follow-up-agent',
+        name: 'Automated Follow-up Agent',
+        purpose: 'Analyzes conversation history and drafts contextual messages. Only schedules/sends within policy.',
+        riskTier: AgentRiskTier.HIGH,
+        permissionLevel: AgentPermissionLevel.EXECUTE_WITH_APPROVAL,
+        allowedTools: ['crm_read', 'messaging_send', 'calendar_manage'],
+        dataScope: ['crm:deals', 'crm:contacts', 'crm:activities', 'calendar:meetings'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.3 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'pipeline-inspection-agent',
+        name: 'Pipeline Inspection Agent',
+        purpose: 'Analyzes deal data for exceptions, stall risks, and missing information, then output structured proposed actions.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'crm_update'],
+        dataScope: ['crm:deals', 'crm:activities'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'forecasting-agent',
+        name: 'Forecasting Agent',
+        purpose: 'Interprets existing forecast models and pipeline data to provide insights and suggest quota-attainment strategies.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['crm_read', 'forecast_read'],
+        dataScope: ['crm:deals', 'crm:revenue'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: false, ttlSeconds: 0 },
+      },
+      {
+        slug: 'customer-success-agent',
+        name: 'Customer Success Agent',
+        purpose: 'Analyzes health scores, renewal dates, and usage risks. Must provide evidence for assessments.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'customer360_read'],
+        dataScope: ['crm:customers', 'crm:deals', 'crm:activities'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+    ];
+
+    const seededAgents = [];
+    for (const def of agentsToSeed) {
+      const existing = await prisma.agent.findUnique({ where: { slug: def.slug } });
+      if (!existing) {
+        const agent = await prisma.agent.create({
+          data: {
+            slug: def.slug,
+            name: def.name,
+            purpose: def.purpose,
+            riskTier: def.riskTier,
+            permissionLevel: def.permissionLevel,
+            status: AgentStatus.ACTIVE,
+            allowedTools: def.allowedTools,
+            dataScope: def.dataScope,
+            modelPolicy: def.modelPolicy,
+            memoryPolicy: def.memoryPolicy,
+            versions: {
+              create: {
+                version: '1.0.0',
+                changelog: 'Initial production release for Day 4 core capabilities',
+                allowedTools: def.allowedTools,
+                dataScope: def.dataScope,
+                modelPolicy: def.modelPolicy,
+                memoryPolicy: def.memoryPolicy,
+                status: AgentVersionStatus.PUBLISHED,
+              },
+            },
+          },
+        });
+        seededAgents.push(agent);
+      } else {
+        seededAgents.push(existing);
+      }
+    }
+
+    return seededAgents;
+  }
+
+  static async seedDay6Agents() {
+    const agentsToSeed = [
+      {
+        slug: 'support-agent',
+        name: 'Intelligent Support Agent',
+        purpose: 'Resolves customer queries by retrieving knowledge base articles and historical case resolutions.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['knowledge_read', 'case_read', 'case_update'],
+        dataScope: ['support:cases', 'knowledge:articles'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'data-quality-agent',
+        name: 'Data Quality & RevOps Agent',
+        purpose: 'Detects duplicates, stale records, and missing fields in CRM data. Suggests cleanup workflows.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.SUGGEST,
+        allowedTools: ['crm_read', 'crm_update'],
+        dataScope: ['crm:leads', 'crm:contacts', 'crm:accounts'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: false, ttlSeconds: 0 },
+      },
+      {
+        slug: 'revops-analytics-agent',
+        name: 'RevOps Analytics Agent',
+        purpose: 'Analyzes pipeline coverage, leakage, and quota attainment. Returns structured analytical data.',
+        riskTier: AgentRiskTier.MEDIUM,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['analytics_query', 'crm_read'],
+        dataScope: ['crm:deals', 'crm:revenue', 'analytics:pipeline'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: false, ttlSeconds: 0 },
+      },
+      {
+        slug: 'workflow-building-agent',
+        name: 'Workflow Draft Generation Agent',
+        purpose: 'Generates automated workflow schemas based on natural language descriptions. Requires approval to deploy.',
+        riskTier: AgentRiskTier.HIGH,
+        permissionLevel: AgentPermissionLevel.EXECUTE_WITH_APPROVAL,
+        allowedTools: ['workflow_read', 'workflow_create_draft'],
+        dataScope: ['system:workflows'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.2 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+      {
+        slug: 'reporting-agent',
+        name: 'Natural Language Reporting Agent',
+        purpose: 'Translates natural language questions into structured data reports with drill-down capabilities.',
+        riskTier: AgentRiskTier.LOW,
+        permissionLevel: AgentPermissionLevel.READ_ONLY,
+        allowedTools: ['analytics_query'],
+        dataScope: ['analytics:all'],
+        modelPolicy: { model: 'gemini-2.5-pro', temperature: 0.1 },
+        memoryPolicy: { enableShortTermMemory: true, ttlSeconds: 86400 },
+      },
+    ];
+
+    const seededAgents = [];
+    for (const def of agentsToSeed) {
+      const existing = await prisma.agent.findUnique({ where: { slug: def.slug } });
+      if (!existing) {
+        const agent = await prisma.agent.create({
+          data: {
+            slug: def.slug,
+            name: def.name,
+            purpose: def.purpose,
+            riskTier: def.riskTier,
+            permissionLevel: def.permissionLevel,
+            status: AgentStatus.ACTIVE,
+            allowedTools: def.allowedTools,
+            dataScope: def.dataScope,
+            modelPolicy: def.modelPolicy,
+            memoryPolicy: def.memoryPolicy,
+            versions: {
+              create: {
+                version: '1.0.0',
+                changelog: 'Initial production release for Day 6 capabilities',
+                allowedTools: def.allowedTools,
+                dataScope: def.dataScope,
+                modelPolicy: def.modelPolicy,
+                memoryPolicy: def.memoryPolicy,
+                status: AgentVersionStatus.PUBLISHED,
+              },
+            },
+          },
+        });
+        seededAgents.push(agent);
+      } else {
+        seededAgents.push(existing);
+      }
+    }
+
+    return seededAgents;
   }
 }

@@ -383,6 +383,10 @@ export class AttachmentService {
       ProjectMemberRole.VIEWER
     );
 
+    if (attachment.isArchived) {
+      throw AppError.badRequest("Cannot download or preview an archived attachment. Unarchive the attachment first.");
+    }
+
     const downloadUrl = await getS3SignedDownloadUrl(
       attachment.fileUpload.s3Key,
       expiresInSeconds
@@ -413,6 +417,10 @@ export class AttachmentService {
       userRole,
       ProjectMemberRole.VIEWER
     );
+
+    if (attachment.isArchived) {
+      throw AppError.badRequest("Cannot download or preview an archived attachment. Unarchive the attachment first.");
+    }
 
     const fileType = (attachment.fileUpload.fileType || "").toLowerCase();
     const filename = (attachment.fileUpload.fileName || "").toLowerCase();

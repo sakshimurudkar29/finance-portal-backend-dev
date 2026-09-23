@@ -1,13 +1,24 @@
 import { Router } from "express";
 import { z } from "zod";
+import { prisma } from "../lib/prisma";
 import { workspacePageService } from "../services/workspace/WorkspacePageService";
 import { AppError } from "../shared/error";
+import { requireAuth } from "../middleware/auth";
 import { TaskService } from "../services/task.service";
-import { bulkUpdateTasksSchema } from "../validators/task.validator";
+import {
+  bulkUpdateTasksSchema,
+  getMyTasksQuerySchema,
+  assignmentEventsQuerySchema,
+} from "../validators/task.validator";
+import { AuditEventService } from "../services/auditEvent.service";
+import { CentralizedPermissionService } from "../services/permission/centralizedPermission.service";
+import { TaskAssignmentEventService } from "../services/taskAssignmentEvent.service";
 import { workspaceBlockService } from "../services/workspace/WorkspaceBlockService";
 import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabaseService";
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
 import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
+import { workspaceAssignmentService } from "../services/workspace/WorkspaceAssignmentService";
+import { assignPageAsTaskSchema, reassignTaskSchema, bulkAssignTasksSchema, importTasksFromCsvSchema } from "../validators/workspaceAssignment.validator";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -21,6 +32,13 @@ const createPageSchema = z.object({
   icon: z.string().max(100).optional(),
   coverImage: z.string().url("Must be a valid URL").optional(),
   parentId: z.string().cuid("Invalid parent page ID").optional(),
+});
+
+const updatePageSchema = z.object({
+  title: z.string().min(1, "Title is required").max(500).optional(),
+  icon: z.string().max(100).optional().nullable(),
+  coverImage: z.string().url("Must be a valid URL").optional().nullable(),
+  parentId: z.string().cuid("Invalid parent page ID").optional().nullable(),
 });
 
 const pageIdParamSchema = z.object({
@@ -81,6 +99,43 @@ const importPreviewSchema = z.object({
 const importCommitSchema = z.object({
   schema: z.record(z.nativeEnum(DatabasePropertyType)),
   rows: z.array(z.any()),
+});
+
+const pageImportSchema = z.object({
+  content: z.string().min(1, "Content must not be empty"),
+  format: z.enum(["markdown", "html", "text", "csv"]).default("text"),
+});
+
+const translatePageSchema = z.object({
+  targetLanguage: z.string().min(2, "Target language is required"),
+});
+
+// Day 2 — Page Settings, Analytics, Comments
+const updateSettingsSchema = z.object({
+  settings: z.any().optional(),
+  isLocked: z.boolean().optional(),
+});
+
+const analyticsEventSchema = z.object({
+  eventType: z.string().min(1),
+});
+
+const createCommentSchema = z.object({
+  content: z.string().min(1, "Content is required"),
+  blockId: z.string().cuid("Invalid block ID").optional().nullable(),
+});
+
+const updateCommentSchema = z.object({
+  content: z.string().min(1).optional(),
+  resolvedAt: z.union([z.string().datetime(), z.null()]).optional(),
+});
+
+const commentIdParamSchema = z.object({
+  commentId: z.string().cuid("Invalid comment ID"),
+});
+
+const revisionIdParamSchema = z.object({
+  revisionId: z.string().cuid("Invalid revision ID"),
 });
 
 // Day 5 — Global Search schema
@@ -153,13 +208,26 @@ const searchQuerySchema = z.object({
  *       404:
  *         description: Parent page not found
  */
-workspaceRouter.post("/pages", async (req, res, next) => {
+workspaceRouter.post("/pages", requireAuth, async (req, res, next) => {
   try {
+    if (!req.user) {
+      throw AppError.unauthorized("Missing Bearer token");
+    }
+
+    console.log("Incoming Payload:", req.body, "User:", req.user);
     const body = createPageSchema.parse(req.body);
+    
+    const organizationId = req.user.organizationId;
+    const createdById = req.user.userId;
+
+    if (!organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+
     const page = await workspacePageService.createPage(
       body,
-      req.user!.organizationId!,
-      req.user!.userId,
+      organizationId,
+      createdById,
     );
     res.status(201).json({ success: true, data: page });
   } catch (err) {
@@ -221,6 +289,30 @@ workspaceRouter.get("/pages/tree", async (req, res, next) => {
 
 /**
  * @openapi
+ * /workspace/pages/trash:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get all archived workspace pages
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/trash", requireAuth, async (req, res, next) => {
+  try {
+    const trash = await workspacePageService.getTrash(
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: trash });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
  * /workspace/pages/{id}:
  *   get:
  *     tags:
@@ -268,6 +360,188 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
       req.user!.organizationId!,
     );
     res.json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/assignable-scopes:
+ *   get:
+ *     tags:
+ *       - Workspace Assignment
+ *     summary: Get assignable departments and members for the current organization
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of assignable departments and members scoped to the organization
+ */
+workspaceRouter.get("/assignable-scopes", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const scopes = await workspaceAssignmentService.getAssignableScopes(
+      req.user.organizationId,
+      req.user
+    );
+    res.json({ success: true, data: scopes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/assign-as-task:
+ *   post:
+ *     tags:
+ *       - Workspace Assignment
+ *     summary: Assign a Workspace Page as a Task from the page three-dot menu
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The Workspace Page ID to assign as a task
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - assigneeType
+ *             properties:
+ *               assigneeType:
+ *                 type: string
+ *                 enum: [DEPARTMENT, USER]
+ *               targetDepartment:
+ *                 type: string
+ *               targetUserId:
+ *                 type: string
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH, URGENT]
+ *               metadata:
+ *                 type: object
+ *     responses:
+ *       201:
+ *         description: Task successfully created from page
+ *       400:
+ *         description: Bad request (validation failure)
+ *       403:
+ *         description: Forbidden (insufficient RBAC permissions)
+ *       404:
+ *         description: Page or target not found in organization
+ */
+workspaceRouter.post("/pages/:id/assign-as-task", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = assignPageAsTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.assignPageAsTask(
+      {
+        ...body,
+        pageId: id,
+      },
+      req.user
+    );
+
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/{id}/reassign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Reassign an existing task preserving assignment history
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const taskId = req.params.id;
+    const body = reassignTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.reassignTask(
+      {
+        ...body,
+        taskId,
+      },
+      req.user
+    );
+
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/bulk-assign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Bulk assign tasks using unified assignment engine
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = bulkAssignTasksSchema.parse(req.body);
+    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/import-csv:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Import CSV task rows through assignment service enforcing RBAC
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = importTasksFromCsvSchema.parse(req.body);
+    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
+    res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }
@@ -378,10 +652,126 @@ workspaceRouter.post("/tasks/bulk-update", async (req, res, next) => {
       user.organizationId,
       input,
       user.userId,
-      input.workspaceId || workspaceHeader
+      input.workspaceId || workspaceHeader,
+      user.role
     );
 
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/my-tasks:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Get tasks assigned to current user
+ *     description: Returns paginated tasks assigned to the authenticated user within their organization and permitted projects.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: priority
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: projectId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: List of tasks assigned to the user
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/my-tasks", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = getMyTasksQuerySchema.parse(req.query);
+    const workspaceHeader = (req.headers["x-workspace-id"] as string) || undefined;
+
+    const result = await TaskService.getMyTasks(
+      user.organizationId,
+      user.userId,
+      user.role,
+      query,
+      query.workspaceId || workspaceHeader
+    );
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/assignment-events:
+ *   get:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Query recent task assignment events
+ *     description: Query recent assignment and reassignment events within the organization for short polling.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: since
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 50
+ *     responses:
+ *       200:
+ *         description: List of assignment events
+ *       401:
+ *         description: Unauthorized
+ */
+workspaceRouter.get("/tasks/assignment-events", async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const query = assignmentEventsQuerySchema.parse(req.query);
+    const sinceDate = query.since ? new Date(query.since) : undefined;
+
+    const events = await TaskAssignmentEventService.getRecentAssignmentEvents({
+      organizationId: user.organizationId,
+      since: sinceDate,
+      limit: query.limit,
+    });
+
+    return res.status(200).json({ success: true, events });
   } catch (err) {
     return next(err);
   }
@@ -571,6 +961,322 @@ workspaceRouter.delete("/pages/:pageId/blocks/:blockId", async (req, res, next) 
       req.user!.organizationId!
     );
     res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Day 2 — Settings, Revisions, Analytics, Comments
+// ---------------------------------------------------------------------------
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/settings:
+ *   patch:
+ *     tags:
+ *       - Workspace
+ *     summary: Update page settings and lock status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/pages/:id/settings", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = updateSettingsSchema.parse(req.body);
+    const page = await workspacePageService.updateSettings(
+      id,
+      body,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/analytics:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Record an analytics event for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:id/analytics", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = analyticsEventSchema.parse(req.body);
+    const { workspaceAnalyticsService } = await import("../services/workspace/WorkspaceAnalyticsService");
+    const result = await workspaceAnalyticsService.recordEvent(
+      id,
+      req.user!.userId,
+      req.user!.organizationId!,
+      body.eventType
+    );
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/analytics:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get aggregated analytics for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/analytics", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceAnalyticsService } = await import("../services/workspace/WorkspaceAnalyticsService");
+    const result = await workspaceAnalyticsService.getAnalytics(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/revisions:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get all revisions for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/revisions", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceRevisionService } = await import("../services/workspace/WorkspaceRevisionService");
+    const result = await workspaceRevisionService.getRevisions(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/restore-revision:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Restore a page from a revision
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/restore-revision", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = revisionIdParamSchema.parse(req.body); // e.g. { revisionId: "..." }
+    const { workspaceRevisionService } = await import("../services/workspace/WorkspaceRevisionService");
+    const result = await workspaceRevisionService.restoreRevision(
+      id,
+      body.revisionId,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/comments:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Create a comment on a page or block
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/pages/:id/comments", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = createCommentSchema.parse(req.body);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.createComment(
+      id,
+      body.blockId,
+      body.content,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/comments:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get comments for a page
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/comments", async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.getComments(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/comments/{commentId}:
+ *   patch:
+ *     tags:
+ *       - Workspace
+ *     summary: Update a comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.patch("/comments/:commentId", async (req, res, next) => {
+  try {
+    const { commentId } = commentIdParamSchema.parse(req.params);
+    const body = updateCommentSchema.parse(req.body);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.updateComment(
+      commentId,
+      body,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/comments/{commentId}:
+ *   delete:
+ *     tags:
+ *       - Workspace
+ *     summary: Delete a comment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: commentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.delete("/comments/:commentId", async (req, res, next) => {
+  try {
+    const { commentId } = commentIdParamSchema.parse(req.params);
+    const { workspaceCommentService } = await import("../services/workspace/WorkspaceCommentService");
+    const result = await workspaceCommentService.deleteComment(
+      commentId,
+      req.user!.userId,
+      req.user!.organizationId!
+    );
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
@@ -870,13 +1576,257 @@ workspaceRouter.delete("/databases/rows/:rowId", async (req, res, next) => {
  *       401:
  *         description: Unauthorized
  */
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/preview:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Preview page content import
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/import/preview", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    // Basic permissions check
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.previewPageImport(content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/commit:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Commit page content import
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/import/commit", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.commitPageImport(id, user.organizationId, content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/content:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get serialized page content
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.get("/pages/:id/content", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.serializePageContent(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/ai-context:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get AI-ready page context
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.get("/pages/:id/ai-context", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.getAiContext(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/translate:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Translate page content
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/translate", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { targetLanguage } = translatePageSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to translate this page"));
+    }
+
+    const result = await workspacePageService.translatePage(id, user.organizationId, targetLanguage);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/wiki:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Convert page to wiki
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/pages/:id/wiki", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to convert this page to a wiki"));
+    }
+
+    const result = await workspacePageService.turnIntoWiki(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, next) => {
   try {
     const user = req.user;
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { data } = importPreviewSchema.parse(req.body);
 
     const schema = await workspaceImportService.previewImport(data);
@@ -935,7 +1885,25 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
     if (!user || !user.organizationId) {
       return next(AppError.unauthorized("Authentication and organization context required"));
     }
+
+    const canImport = await CentralizedPermissionService.canImport({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+    });
+    if (!canImport) {
+      return next(AppError.forbidden("You do not have permission to import data"));
+    }
+
     const { databaseId } = databaseIdParamSchema.parse(req.params);
+    const database = await prisma.workspaceDatabase.findFirst({
+      where: { id: databaseId, organizationId: user.organizationId },
+    });
+    if (!database) {
+      return next(AppError.notFound("Database not found or belongs to another organization"));
+    }
+
     const { schema, rows } = importCommitSchema.parse(req.body);
 
     const result = await workspaceImportService.commitImport(
@@ -944,6 +1912,20 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
       schema,
       rows
     );
+
+    // Audit log for sensitive import mutation
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      action: "IMPORT_COMMITTED",
+      entity: "Database",
+      entityId: databaseId,
+      details: {
+        rowCount: rows.length,
+        propertyCount: Object.keys(schema).length,
+      },
+    });
+
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
@@ -951,8 +1933,156 @@ workspaceRouter.post("/databases/:databaseId/import/commit", async (req, res, ne
 });
 
 // ---------------------------------------------------------------------------
-// Day 5 — Global Search
+// Day 1 — Workspace Core (Phase 2)
 // ---------------------------------------------------------------------------
+
+workspaceRouter.patch("/pages/:id", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const body = updatePageSchema.parse(req.body);
+    const page = await workspacePageService.updatePage(
+      id,
+      body,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: page });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.post("/pages/:id/restore", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.restorePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.delete("/pages/:id", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.archivePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.delete("/pages/:id/permanent", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.permanentDeletePage(
+      id,
+      req.user!.organizationId!
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+workspaceRouter.post("/pages/:id/duplicate", requireAuth, async (req, res, next) => {
+  try {
+    const { id } = pageIdParamSchema.parse(req.params);
+    const result = await workspacePageService.duplicatePage(
+      id,
+      req.user!.userId!,
+      req.user!.organizationId!
+    );
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/{id}/reassign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Reassign an existing task preserving assignment history
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const taskId = req.params.id;
+    const body = reassignTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.reassignTask(
+      {
+        ...body,
+        taskId,
+      },
+      req.user
+    );
+
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/bulk-assign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Bulk assign tasks using unified assignment engine
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = bulkAssignTasksSchema.parse(req.body);
+    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/import-csv:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Import CSV task rows through assignment service enforcing RBAC
+ *     security:
+ *       - bearerAuth: []
+ */
+workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = importTasksFromCsvSchema.parse(req.body);
+    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Day 5 — Global Search
 
 /**
  * @openapi
@@ -1088,3 +2218,4 @@ workspaceRouter.get("/search", async (req, res, next) => {
     return next(err);
   }
 });
+

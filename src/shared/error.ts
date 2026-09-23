@@ -47,6 +47,8 @@ export const ErrorCode = {
   ENRICHMENT_TIMEOUT:            "ENRICHMENT_TIMEOUT",
   ENRICHMENT_RATE_LIMITED:       "ENRICHMENT_RATE_LIMITED",
   ENRICHMENT_UNAVAILABLE:        "ENRICHMENT_UNAVAILABLE",
+  BAD_GATEWAY:                   "BAD_GATEWAY",
+  SERVICE_UNAVAILABLE:           "SERVICE_UNAVAILABLE",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

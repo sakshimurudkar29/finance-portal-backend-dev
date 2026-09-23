@@ -17,6 +17,9 @@ export interface RecordExecutionInput {
   status: ExecutionLedgerStatus;
   errorMessage?: string;
   durationMs?: number;
+  cost?: number;
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 export interface ListLedgerFilter {
@@ -53,6 +56,9 @@ export class AgentLedgerService {
         status: input.status,
         errorMessage: input.errorMessage || null,
         durationMs: input.durationMs || null,
+        cost: input.cost || null,
+        inputTokens: input.inputTokens || null,
+        outputTokens: input.outputTokens || null,
       },
       include: {
         agent: { select: { id: true, name: true, slug: true, riskTier: true } },
