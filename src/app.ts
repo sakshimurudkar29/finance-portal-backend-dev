@@ -111,6 +111,7 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
+import { salesExecutionRouter } from "./routes/salesExecution";
 
 const app = express();
 const selfOrigins = new Set([
@@ -377,6 +378,8 @@ app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter)
 app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
+app.use("/api/sales", salesExecutionRouter);
+app.use("/sales", salesExecutionRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
 app.use("/rbac", requireAuth, requireOrganization, rbacRouter );
