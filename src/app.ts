@@ -118,6 +118,7 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
+import { salesExecutionRouter } from "./routes/salesExecution";
 
 const app = express();
 const selfOrigins = new Set([
@@ -525,6 +526,8 @@ app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplat
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
+app.use("/api/sales", salesExecutionRouter);
+app.use("/sales", salesExecutionRouter);
 app.use("/api/sales/activities", requireAuth, requireOrganization, salesActivityRouter);
 app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRouter);
 app.use("/api/sales/proposals", requireAuth, requireOrganization, salesProposalRouter);
