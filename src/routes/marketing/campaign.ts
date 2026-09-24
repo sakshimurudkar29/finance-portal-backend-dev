@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma";
+import { ingestNotificationEvent } from "../../services/notification/eventIngestion.service";
+import { logger } from "../../shared/logger";
 
 export const campaignRouter = Router();
 
@@ -217,6 +219,55 @@ campaignRouter.patch("/:id", async (req, res, next) => {
           }),
         },
       });
+
+    const previousStatus = campaign.status;
+    const newStatus = updatedCampaign.status;
+
+    if (previousStatus !== "ACTIVE" && newStatus === "ACTIVE") {
+      await ingestNotificationEvent({
+        eventId: `campaign-launched-${updatedCampaign.id}-${Date.now()}`,
+        organizationId: req.user!.organizationId!,
+        eventType: "MARKETING.CAMPAIGN_LAUNCHED",
+        aggregateType: "MARKETING",
+        aggregateId: updatedCampaign.id,
+        idempotencyKey: `campaign-launched-${req.user!.organizationId!}-${updatedCampaign.id}`,
+        actor: {
+          id: req.user!.userId,
+          name: (req.user as any)?.name || (req.user as any)?.email,
+        },
+        payload: {
+          campaignId: updatedCampaign.id,
+          name: updatedCampaign.name,
+          budget: updatedCampaign.budget,
+          channel: updatedCampaign.channel,
+          status: updatedCampaign.status,
+        },
+        priority: "normal",
+        deepLink: "/marketing",
+      }).catch((err) => logger.warn({ err: err?.message }, "Failed to ingest CAMPAIGN_LAUNCHED notification"));
+    } else if (previousStatus !== "COMPLETED" && newStatus === "COMPLETED") {
+      await ingestNotificationEvent({
+        eventId: `campaign-completed-${updatedCampaign.id}-${Date.now()}`,
+        organizationId: req.user!.organizationId!,
+        eventType: "MARKETING.CAMPAIGN_COMPLETED",
+        aggregateType: "MARKETING",
+        aggregateId: updatedCampaign.id,
+        idempotencyKey: `campaign-completed-${req.user!.organizationId!}-${updatedCampaign.id}`,
+        actor: {
+          id: req.user!.userId,
+          name: (req.user as any)?.name || (req.user as any)?.email,
+        },
+        payload: {
+          campaignId: updatedCampaign.id,
+          name: updatedCampaign.name,
+          budget: updatedCampaign.budget,
+          channel: updatedCampaign.channel,
+          status: updatedCampaign.status,
+        },
+        priority: "normal",
+        deepLink: "/marketing",
+      }).catch((err) => logger.warn({ err: err?.message }, "Failed to ingest CAMPAIGN_COMPLETED notification"));
+    }
 
     return res.json(updatedCampaign);
   } catch (err) {

@@ -226,7 +226,7 @@ describe("Lead Enrichment Engine Unit Tests", () => {
   });
 
   it("should allow setting manual user override and lock field", async () => {
-    mockDb.lead.findFirst.mockResolvedValueOnce({
+    mockDb.lead.findFirst.mockResolvedValue({
       ...baseLead,
       enrichmentFields: [],
     });
@@ -248,5 +248,6 @@ describe("Lead Enrichment Engine Unit Tests", () => {
     expect(overrideRes.fieldValue).toBe("Clean Energy");
     expect(overrideRes.isUserOverride).toBe(true);
     expect(overrideRes.freshnessStatus).toBe("USER_CORRECTED");
+    expect(mockDb.leadSignalEvent.upsert).toHaveBeenCalled();
   });
 });

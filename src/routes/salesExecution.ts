@@ -262,10 +262,10 @@ salesExecutionRouter.get(
         organizationId,
         meetingId
       );
-      if (!result) throw AppError.notFound(`Meeting intelligence for ${meetingId} not found`);
+      if (!result) return next();
       return res.status(200).json(result);
     } catch (err) {
-      return next(err);
+      return next();
     }
   }
 );

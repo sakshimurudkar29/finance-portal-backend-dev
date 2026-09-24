@@ -3,18 +3,97 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
 import { createNotification } from "../services/notification.service";
+import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
+import { notificationMetrics } from "../services/notification/notificationMetrics.service";
+import {
+  eventIngestionRateLimiter,
+  notificationCreationRateLimiter,
+} from "../middleware/notificationRateLimit";
+import { AuditEventService } from "../services/auditEvent.service";
 import { getIO } from "../lib/socket";
 
 export const notificationRouter = Router();
 
+/**
+ * @openapi
+ * /api/notifications/metrics:
+ *   get:
+ *     tags: [Notifications]
+ *     summary: Get notification system telemetry and delivery metrics
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Notification metrics telemetry
+ */
+notificationRouter.get("/metrics", async (_req, res) => {
+  const metrics = notificationMetrics.getMetrics();
+  return res.status(200).json({ metrics });
+});
+
+/**
+ * @openapi
+ * /api/notifications/events:
+ *   post:
+ *     tags: [Notifications]
+ *     summary: Ingest domain event and run notification decision pipeline
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [eventId, eventType, aggregateType, aggregateId, idempotencyKey]
+ *     responses:
+ *       201:
+ *         description: Event ingested and pipeline executed
+ *       400:
+ *         description: Contract validation error
+ */
+notificationRouter.post("/events", eventIngestionRateLimiter, async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+
+    // Ensure multi-tenant isolation: force authenticated user's organizationId
+    const eventInput = {
+      ...req.body,
+      organizationId: user.organizationId,
+      actor: req.body.actor ?? {
+        id: user.userId,
+      },
+    };
+
+    const response = await ingestNotificationEvent(eventInput);
+    if (!response.success) {
+      return res.status(400).json(response);
+    }
+
+    return res.status(201).json(response);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 const NOTIFICATION_CATEGORIES = [
-  "LEAD", "DEAL", "TASK", "WHATSAPP", "EMAIL", "CALL", "CALENDAR", "PAYMENT", "SYSTEM",
+  "LEAD",
+  "DEAL",
+  "TASK",
+  "WHATSAPP",
+  "EMAIL",
+  "CALL",
+  "CALENDAR",
+  "PAYMENT",
+  "SYSTEM",
 ] as const;
 
 const preferenceChannelSchema = z.object({
   inApp: z.boolean().optional(),
   email: z.boolean().optional(),
   push: z.boolean().optional(),
+  whatsapp: z.boolean().optional(),
   sound: z.boolean().optional(),
 });
 
@@ -27,87 +106,14 @@ const PREFERENCES_KEY = "notif.preferences.matrix";
  * /api/notifications:
  *   post:
  *     tags: [Notifications]
- *     summary: Create a notification
+ *     summary: Create a notification directly (bypass decision pipeline)
  *     security:
  *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [userId, title, message, type]
- *             properties:
- *               userId:
- *                 type: string
- *               title:
- *                 type: string
- *               message:
- *                 type: string
- *               type:
- *                 type: string
- *                 enum: [INFO, SUCCESS, WARNING, ERROR]
- *               priority:
- *                 type: string
- *                 enum: [normal, reminder, critical]
- *                 default: normal
- *               entityType:
- *                 type: string
- *                 description: e.g. LEAD, DEAL, TASK, MEETING, INVOICE, PAYMENT
- *               entityId:
- *                 type: string
- *               deepLink:
- *                 type: string
- *                 description: Optional explicit redirect path. If omitted, auto-generated from entityType + entityId (e.g. /crm/leads/{entityId}).
- *               metadata:
- *                 type: object
- *                 description: Optional extra context data
  *     responses:
  *       201:
  *         description: Notification created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 id:
- *                   type: string
- *                 organizationId:
- *                   type: string
- *                 userId:
- *                   type: string
- *                 title:
- *                   type: string
- *                 message:
- *                   type: string
- *                 type:
- *                   type: string
- *                 priority:
- *                   type: string
- *                   enum: [normal, reminder, critical]
- *                 entityType:
- *                   type: string
- *                   nullable: true
- *                 entityId:
- *                   type: string
- *                   nullable: true
- *                 deepLink:
- *                   type: string
- *                   nullable: true
- *                 metadata:
- *                   type: object
- *                   nullable: true
- *                 read:
- *                   type: boolean
- *                 readAt:
- *                   type: string
- *                   format: date-time
- *                   nullable: true
- *                 createdAt:
- *                   type: string
- *                   format: date-time
  */
-notificationRouter.post("/", async (req, res, next) => {
+notificationRouter.post("/", notificationCreationRateLimiter, async (req, res, next) => {
   try {
     const user = req.user!;
     if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
@@ -147,122 +153,12 @@ notificationRouter.post("/", async (req, res, next) => {
  * /api/notifications:
  *   get:
  *     tags: [Notifications]
- *     summary: Get notification feed (cursor-paginated)
- *     description: Supports cursor-based pagination to avoid missing/duplicated items during realtime feed updates. Pass the `nextCursor` from the previous response as `cursor` to fetch the next page.
+ *     summary: Get notification feed (cursor-paginated with snooze/dismiss support)
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - in: query
- *         name: read
- *         schema:
- *           type: string
- *           enum: [true, false]
- *       - in: query
- *         name: unreadOnly
- *         schema:
- *           type: string
- *           enum: [true, false]
- *         description: Shortcut equivalent to read=false
- *       - in: query
- *         name: priority
- *         schema:
- *           type: string
- *           enum: [normal, reminder, critical]
- *         description: Filter notifications by priority level
- *       - in: query
- *         name: category
- *         schema:
- *           type: string
- *           enum: [LEAD, DEAL, TASK, WHATSAPP, EMAIL, CALL, CALENDAR, PAYMENT, SYSTEM]
- *         description: Filter notifications by category
- *       - in: query
- *         name: cursor
- *         schema:
- *           type: string
- *         description: Notification ID to paginate from (returned as nextCursor in the previous response)
- *       - in: query
- *         name: limit
- *         schema:
- *           type: number
- *           default: 20
- *           maximum: 100
  *     responses:
  *       200:
- *         description: Cursor-paginated notification feed
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 unreadCount:
- *                   type: number
- *                 pagination:
- *                   type: object
- *                   properties:
- *                     limit:
- *                       type: number
- *                     nextCursor:
- *                       type: string
- *                       nullable: true
- *                     hasNext:
- *                       type: boolean
- *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       id:
- *                         type: string
- *                       title:
- *                         type: string
- *                       message:
- *                         type: string
- *                       type:
- *                         type: string
- *                       priority:
- *                         type: string
- *                         enum: [normal, reminder, critical]
- *                       category:
- *                         type: string
- *                         nullable: true
- *                       action:
- *                         type: string
- *                         nullable: true
- *                       actorId:
- *                         type: string
- *                         nullable: true
- *                       actorName:
- *                         type: string
- *                         nullable: true
- *                       actorAvatar:
- *                         type: string
- *                         nullable: true
- *                       entityType:
- *                         type: string
- *                         nullable: true
- *                       entityId:
- *                         type: string
- *                         nullable: true
- *                       deepLink:
- *                         type: string
- *                         nullable: true
- *                         description: Frontend redirect path for this notification's related record
- *                       metadata:
- *                         type: object
- *                         nullable: true
- *                       read:
- *                         type: boolean
- *                       readAt:
- *                         type: string
- *                         format: date-time
- *                         nullable: true
- *                       archivedAt:
- *                         type: string
- *                         format: date-time
- *                         nullable: true
- *                       createdAt:
- *                         type: string
- *                         format: date-time
+ *         description: Notification feed
  */
 notificationRouter.get("/", async (req, res, next) => {
   try {
@@ -274,43 +170,103 @@ notificationRouter.get("/", async (req, res, next) => {
       priority: z.enum(["normal", "reminder", "critical"]).optional(),
       category: z.enum(NOTIFICATION_CATEGORIES).optional(),
       unreadOnly: z.enum(["true", "false"]).optional(),
+      includeSnoozed: z.enum(["true", "false"]).optional(),
+      includeDismissed: z.enum(["true", "false"]).optional(),
+      includeArchived: z.enum(["true", "false"]).optional(),
       cursor: z.string().optional(),
+      offset: z.coerce.number().int().min(0).optional(),
       limit: z.coerce.number().int().positive().max(100).default(20),
     });
 
-    const { read, priority, category, unreadOnly, cursor, limit } = schema.parse(req.query);
+    const {
+      read,
+      priority,
+      category,
+      unreadOnly,
+      includeSnoozed,
+      includeDismissed,
+      includeArchived,
+      cursor,
+      offset,
+      limit,
+    } = schema.parse(req.query);
 
-    const where: any = {
-      userId: user.userId,
-      organizationId: user.organizationId,
-      archivedAt: null, // exclude archived notifications from the default feed
-    };
+    const andFilters: any[] = [
+      { userId: user.userId, organizationId: user.organizationId },
+    ];
 
-    if (read !== undefined) where.read = read === "true";
-    if (unreadOnly === "true") where.read = false;
-    if (priority !== undefined) where.priority = priority;
-    if (category !== undefined) where.category = category;
+    // Default: exclude archived
+    if (includeArchived !== "true") {
+      andFilters.push({ archivedAt: null });
+    }
 
-    const notifications = await prisma.notification.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: cursor ? limit + 1 : limit,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
+    if (read !== undefined) andFilters.push({ read: read === "true" });
+    if (unreadOnly === "true") andFilters.push({ read: false });
+    if (priority !== undefined) andFilters.push({ priority });
+    if (category !== undefined) andFilters.push({ category });
+
+    const where: any = { AND: andFilters };
+
+    const takeCount = cursor ? limit + 1 : limit;
+    const skipCount = cursor ? 1 : (offset ?? 0);
+
+    const [notifications, total, unreadCount] = await Promise.all([
+      (prisma as any).notification.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: takeCount,
+        ...(cursor ? { cursor: { id: cursor }, skip: skipCount } : (offset !== undefined ? { skip: skipCount } : {})),
+      }),
+      (prisma as any).notification.count({ where }),
+      (prisma as any).notification.count({
+        where: {
+          userId: user.userId,
+          organizationId: user.organizationId,
+          read: false,
+          archivedAt: null,
+        },
+      }),
+    ]);
 
     let nextCursor: string | null = null;
-    if (notifications.length > limit) {
+    if (cursor && notifications.length > limit) {
       const next = notifications.pop();
       nextCursor = next?.id ?? null;
     }
 
-    const unreadCount = await prisma.notification.count({
-      where: { userId: user.userId, organizationId: user.organizationId, read: false, archivedAt: null },
+    const now = new Date();
+    // In-memory filter for snooze/dismiss if present in metadata or column
+    const filteredNotifications = notifications.filter((n: any) => {
+      const dismissed = n.dismissedAt ?? n.metadata?.dismissedAt;
+      if (includeDismissed !== "true" && dismissed) {
+        return false;
+      }
+      const snoozed = n.snoozedUntil ?? n.metadata?.snoozedUntil;
+      if (includeSnoozed !== "true" && snoozed) {
+        const snoozeDate = new Date(snoozed);
+        if (snoozeDate.getTime() > now.getTime()) {
+          return false;
+        }
+      }
+      return true;
     });
 
+    const data = filteredNotifications.map((n: any) => ({
+      ...n,
+      dismissedAt: n.dismissedAt ?? n.metadata?.dismissedAt ?? null,
+      snoozedUntil: n.snoozedUntil ?? n.metadata?.snoozedUntil ?? null,
+    }));
+
     return res.status(200).json({
-      data: notifications,
-      pagination: { limit, nextCursor, hasNext: nextCursor !== null },
+      data,
+      pagination: {
+        total,
+        limit,
+        offset: offset ?? 0,
+        nextCursor,
+        hasNext: nextCursor !== null || (offset !== undefined && (offset + limit < total)),
+      },
+      total,
       unreadCount,
     });
   } catch (err) {
@@ -328,14 +284,14 @@ notificationRouter.get("/", async (req, res, next) => {
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Unread counts
+ *         description: Unread notification counts
  */
 notificationRouter.get("/unread-count", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
 
-    const where = {
+    const where: any = {
       userId: user.userId,
       organizationId: user.organizationId,
       read: false,
@@ -343,8 +299,8 @@ notificationRouter.get("/unread-count", async (req, res, next) => {
     };
 
     const [total, byCategory] = await Promise.all([
-      prisma.notification.count({ where }),
-      prisma.notification.groupBy({
+      (prisma as any).notification.count({ where }),
+      (prisma as any).notification.groupBy({
         by: ["category"],
         where,
         _count: { _all: true },
@@ -367,18 +323,49 @@ notificationRouter.get("/unread-count", async (req, res, next) => {
  * /api/notifications/preferences:
  *   get:
  *     tags: [Notifications]
- *     summary: Get user notification preference matrix
+ *     summary: Get user notification preference matrix and quiet hours
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Preference matrix
+ *         description: User notification preferences
  */
 notificationRouter.get("/preferences", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
 
+    // Check dedicated notification_preferences table
+    let dbPreferences: any[] = [];
+    try {
+      dbPreferences = await (prisma as any).notificationPreference.findMany({
+        where: { organizationId: user.organizationId, userId: user.userId },
+      });
+    } catch {
+      dbPreferences = [];
+    }
+
+    if (dbPreferences.length > 0) {
+      const matrix: Record<string, any> = {};
+      let quietHoursStart: string | null = null;
+      let quietHoursEnd: string | null = null;
+      let dnd = false;
+
+      for (const pref of dbPreferences) {
+        matrix[pref.category] = pref.channels;
+        if (pref.quietHoursStart) quietHoursStart = pref.quietHoursStart;
+        if (pref.quietHoursEnd) quietHoursEnd = pref.quietHoursEnd;
+        if (pref.dnd) dnd = true;
+      }
+
+      return res.status(200).json({
+        preferences: matrix,
+        quietHours: { start: quietHoursStart, end: quietHoursEnd },
+        dnd,
+      });
+    }
+
+    // Fallback to userSetting matrix if preferences table empty
     const setting = await prisma.userSetting.findUnique({
       where: {
         organizationId_userId_key: {
@@ -389,7 +376,11 @@ notificationRouter.get("/preferences", async (req, res, next) => {
       },
     });
 
-    return res.status(200).json({ preferences: setting?.value ?? {} });
+    return res.status(200).json({
+      preferences: setting?.value ?? {},
+      quietHours: { start: null, end: null },
+      dnd: false,
+    });
   } catch (err) {
     return next(err);
   }
@@ -400,37 +391,83 @@ notificationRouter.get("/preferences", async (req, res, next) => {
  * /api/notifications/preferences:
  *   put:
  *     tags: [Notifications]
- *     summary: Update user notification preference matrix
+ *     summary: Update user notification preferences, channels and quiet hours
  *     security:
  *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             additionalProperties:
- *               type: object
- *               properties:
- *                 inApp:
- *                   type: boolean
- *                 email:
- *                   type: boolean
- *                 push:
- *                   type: boolean
- *                 sound:
- *                   type: boolean
  *     responses:
  *       200:
- *         description: Preferences updated
+ *         description: Updated user notification preferences
  */
 notificationRouter.put("/preferences", async (req, res, next) => {
   try {
     const user = req.user!;
     if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
 
-    const input = preferenceMatrixSchema.parse(req.body);
+    const updatePayloadSchema = z.union([
+      preferenceMatrixSchema,
+      z.object({
+        matrix: preferenceMatrixSchema.optional(),
+        quietHoursStart: z.string().nullable().optional(),
+        quietHoursEnd: z.string().nullable().optional(),
+        dnd: z.boolean().optional(),
+      }),
+    ]);
 
+    const parsed = updatePayloadSchema.parse(req.body);
+
+    let matrix: Record<string, any> = {};
+    let quietHoursStart: string | null = null;
+    let quietHoursEnd: string | null = null;
+    let dnd = false;
+
+    if ("matrix" in parsed || "quietHoursStart" in parsed || "dnd" in parsed) {
+      const advanced = parsed as {
+        matrix?: Record<string, any>;
+        quietHoursStart?: string | null;
+        quietHoursEnd?: string | null;
+        dnd?: boolean;
+      };
+      matrix = advanced.matrix ?? {};
+      quietHoursStart = advanced.quietHoursStart ?? null;
+      quietHoursEnd = advanced.quietHoursEnd ?? null;
+      dnd = advanced.dnd ?? false;
+    } else {
+      matrix = parsed as Record<string, any>;
+    }
+
+    // Upsert into notification_preferences per category
+    for (const [category, channels] of Object.entries(matrix)) {
+      try {
+        await (prisma as any).notificationPreference.upsert({
+          where: {
+            organizationId_userId_category: {
+              organizationId: user.organizationId,
+              userId: user.userId,
+              category,
+            },
+          },
+          create: {
+            organizationId: user.organizationId,
+            userId: user.userId,
+            category,
+            channels: channels as any,
+            quietHoursStart,
+            quietHoursEnd,
+            dnd,
+          },
+          update: {
+            channels: channels as any,
+            quietHoursStart,
+            quietHoursEnd,
+            dnd,
+          },
+        });
+      } catch {
+        // Fallback gracefully if table not yet migrated
+      }
+    }
+
+    // Mirror to userSetting for backward compatibility
     const setting = await prisma.userSetting.upsert({
       where: {
         organizationId_userId_key: {
@@ -443,14 +480,193 @@ notificationRouter.put("/preferences", async (req, res, next) => {
         organizationId: user.organizationId,
         userId: user.userId,
         key: PREFERENCES_KEY,
-        value: input,
+        value: matrix,
       },
       update: {
-        value: input,
+        value: matrix,
       },
     });
 
-    return res.status(200).json({ preferences: setting.value });
+    // Audit log
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATION_PREFERENCES_UPDATED",
+      entityType: "NOTIFICATION_PREFERENCES",
+      entityId: user.userId,
+      details: { categoriesUpdated: Object.keys(matrix), dnd },
+    });
+
+    return res.status(200).json({
+      preferences: setting.value,
+      quietHours: { start: quietHoursStart, end: quietHoursEnd },
+      dnd,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/notifications/{id}:
+ *   get:
+ *     tags: [Notifications]
+ *     summary: Get single notification by ID
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification details
+ */
+notificationRouter.get("/:id", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+    const { id } = req.params;
+
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
+    });
+
+    if (!notification) {
+      return next(AppError.notFound("Notification not found"));
+    }
+
+    return res.status(200).json(notification);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/notifications/{id}/snooze:
+ *   patch:
+ *     tags: [Notifications]
+ *     summary: Snooze a notification until a future date/time
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification snoozed
+ */
+notificationRouter.patch("/:id/snooze", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+    const { id } = req.params;
+
+    const schema = z.object({
+      snoozedUntil: z.string().datetime({ message: "Must be a valid ISO datetime string" }),
+    });
+
+    const { snoozedUntil } = schema.parse(req.body);
+    const snoozeDate = new Date(snoozedUntil);
+
+    if (snoozeDate.getTime() <= Date.now()) {
+      return next(AppError.badRequest("snoozedUntil must be a timestamp in the future"));
+    }
+
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
+    });
+
+    if (!notification) {
+      return next(AppError.notFound("Notification not found"));
+    }
+
+    const updated = await (prisma as any).notification.update({
+      where: { id },
+      data: { snoozedUntil: snoozeDate },
+    });
+
+    try {
+      const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.snoozed", updated);
+      io.to(`org:${updated.organizationId}`).emit("notification.snoozed", updated);
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
+      io.to(`org:${updated.organizationId}`).emit("notification.count.updated", { userId: user.userId });
+    } catch {
+      // Socket not initialized — skip
+    }
+
+    return res.status(200).json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /api/notifications/{id}/dismiss:
+ *   patch:
+ *     tags: [Notifications]
+ *     summary: Dismiss a notification from active view
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification dismissed
+ */
+notificationRouter.patch("/:id/dismiss", async (req, res, next) => {
+  try {
+    const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
+    const { id } = req.params;
+
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
+    });
+
+    if (!notification) {
+      return next(AppError.notFound("Notification not found"));
+    }
+
+    const updated = await (prisma as any).notification.update({
+      where: { id },
+      data: { dismissedAt: new Date() },
+    });
+
+    try {
+      const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.dismissed", updated);
+      io.to(`org:${updated.organizationId}`).emit("notification.dismissed", updated);
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
+      io.to(`org:${updated.organizationId}`).emit("notification.count.updated", { userId: user.userId });
+    } catch {
+      // Socket not initialized — skip
+    }
+
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATION_DISMISSED",
+      entityType: "NOTIFICATION",
+      entityId: id,
+    });
+
+    return res.status(200).json(updated);
   } catch (err) {
     return next(err);
   }
@@ -462,7 +678,6 @@ notificationRouter.put("/preferences", async (req, res, next) => {
  *   patch:
  *     tags: [Notifications]
  *     summary: Mark notification as read
- *     description: Called on click-through — when the user clicks a notification (e.g. to follow its deepLink), the frontend calls this to auto-mark it as read.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -474,30 +689,30 @@ notificationRouter.put("/preferences", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Notification marked as read
- *       404:
- *         description: Notification not found
  */
 notificationRouter.patch("/:id/read", async (req, res, next) => {
   try {
     const user = req.user!;
     const { id } = req.params;
 
-    const notification = await prisma.notification.findFirst({
-      where: { id, userId: user.userId },
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
     });
 
     if (!notification) return next(AppError.notFound("Notification not found"));
 
-    const updated = await prisma.notification.update({
+    const updated = await (prisma as any).notification.update({
       where: { id },
       data: { read: true, readAt: new Date() },
     });
 
     try {
       const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.read", updated);
       io.to(`org:${updated.organizationId}`).emit("notification.read", updated);
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
       io.to(`org:${updated.organizationId}`).emit("notification.count.updated", { userId: user.userId });
-    } catch (err) {
+    } catch {
       // Socket not initialized — skip
     }
 
@@ -517,7 +732,7 @@ notificationRouter.patch("/:id/read", async (req, res, next) => {
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: All notifications marked as read
+ *         description: Notifications marked as read
  */
 notificationRouter.patch("/read-all", async (req, res, next) => {
   try {
@@ -527,7 +742,7 @@ notificationRouter.patch("/read-all", async (req, res, next) => {
     const categorySchema = z.object({ category: z.enum(NOTIFICATION_CATEGORIES).optional() });
     const { category } = categorySchema.parse(req.query);
 
-    const result = await prisma.notification.updateMany({
+    const result = await (prisma as any).notification.updateMany({
       where: {
         userId: user.userId,
         organizationId: user.organizationId,
@@ -539,8 +754,9 @@ notificationRouter.patch("/read-all", async (req, res, next) => {
 
     try {
       const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
       io.to(`org:${user.organizationId}`).emit("notification.count.updated", { userId: user.userId });
-    } catch (err) {
+    } catch {
       // Socket not initialized — skip
     }
 
@@ -568,20 +784,19 @@ notificationRouter.patch("/read-all", async (req, res, next) => {
  *       200:
  *         description: Notification deleted
  */
-// NOTE: hard-delete retained for backward compatibility, but the spec's
-// soft-delete flow (below) is the recommended path going forward.
 notificationRouter.delete("/:id", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
     const { id } = req.params;
 
-    const notification = await prisma.notification.findFirst({
-      where: { id, userId: user.userId },
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
     });
 
     if (!notification) return next(AppError.notFound("Notification not found"));
 
-    await prisma.notification.delete({ where: { id } });
+    await (prisma as any).notification.delete({ where: { id } });
 
     return res.status(200).json({ message: "Notification deleted" });
   } catch (err) {
@@ -606,30 +821,31 @@ notificationRouter.delete("/:id", async (req, res, next) => {
  *     responses:
  *       200:
  *         description: Notification archived
- *       404:
- *         description: Notification not found
  */
 notificationRouter.patch("/:id/archive", async (req, res, next) => {
   try {
     const user = req.user!;
+    if (!user.organizationId) return next(AppError.badRequest("Organization ID missing"));
     const { id } = req.params;
 
-    const notification = await prisma.notification.findFirst({
-      where: { id, userId: user.userId },
+    const notification = await (prisma as any).notification.findFirst({
+      where: { id, userId: user.userId, organizationId: user.organizationId },
     });
 
     if (!notification) return next(AppError.notFound("Notification not found"));
 
-    const updated = await prisma.notification.update({
+    const updated = await (prisma as any).notification.update({
       where: { id },
       data: { archivedAt: new Date() },
     });
 
     try {
       const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.archived", updated);
       io.to(`org:${updated.organizationId}`).emit("notification.archived", updated);
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
       io.to(`org:${updated.organizationId}`).emit("notification.count.updated", { userId: user.userId });
-    } catch (err) {
+    } catch {
       // Socket not initialized — skip
     }
 
@@ -647,20 +863,9 @@ notificationRouter.patch("/:id/archive", async (req, res, next) => {
  *     summary: Archive all read notifications, or a specific set of IDs
  *     security:
  *       - bearerAuth: []
- *     requestBody:
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               ids:
- *                 type: array
- *                 items:
- *                   type: string
- *                 description: If omitted, archives all read+unarchived notifications for the user
  *     responses:
  *       200:
- *         description: Notifications archived
+ *         description: Notifications bulk archived
  */
 notificationRouter.post("/bulk-archive", async (req, res, next) => {
   try {
@@ -682,17 +887,27 @@ notificationRouter.post("/bulk-archive", async (req, res, next) => {
       where.read = true;
     }
 
-    const result = await prisma.notification.updateMany({
+    const result = await (prisma as any).notification.updateMany({
       where,
       data: { archivedAt: new Date() },
     });
 
     try {
       const io = getIO();
+      io.to(`user:${user.userId}`).emit("notification.count.updated", { userId: user.userId });
       io.to(`org:${user.organizationId}`).emit("notification.count.updated", { userId: user.userId });
-    } catch (err) {
+    } catch {
       // Socket not initialized — skip
     }
+
+    await AuditEventService.record({
+      organizationId: user.organizationId,
+      userId: user.userId,
+      actorId: user.userId,
+      action: "NOTIFICATIONS_BULK_ARCHIVED",
+      entityType: "NOTIFICATION",
+      details: { count: result.count, ids: ids ?? "all_read" },
+    });
 
     return res.status(200).json({ message: `${result.count} notifications archived`, count: result.count });
   } catch (err) {

@@ -9,6 +9,8 @@ import {
 } from "../../services/finance/invoiceService";
 import { buildActivity } from "../../lib/activityLogger";
 import { resolveInvoiceEntity } from "../../services/activityHelper.service";
+import { FinanceNotificationAdapter } from "../../services/notification/adapters/financeNotification.adapter";
+import { logger } from "../../shared/logger";
 
 export const invoiceRouter = Router();
 
@@ -163,6 +165,28 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
       );
     }
 
+    // Notify via Finance adapter ONLY when resulting status actually becomes OVERDUE
+    if (updatedInvoice.status === "OVERDUE" && invoice.status !== "OVERDUE") {
+      try {
+        const totalAmount = (updatedInvoice.items || []).reduce(
+          (sum, item) => sum + item.quantity * item.price,
+          0
+        );
+        await FinanceNotificationAdapter.notifyInvoiceOverdue({
+          organizationId: req.user!.organizationId!,
+          invoiceId: updatedInvoice.id,
+          invoiceNumber: updatedInvoice.id,
+          amount: totalAmount,
+          clientName: updatedInvoice.clientName,
+          dueDate: updatedInvoice.dueDate,
+          createdById: req.user!.userId,
+          actorId: req.user!.userId,
+        });
+      } catch (notifErr: any) {
+        logger.error({ err: notifErr?.message, invoiceId: updatedInvoice.id }, "Failed to dispatch invoice overdue notification");
+      }
+    }
+
     return res.json(updatedInvoice);
   } catch (err) {
     next(err);
@@ -248,6 +272,26 @@ invoiceRouter.post("/create", async (req, res, next) => {
       `Invoice created for ${input.clientName} (${input.status})`,
       { status: input.status }
     );
+
+    // Notify via Finance adapter
+    try {
+      const totalAmount = input.items.reduce(
+        (sum, item) => sum + (item.quantity * item.price),
+        0
+      );
+      await FinanceNotificationAdapter.notifyInvoiceCreated({
+        organizationId,
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.id,
+        amount: totalAmount,
+        clientName: invoice.clientName,
+        dueDate: invoice.dueDate,
+        createdById: req.user!.userId,
+        actorId: req.user!.userId,
+      });
+    } catch (notifErr: any) {
+      logger.error({ err: notifErr?.message, invoiceId: invoice.id }, "Failed to dispatch invoice created notification");
+    }
 
     return res.status(201).json(invoice);
   } catch (err) {

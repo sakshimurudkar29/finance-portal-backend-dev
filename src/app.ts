@@ -62,6 +62,11 @@ import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
+import { salesActivityRouter } from "./routes/salesActivity";
+import { salesMeetingRouter } from "./routes/salesMeeting";
+import { salesProposalRouter } from "./routes/salesProposal";
+import { salesOutreachRouter } from "./routes/salesOutreach";
+import { salesSequenceRouter } from "./routes/salesSequence";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
@@ -82,6 +87,8 @@ import ledgerRouter from "./routes/ai/ledger.routes";
 import memoryRouter from "./routes/ai/memory.routes";
 import { ollamaRouter } from "./routes/ollama";
 import { notificationRouter } from "./routes/notification";
+import { notificationPreferenceRouter } from "./routes/notificationPreference";
+import { notificationRuleRouter } from "./routes/notificationRule";
 import { reminderRouter } from "./routes/reminder";
 import { noteRouter } from "./routes/note";
 import { settingRouter } from "./routes/setting";
@@ -366,6 +373,7 @@ app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter)
 app.use("/api/customers", requireAuth, requireOrganization, customerRelationshipsRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerRouter);
+app.use("/api/contact", requireAuth, requireOrganization, contactRouter);
 app.use("/api/company", requireAuth, requireOrganization, companyRouter);
 app.use("/api/my-company", requireAuth, requireOrganization, myCompanyRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealHealthRouter);
@@ -378,8 +386,6 @@ app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter)
 app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
-app.use("/api/sales", salesExecutionRouter);
-app.use("/sales", salesExecutionRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
 app.use("/rbac", requireAuth, requireOrganization, rbacRouter );
@@ -520,11 +526,20 @@ app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplat
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
+app.use("/api/sales", salesExecutionRouter);
+app.use("/sales", salesExecutionRouter);
+app.use("/api/sales/activities", requireAuth, requireOrganization, salesActivityRouter);
+app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRouter);
+app.use("/api/sales/proposals", requireAuth, requireOrganization, salesProposalRouter);
+app.use("/api/sales/outreach", requireAuth, requireOrganization, salesOutreachRouter);
+app.use("/api/sales/sequences", requireAuth, requireOrganization, salesSequenceRouter);
 app.use("/api/communications", requireAuth, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
 app.use("/api/notifications", requireAuth, notificationRouter);
+app.use("/api/notification-preferences", requireAuth, notificationPreferenceRouter);
+app.use("/api/notification-rules", requireAuth, notificationRuleRouter);
 app.use("/api/calls", requireAuth, requireOrganization, callRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationsRouter);
 app.use("/integrations", requireAuth, requireOrganization, integrationLogsRouter);
@@ -546,9 +561,11 @@ app.use(errorHandler);
 
 import { createServer } from "http";
 import { initSocket } from "./lib/socket";
+import { registerDomainEventBridge } from "./services/notification/domainEventBridge.service";
 
 const httpServer = createServer(app);
 initSocket(httpServer);
+registerDomainEventBridge();
 
 const port = config.port;
 
@@ -599,6 +616,15 @@ if (process.env.NODE_ENV !== "test") {
     import("./services/scheduledEmailProcessor.service")
       .then(({ processDueScheduledEmails }) => processDueScheduledEmails())
       .catch((err) => logger.error({ err }, "Scheduled email processor job failed"));
+  });
+}
+
+// Notification delivery worker - runs every minute to process and retry pending deliveries
+if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", () => {
+    import("./services/notification/deliveryWorker.service")
+      .then(({ processNotificationDeliveries }) => processNotificationDeliveries())
+      .catch((err) => logger.error({ err }, "Notification delivery worker job failed"));
   });
 }
 

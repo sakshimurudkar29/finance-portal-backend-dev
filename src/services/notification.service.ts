@@ -146,8 +146,8 @@ export async function createNotification(input: CreateNotificationInput) {
     if (existing) {
       const currentCount =
         typeof existing.metadata === "object" &&
-        existing.metadata !== null &&
-        "count" in (existing.metadata as any)
+          existing.metadata !== null &&
+          "count" in (existing.metadata as any)
           ? Number((existing.metadata as any).count) || 1
           : 1;
 
@@ -187,8 +187,13 @@ export async function createNotification(input: CreateNotificationInput) {
       // Emit real-time update
       try {
         const io = getIO();
-        io.to(`org:${input.organizationId}`).emit("notification.created", updated);
-        io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
+        if (input.userId) {
+          io.to(`user:${input.userId}`).emit("notification.created", updated);
+          io.to(`user:${input.userId}`).emit("notification.count.updated", { userId: input.userId });
+        } else if (input.organizationId) {
+          io.to(`org:${input.organizationId}`).emit("notification.created", updated);
+          io.to(`org:${input.organizationId}`).emit("notification.count.updated", { organizationId: input.organizationId });
+        }
       } catch (err) {
         // Socket not initialized — skip
       }
@@ -222,11 +227,16 @@ export async function createNotification(input: CreateNotificationInput) {
     },
   });
 
- // Emit real-time notification via socket
+  // Emit real-time notification via socket
   try {
     const io = getIO();
-    io.to(`org:${input.organizationId}`).emit("notification.created", notification);
-    io.to(`org:${input.organizationId}`).emit("notification.count.updated", { userId: input.userId });
+    if (input.userId) {
+      io.to(`user:${input.userId}`).emit("notification.created", notification);
+      io.to(`user:${input.userId}`).emit("notification.count.updated", { userId: input.userId });
+    } else if (input.organizationId) {
+      io.to(`org:${input.organizationId}`).emit("notification.created", notification);
+      io.to(`org:${input.organizationId}`).emit("notification.count.updated", { organizationId: input.organizationId });
+    }
   } catch (err) {
     // Socket not initialized — skip silently
   }

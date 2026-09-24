@@ -182,7 +182,7 @@ Output strictly valid JSON with no extra commentary or markdown.`;
 
     return {
       id: record.id,
-      meetingId: record.meetingId,
+      meetingId: record.meetingId || meetingId,
       organizationId: record.organizationId,
       status: record.status,
       prepBrief,
@@ -344,7 +344,7 @@ Output strictly valid JSON with no markdown wrapping.`;
 
     return {
       id: record.id,
-      meetingId: record.meetingId,
+      meetingId: record.meetingId || meetingId,
       organizationId: record.organizationId,
       status: record.status,
       summary: record.summary,
@@ -374,7 +374,7 @@ Output strictly valid JSON with no markdown wrapping.`;
 
     return {
       id: record.id,
-      meetingId: record.meetingId,
+      meetingId: record.meetingId || meetingId,
       organizationId: record.organizationId,
       status: record.status,
       prepBrief: record.prepBrief as any,

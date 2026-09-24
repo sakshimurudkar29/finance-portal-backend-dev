@@ -700,3 +700,54 @@ export type AssignLeadInput =
 
 export type LeadNoteInput =
   z.infer<typeof leadNoteSchema>;
+
+export const leadLifecycleTransitionSchema = z.object({
+  toStatus: z.nativeEnum(LeadStatus, {
+    errorMap: () => ({ message: "Invalid lead status." }),
+  }),
+  reason: z.string().trim().max(1000).optional(),
+});
+
+export const nurtureStartSchema = z.object({
+  reason: z.string().trim().min(1, "Reason is required to start nurture.").max(1000),
+  automationTemplateId: z.string().trim().optional(),
+});
+
+export type LeadLifecycleTransitionInput = z.infer<typeof leadLifecycleTransitionSchema>;
+export type NurtureStartInput = z.infer<typeof nurtureStartSchema>;
+
+/**
+ * --------------------------------------------------
+ * Buying Intent Signals & Identity Resolution
+ * --------------------------------------------------
+ */
+export const buyingIntentSignalSchema = z.object({
+  sourceText: z.string().min(1),
+  sourceType: z.enum(["WEBSITE", "EMAIL_OPEN", "PRODUCT_CLICK", "OTHER"]).default("OTHER"),
+  score: z.number().min(0).max(100),
+});
+
+export const anonymousSessionLinkSchema = z.object({
+  sessionId: z.string().min(1),
+  leadId: z.string().min(1),
+  consentGranted: z.boolean().refine(val => val === true, {
+    message: "Consent must be explicitly granted for identity resolution.",
+  }),
+});
+
+/**
+ * --------------------------------------------------
+ * SLA & Feedback Loop
+ * --------------------------------------------------
+ */
+export const slaConfigurationSchema = z.object({
+  maxResponseTimeMinutes: z.number().int().min(1),
+  escalationRule: z.string().min(1),
+  escalateToId: z.string().min(1).optional(),
+});
+
+export const leadOutcomeFeedbackSchema = z.object({
+  outcome: z.enum(["WON", "LOST", "DEAD"]),
+  reason: z.string().optional(),
+  feedbackScore: z.number().min(0).max(100).optional(),
+});
