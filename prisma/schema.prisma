@@ -1457,6 +1457,7 @@ model Lead {
   territory             String?
   product               String?
   budget                Float?
+  leadScore             Float?
   source                String?
   status                LeadStatus              @default(NEW)
   assignedToId          String?
@@ -2590,8 +2591,11 @@ model LeadScoreSnapshot {
   organizationId String
   leadId         String
   configId       String
-  totalScore     Float
-  maxScore       Float?
+  totalScore          Float
+  rawScore            Float?
+  calibratedScore     Float?
+  calibrationMetadata Json?
+  maxScore            Float?
   generatedAt    DateTime                   @default(now())
   organization   Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lead           Lead                       @relation(fields: [leadId], references: [id], onDelete: Cascade)

@@ -1528,6 +1528,105 @@ const swaggerDefinition = {
           idempotencyKey: { type: "string", example: "seq_clxyzenroll01_step_1_clxyzstep01" },
         },
       },
+      LeadScoreFactor: {
+        type: "object",
+        properties: {
+          factorKey: { type: "string", example: "profile_fit" },
+          name: { type: "string", example: "Profile & ICP Fit" },
+          weight: { type: "number", example: 35 },
+          rawValue: { type: "object" },
+          contribution: { type: "number", example: 25 },
+          maxScore: { type: "number", example: 35 },
+          explanation: { type: "string", example: "ICP & decision maker alignment: 25/35 pts." },
+        },
+      },
+      LeadCalibrationMetadata: {
+        type: "object",
+        properties: {
+          method: { type: "string", example: "MIN_MAX_BOUNDED" },
+          version: { type: "string", example: "1.0.0" },
+          rawScore: { type: "number", example: 85 },
+          calibratedScore: { type: "number", example: 85 },
+          bounds: {
+            type: "object",
+            properties: {
+              min: { type: "number", example: 0 },
+              max: { type: "number", example: 100 },
+            },
+          },
+          calibratedAt: { type: "string", format: "date-time" },
+        },
+      },
+      LeadScoringResponse: {
+        type: "object",
+        properties: {
+          score: { type: "number", example: 85 },
+          confidence: { type: "number", example: 90 },
+          scoringReasons: {
+            type: "array",
+            items: { type: "string" },
+            example: ["High budget ($50,000+)", "Decision maker identified"],
+          },
+          rawScore: { type: "number", example: 85 },
+          calibratedScore: { type: "number", example: 85 },
+          qualificationStatus: {
+            type: "string",
+            enum: ["QUALIFIED", "UNQUALIFIED", "REVIEW_NEEDED"],
+            example: "QUALIFIED",
+          },
+          factors: {
+            type: "array",
+            items: { $ref: "#/components/schemas/LeadScoreFactor" },
+          },
+          calibration: { $ref: "#/components/schemas/LeadCalibrationMetadata" },
+          snapshotId: { type: "string", example: "clxyzsnap01" },
+          leadId: { type: "string", example: "clxyzlead01" },
+          scoredAt: { type: "string", format: "date-time" },
+        },
+      },
+      LeadRoutingResponse: {
+        type: "object",
+        properties: {
+          assignedOwnerId: { type: "string", example: "user_cm123" },
+          routingRuleMatched: { type: "string", example: "Highest Capacity Rule" },
+          auditTrail: {
+            type: "array",
+            items: { type: "string" },
+            example: [
+              "Lead clxyzlead01 entered routing engine",
+              "Checked 2 reps for capacity",
+              "Assigned to user_cm123 due to highest capacity (5)",
+            ],
+          },
+          assignedToName: { type: "string", example: "Jane Doe" },
+          assignmentRuleId: { type: "string", nullable: true },
+          strategy: { type: "string", nullable: true },
+          leadId: { type: "string", example: "clxyzlead01" },
+          routedAt: { type: "string", format: "date-time" },
+        },
+      },
+      LeadRoutingStatusResponse: {
+        type: "object",
+        properties: {
+          leadId: { type: "string", example: "clxyzlead01" },
+          assignedOwnerId: { type: "string", nullable: true, example: "user_cm123" },
+          assignedOwner: {
+            type: "object",
+            nullable: true,
+            properties: {
+              id: { type: "string", example: "user_cm123" },
+              name: { type: "string", example: "Jane Doe" },
+              email: { type: "string", example: "jane@example.com" },
+            },
+          },
+          isAssigned: { type: "boolean", example: true },
+          routingRuleMatched: { type: "string", example: "ROUND_ROBIN" },
+          auditTrail: {
+            type: "array",
+            items: { type: "string" },
+          },
+        },
+      },
     },
   },
   tags: [
