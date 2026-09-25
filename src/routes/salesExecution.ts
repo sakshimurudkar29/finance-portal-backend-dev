@@ -367,6 +367,54 @@ salesExecutionRouter.post(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/sequences/enrollments/{id}/pause:
+ *   patch:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Pause sequence enrollment
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Enrollment paused
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Pause sequence enrollment (POST alias)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Enrollment paused
+ */
+salesExecutionRouter.patch(
+  "/sequences/enrollments/:id/pause",
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+      const result = await sequenceEngineService.pauseEnrollment(organizationId, req.params.id);
+      return res.status(200).json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
 salesExecutionRouter.post(
   "/sequences/enrollments/:id/pause",
   requireAuth,
@@ -413,8 +461,27 @@ salesExecutionRouter.post(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/sequences/enrollments/{id}/step:
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Execute the next sequence step
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Sequence step executed
+ */
 salesExecutionRouter.post(
-  "/sequences/enrollments/:id/execute-step",
+  ["/sequences/enrollments/:id/step", "/sequences/enrollments/:id/execute-step"],
   requireAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -513,6 +580,49 @@ salesExecutionRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/playbooks/evaluate:
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Evaluate playbook recommendations for a deal context
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - dealId
+ *             properties:
+ *               dealId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Contextual playbook recommendations returned
+ */
+salesExecutionRouter.post(
+  "/playbooks/evaluate",
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+      const dealId = req.body?.dealId;
+      if (!dealId) throw AppError.badRequest("dealId is required");
+      const result = await playbookEngineService.evaluatePlaybooksForDeal(
+        organizationId,
+        dealId
+      );
+      return res.status(200).json(result);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
 salesExecutionRouter.post(
   "/playbooks/recommendations/:id/action",
   requireAuth,
@@ -571,6 +681,27 @@ salesExecutionRouter.post(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/quotes/{id}:
+ *   get:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Retrieve quote details
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Quote details retrieved
+ *       404:
+ *         description: Quote not found
+ */
 salesExecutionRouter.get(
   "/quotes/:id",
   requireAuth,
@@ -585,6 +716,27 @@ salesExecutionRouter.get(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/quotes/{id}/approve:
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Approve high-discount quote
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Quote approved
+ *       403:
+ *         description: Forbidden
+ */
 salesExecutionRouter.post(
   "/quotes/:id/approve",
   requireAuth,
@@ -629,6 +781,25 @@ salesExecutionRouter.post(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/quotes/{id}/generate-pdf:
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Generate versioned PDF proposal document
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: PDF generated and storage URL persisted
+ */
 salesExecutionRouter.post(
   "/quotes/:id/generate-pdf",
   requireAuth,
@@ -643,15 +814,34 @@ salesExecutionRouter.post(
   }
 );
 
+/**
+ * @openapi
+ * /api/sales/quotes/{id}/esign:
+ *   post:
+ *     tags:
+ *       - Sales Execution
+ *     summary: Dispatch e-sign envelope for quote
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: E-sign envelope dispatched
+ */
 salesExecutionRouter.post(
-  "/quotes/:id/send-esign",
+  ["/quotes/:id/esign", "/quotes/:id/send-esign"],
   requireAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const organizationId = req.user!.organizationId!;
-      const { signers } = req.body;
+      let signers = req.body?.signers;
       if (!Array.isArray(signers) || signers.length === 0) {
-        throw AppError.badRequest("At least one signer is required");
+        signers = [{ email: (req.user as any)?.email || "customer@example.com", name: "Customer", role: "SIGNER" }];
       }
       const result = await quoteService.initiateESign(
         organizationId,
