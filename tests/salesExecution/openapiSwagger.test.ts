@@ -92,6 +92,26 @@ describe("OpenAPI / Swagger Specification Verification", () => {
     expect(schemas.SequenceStep).toBeDefined();
     expect(schemas.SequenceEnrollment).toBeDefined();
     expect(schemas.SequenceExecutionLog).toBeDefined();
+
+    // Check Task 3 Scoring, Calibration, and Routing schemas
+    expect(schemas.LeadScoringResponse).toBeDefined();
+    expect(schemas.LeadScoringResponse.properties.score).toBeDefined();
+    expect(schemas.LeadScoringResponse.properties.scoringReasons).toBeDefined();
+    expect(schemas.LeadScoringResponse.properties.calibration).toBeDefined();
+
+    expect(schemas.LeadScoreFactor).toBeDefined();
+    expect(schemas.LeadScoreFactor.properties.factorKey).toBeDefined();
+    expect(schemas.LeadScoreFactor.properties.contribution).toBeDefined();
+
+    expect(schemas.LeadCalibrationMetadata).toBeDefined();
+    expect(schemas.LeadCalibrationMetadata.properties.method).toBeDefined();
+
+    expect(schemas.LeadRoutingResponse).toBeDefined();
+    expect(schemas.LeadRoutingResponse.properties.assignedOwnerId).toBeDefined();
+    expect(schemas.LeadRoutingResponse.properties.auditTrail).toBeDefined();
+
+    expect(schemas.LeadRoutingStatusResponse).toBeDefined();
+    expect(schemas.LeadRoutingStatusResponse.properties.isAssigned).toBeDefined();
   });
 
   it("serves the generated OpenAPI document via GET /docs.json without error", async () => {
