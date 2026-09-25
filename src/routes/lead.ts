@@ -5611,7 +5611,10 @@ const routingService = new RoutingService();
  * /leads/{id}/score:
  *   post:
  *     tags: [Leads]
- *     summary: Score a lead
+ *     summary: Score and calibrate a lead with explainability
+ *     description: Calculates deterministic lead score across ICP fit, signals, engagement, and customer affinity with bounded calibration and factor breakdown.
+ *     security:
+ *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -5621,9 +5624,74 @@ const routingService = new RoutingService();
  *     responses:
  *       200:
  *         description: Lead scored successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadScoringResponse'
  *       400:
  *         description: Bad request
+ *       404:
+ *         description: Lead not found
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get latest score snapshot and calibration for a lead
+ *     description: Returns the latest calculated score, factor breakdown, and calibration metadata for the lead.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Lead score retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadScoringResponse'
+ *       400:
+ *         description: Bad request
+ *       404:
+ *         description: Lead not found
  */
+leadsRouter.post("/:id/score", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.length < 5) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, "Invalid lead ID", 400));
+    }
+    const user = req.user;
+    const organizationId = user?.organizationId;
+    const userId = user?.userId;
+    const result = await scoringService.scoreLead({ id, organizationId, userId });
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+leadsRouter.get("/:id/score", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.length < 5) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, "Invalid lead ID", 400));
+    }
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+
+    if (!canPerform(user, Action.LEAD_READ_ALL) && !canPerform(user, Action.LEAD_READ_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to view lead score."));
+    }
+
+    const result = await scoringService.getLeadScore(organizationId, id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 /**
  * @openapi
  * /leads/{id}/intelligence:
@@ -5639,25 +5707,6 @@ const routingService = new RoutingService();
  *         required: true
  *         schema:
  *           type: string
- *     responses:
- *       200:
- *         description: Lead scored successfully
- *       400:
- *         description: Bad request
- */
-leadsRouter.post("/:id/score", async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    if (!id || id.length < 5) {
-      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
-    }
-    const result = await scoringService.scoreLead({ id });
-    return res.status(200).json(result);
-  } catch (err) {
-    return next(err);
-  }
-});
-/**
  *       - in: query
  *         name: recalculate
  *         schema:
@@ -5712,7 +5761,8 @@ leadsRouter.get("/:id/intelligence", async (req: Request, res: Response, next: N
  * /leads/{id}/route:
  *   post:
  *     tags: [Leads]
- *     summary: Route a lead
+ *     summary: Route a lead to an owner or representative
+ *     description: Routes a lead using capacity-aware rep evaluation or automated assignment rules (round robin, territory, etc.).
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -5732,24 +5782,94 @@ leadsRouter.get("/:id/intelligence", async (req: Request, res: Response, next: N
  *                 type: array
  *                 items:
  *                   type: object
+ *                   required:
+ *                     - id
+ *                     - name
+ *                     - capacity
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     name:
+ *                       type: string
+ *                     capacity:
+ *                       type: integer
  *     responses:
  *       200:
  *         description: Lead routed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadRoutingResponse'
  *       400:
  *         description: Bad request
+ *       404:
+ *         description: Lead not found
  *       503:
  *         description: Service Unavailable
  */
-leadsRouter.post("/:id/route", async (req, res, next) => {
+leadsRouter.post("/:id/route", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     if (!id || id.length < 5) {
-      return next(new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid lead ID', 400));
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, "Invalid lead ID", 400));
     }
-    const reps: Rep[] = req.body.reps || [];
-    const result = await routingService.routeLead({ id }, reps);
+    const reps: Rep[] = req.body?.reps || [];
+    const user = req.user;
+    const organizationId = user?.organizationId;
+    const userId = user?.userId;
+    const result = await routingService.routeLead({ id, organizationId, userId }, reps);
     return res.status(200).json(result);
-  } catch (err) { return next(err); } });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /leads/{id}/routing:
+ *   get:
+ *     tags: [Leads]
+ *     summary: Get lead routing status and assignment history
+ *     description: Returns current assignment, matched routing rule, and full assignment audit history.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Routing status retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LeadRoutingStatusResponse'
+ *       400:
+ *         description: Bad request
+ *       404:
+ *         description: Lead not found
+ */
+leadsRouter.get("/:id/routing", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.length < 5) {
+      return next(new AppError(ErrorCode.VALIDATION_ERROR, "Invalid lead ID", 400));
+    }
+    const user = req.user!;
+    const organizationId = user.organizationId!;
+
+    if (!canPerform(user, Action.LEAD_READ_ALL) && !canPerform(user, Action.LEAD_READ_OWN)) {
+      return next(AppError.forbidden("Insufficient permissions to view lead routing."));
+    }
+
+    const result = await routingService.getLeadRoutingStatus(organizationId, id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
 
 /**
  * @openapi
