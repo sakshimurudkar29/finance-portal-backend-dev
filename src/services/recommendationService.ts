@@ -26,15 +26,17 @@ export function generateRecommendations(input: RecommendationInput) {
 
   // ── HR Roles ──
   if (["HR", "HR_MANAGER", "HR_EXECUTIVE", "RECRUITER"].includes(upperRole)) {
-    const pendingLeavesCount = input.leaves?.length || 3;
-    recommendations.push({
-      type: "HR_LEAVE_BACKLOG",
-      title: "Expedite review of pending leave requests before payroll cutoff",
-      description: `There are currently ${pendingLeavesCount} pending leave applications requiring manager clearance. Resolving these ensures accurate payroll calculations and prevents shift coverage gaps.`,
-      confidence: 0.9,
-      financialImpact: pendingLeavesCount * 1200,
-      justification: `${pendingLeavesCount} open leave requests pending authorization across active departments.`
-    });
+    const pendingLeavesCount = input.leaves?.length || 0;
+    if (pendingLeavesCount > 0) {
+      recommendations.push({
+        type: "HR_LEAVE_BACKLOG",
+        title: "Expedite review of pending leave requests before payroll cutoff",
+        description: `There are currently ${pendingLeavesCount} pending leave applications requiring manager clearance. Resolving these ensures accurate payroll calculations and prevents shift coverage gaps.`,
+        confidence: 0.9,
+        financialImpact: pendingLeavesCount * 1200,
+        justification: `${pendingLeavesCount} open leave requests pending authorization across active departments.`
+      });
+    }
     recommendations.push({
       type: "ATTENDANCE_OPTIMIZATION",
       title: "Optimize shift rotation across high-demand departments",
@@ -76,15 +78,17 @@ export function generateRecommendations(input: RecommendationInput) {
 
   // ── Operations / Project Manager Roles ──
   if (["OPERATIONS_HEAD", "PROJECT_MANAGER"].includes(upperRole)) {
-    const overdueTasksCount = input.tasks?.length || 4;
-    recommendations.push({
-      type: "TASK_BOTTLENECK_RESOLUTION",
-      title: "Rebalance sprint workload across unassigned engineering tracks",
-      description: `${overdueTasksCount} project tasks breached SLA timelines this week. Redistributing unassigned resources directly resolves milestone bottlenecks.`,
-      confidence: 0.9,
-      financialImpact: 12000,
-      justification: `${overdueTasksCount} high-priority deliverables past SLA due dates.`
-    });
+    const overdueTasksCount = input.tasks?.length || 0;
+    if (overdueTasksCount > 0) {
+      recommendations.push({
+        type: "TASK_BOTTLENECK_RESOLUTION",
+        title: "Rebalance sprint workload across unassigned engineering tracks",
+        description: `${overdueTasksCount} project tasks breached SLA timelines this week. Redistributing unassigned resources directly resolves milestone bottlenecks.`,
+        confidence: 0.9,
+        financialImpact: 12000,
+        justification: `${overdueTasksCount} high-priority deliverables past SLA due dates.`
+      });
+    }
     recommendations.push({
       type: "INVENTORY_REBALANCE",
       title: "Expedite purchase orders for SKUs approaching safety stock thresholds",

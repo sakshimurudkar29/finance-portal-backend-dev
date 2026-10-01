@@ -151,10 +151,10 @@ You MUST respond with valid JSON matching exactly this schema:
     }
 
     console.warn("⚠️ Groq Briefing Schema mismatch, using fallback:", validated.error);
-    return getFallbackBriefing(userName, role);
+    return getFallbackBriefing(userName, role, context);
   } catch (error) {
     console.error("❌ Groq API Error during Morning Briefing generation:", error);
-    return getFallbackBriefing(userName, role);
+    return getFallbackBriefing(userName, role, context);
   }
 }
 
@@ -224,10 +224,10 @@ You MUST respond with valid JSON matching exactly this schema:
     }
 
     console.warn("⚠️ Groq Weekly Briefing Schema mismatch, using fallback:", validated.error);
-    return getFallbackWeeklyBriefing();
+    return getFallbackWeeklyBriefing(context);
   } catch (error) {
     console.error("❌ Groq API Error during Weekly Briefing generation:", error);
-    return getFallbackWeeklyBriefing();
+    return getFallbackWeeklyBriefing(context);
   }
 }
 

@@ -351,6 +351,20 @@ app.use(
   requirePermission("dashboard.view"),
   dashboardRouter
 );
+app.use(
+  "/api/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
+app.use(
+  "/api/v1/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
