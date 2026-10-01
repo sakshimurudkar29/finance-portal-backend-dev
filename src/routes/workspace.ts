@@ -359,6 +359,21 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
       id,
       req.user!.organizationId!,
     );
+    
+    // Auto-record page view
+    try {
+      if (req.user?.userId) {
+        await prisma.pageAnalyticsEvent.create({
+          data: {
+            pageId: id,
+            userId: req.user.userId,
+            organizationId: req.user.organizationId!,
+            eventType: 'view'
+          }
+        });
+      }
+    } catch(e) { console.error('Analytics view error:', e); }
+
     res.json({ success: true, data: page });
   } catch (err) {
     next(err);

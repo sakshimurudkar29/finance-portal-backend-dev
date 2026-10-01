@@ -241,7 +241,7 @@ export class WorkspacePageService {
       }
     }
 
-    return await prisma.workspacePage.update({
+    const updated = await prisma.workspacePage.update({
       where: { id },
       data: {
         ...(data.title !== undefined && { title: data.title }),
@@ -250,6 +250,14 @@ export class WorkspacePageService {
         ...(data.parentId !== undefined && { parentId: data.parentId }),
       },
     });
+
+    // Auto-create a version history snapshot
+    try {
+      const { workspaceRevisionService } = require('./WorkspaceRevisionService');
+      await workspaceRevisionService.createRevision(id, updated.createdById, organizationId);
+    } catch(e) { console.error('Failed to create revision', e); }
+
+    return updated;
   }
 
   /**
@@ -566,7 +574,7 @@ export class WorkspacePageService {
     
     return {
       title: serialized.title,
-      content: serialized.markdown,
+      markdown: serialized.markdown,
       // Minimal metadata explicitly for AI
       contextId: pageId,
       timestamp: new Date().toISOString()

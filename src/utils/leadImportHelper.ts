@@ -11,6 +11,7 @@ export interface NormalizedLeadRow {
   assignedToId: string | null;
   note: string | null;
   tags: string[];
+  customFields?: Record<string, string>;
 }
 
 function normalizeString(
@@ -75,5 +76,7 @@ export function normalizeRow(
       normalizeString(row.note),
 
     tags,
+
+    customFields: row.customFields,
   };
 }

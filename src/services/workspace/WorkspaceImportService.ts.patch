@@ -1,0 +1,113 @@
+--- src/services/workspace/WorkspaceImportService.ts
++++ src/services/workspace/WorkspaceImportService.ts
+@@ -1,5 +1,5 @@
+-import { DatabasePropertyType } from "@prisma/client";
++import { DatabasePropertyType, WorkspaceBlockType } from "@prisma/client";
+ import { prisma } from "../../lib/prisma";
+ import { AppError } from "../../shared/error";
+ 
+@@ -118,6 +118,103 @@
+       return { success: true, rowsInserted: rowsToCreate.length };
+     });
+   }
++
++  /**
++   * Parses text/markdown/html into a sequence of block definitions.
++   */
++  parsePageContentToBlocks(content: string, format: string) {
++    const maxContentSize = 5 * 1024 * 1024; // 5MB limit
++    if (content.length > maxContentSize) {
++      throw AppError.badRequest("File size exceeds 5MB limit");
++    }
++
++    // Extremely basic parser, usually you would use a full Markdown/HTML parser here.
++    const lines = content.split('\n').map(l => l.trim()).filter(l => l.length > 0);
++    const blocks = [];
++    
++    for (let i = 0; i < lines.length; i++) {
++      const line = lines[i];
++      
++      if (line.startsWith('# ')) {
++        blocks.push({ type: WorkspaceBlockType.HEADING, content: { level: 1, text: line.substring(2).trim() } });
++      } else if (line.startsWith('## ')) {
++        blocks.push({ type: WorkspaceBlockType.HEADING, content: { level: 2, text: line.substring(3).trim() } });
++      } else if (line.startsWith('### ')) {
++        blocks.push({ type: WorkspaceBlockType.HEADING, content: { level: 3, text: line.substring(4).trim() } });
++      } else if (line.startsWith('- ')) {
++        blocks.push({ type: WorkspaceBlockType.BULLET_LIST, content: { text: line.substring(2).trim() } });
++      } else if (line.startsWith('1. ') || line.match(/^\d+\.\s/)) {
++        blocks.push({ type: WorkspaceBlockType.NUMBERED_LIST, content: { text: line.replace(/^\d+\.\s/, '').trim() } });
++      } else if (line.startsWith('> ')) {
++        blocks.push({ type: WorkspaceBlockType.QUOTE, content: { text: line.substring(2).trim() } });
++      } else if (line.startsWith('---')) {
++        blocks.push({ type: WorkspaceBlockType.DIVIDER, content: {} });
++      } else if (line.startsWith('```')) {
++        // Try to slurp until next ```
++        const language = line.substring(3).trim();
++        let code = '';
++        let j = i + 1;
++        while (j < lines.length && !lines[j].startsWith('```')) {
++          code += lines[j] + '\n';
++          j++;
++        }
++        blocks.push({ type: WorkspaceBlockType.CODE, content: { language: language || 'plaintext', text: code.trim() } });
++        i = j; // skip forward
++      } else if (format === 'html' && line.match(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi)) {
++        // Strip scripts
++        blocks.push({ type: WorkspaceBlockType.TEXT, content: { text: line.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '').trim() } });
++      } else {
++        blocks.push({ type: WorkspaceBlockType.TEXT, content: { text: line } });
++      }
++    }
++
++    return blocks;
++  }
++
++  async previewPageImport(content: string, format: string) {
++    const blocks = this.parsePageContentToBlocks(content, format);
++    return {
++      preview: true,
++      blockCount: blocks.length,
++      blocks: blocks.slice(0, 10), // return first 10 for preview
++    };
++  }
++
++  async commitPageImport(pageId: string, organizationId: string, content: string, format: string) {
++    const page = await prisma.workspacePage.findFirst({
++      where: { id: pageId, organizationId }
++    });
++    if (!page) {
++      throw AppError.notFound("Page not found");
++    }
++
++    const blocks = this.parsePageContentToBlocks(content, format);
++    
++    // Find max position
++    const lastBlock = await prisma.workspaceBlock.findFirst({
++      where: { pageId },
++      orderBy: { position: 'desc' },
++    });
++    
++    let currentPosition = lastBlock ? lastBlock.position + 1 : 1;
++    
++    const blocksToCreate = blocks.map(b => {
++      const block = {
++        pageId,
++        organizationId,
++        type: b.type,
++        content: b.content,
++        position: currentPosition,
++      };
++      currentPosition += 1;
++      return block;
++    });
++
++    if (blocksToCreate.length > 0) {
++      await prisma.workspaceBlock.createMany({ data: blocksToCreate });
++    }
++
++    return { success: true, blocksCreated: blocksToCreate.length };
++  }
+ }
+ 
+ export const workspaceImportService = new WorkspaceImportService();

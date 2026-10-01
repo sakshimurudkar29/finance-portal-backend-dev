@@ -12,6 +12,8 @@ import {
   NormalizedLeadRow,
 } from "../../utils/leadImportHelper";
 
+import { extractLeadsFromUnstructuredFile } from "./aiExtraction.service";
+
 import { createLeadSchema } from "../../validators/lead.validator";
 
 import {
@@ -61,7 +63,16 @@ export async function parseImportFile(
   rows: LeadCSVRow[];
   normalizedRows: NormalizedLeadRow[];
 }> {
-  const rows = await parseCSV(file.buffer);
+  const extension = file.originalname.split(".").pop()?.toLowerCase();
+  let rows: LeadCSVRow[] = [];
+
+  if (extension === "csv") {
+    rows = await parseCSV(file.buffer);
+  } else if (["pdf", "ppt", "pptx"].includes(extension || "")) {
+    rows = await extractLeadsFromUnstructuredFile(file);
+  } else {
+    throw AppError.badRequest("Unsupported file type.");
+  }
 
   if (rows.length === 0) {
     throw AppError.badRequest(
@@ -450,6 +461,9 @@ export async function validateRows(
 
       assignedToId:
         normalizedRow.assignedToId,
+
+      customFields:
+        normalizedRow.customFields,
     };
 
     validRows.push({

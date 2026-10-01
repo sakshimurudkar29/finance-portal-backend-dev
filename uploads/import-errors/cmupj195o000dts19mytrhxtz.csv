@@ -1,0 +1,6 @@
+"row","reason","name","email","phone","company","city","source","status","assignedToId","tags","note"
+2,"Email already exists.","Alice Smith","alice.smith@techcorp.com","+1 555-0101","TechCorp","","","HOT","","","Interested in enterprise plan."
+3,"Email already exists.","Bob Jones","bjones@innovate.io","+1 555-0102","Innovate IO","","","WARM","","","Follow up next week."
+4,"Email already exists.","Charlie Davis","cdavis@startup.co","+1 555-0103","Startup Co","","","NEW","","","Met at booth."
+5,"Email already exists.","Diana Prince","dprince@amazon.com","+1 555-0104","Amazon","","","HOT","","","Needs demo ASAP."
+6,"Email already exists.","Evan Wright","evan.w@builder.net","+1 555-0105","Builder Net","","","WARM","","","Wants pricing sheet."
