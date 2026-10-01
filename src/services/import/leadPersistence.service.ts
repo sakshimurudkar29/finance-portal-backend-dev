@@ -73,6 +73,8 @@ function buildLeadCreateInput(
             },
           }
         : undefined,
+        
+    customFields: lead.customFields ? lead.customFields : undefined,
   };
 }
 

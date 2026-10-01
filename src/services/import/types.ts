@@ -87,6 +87,8 @@ export interface LeadImportData {
   status: LeadStatus;
 
   assignedToId: string | null;
+
+  customFields?: Record<string, string>;
 }
 
 /**

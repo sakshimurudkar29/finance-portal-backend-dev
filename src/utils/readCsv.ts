@@ -12,6 +12,7 @@ export interface LeadCSVRow {
   assignedToId?: string;
   tags?: string;
   note?: string;
+  customFields?: Record<string, string>;
 }
 
 /**
@@ -102,7 +103,15 @@ export function parseCSV(
           assignedToId: row.assignedToId,
           tags: row.tags,
           note: row.note,
+          customFields: {},
         };
+
+        // Capture all other custom headers
+        for (const [key, val] of Object.entries(row)) {
+          if (!HEADER_ALIASES[key] && key !== "customFields" && val) {
+            csvRow.customFields![key] = val;
+          }
+        }
 
         rows.push(csvRow);
       })

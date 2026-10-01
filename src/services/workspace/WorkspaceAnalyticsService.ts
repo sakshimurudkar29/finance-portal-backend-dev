@@ -53,9 +53,12 @@ export class WorkspaceAnalyticsService {
     });
 
     return {
-      views,
-      edits,
+      pageId,
+      totalViews: views,
+      totalEdits: edits,
+      totalComments: 0,
       uniqueViewers: uniqueViewers.length,
+      recentActivity: []
     };
   }
 }
