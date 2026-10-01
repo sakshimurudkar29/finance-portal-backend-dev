@@ -128,22 +128,24 @@ export function clusterSegments(revenue: Revenue[]) {
 export function computeConversionScores(deals: Deal[]) {
   return deals.map((deal) => {
     let base = 0.2;
-    if (deal.stage.toLowerCase().includes("qualified")) base += 0.2;
-    if (deal.stage.toLowerCase().includes("proposal")) base += 0.2;
-    if (deal.stage.toLowerCase().includes("negotiation")) base += 0.2;
-    if (deal.stage.toLowerCase().includes("closed won")) base = 0.99;
-    if (deal.stage.toLowerCase().includes("closed lost")) base = 0.01;
+    const stageStr = String(deal.stage || "").toUpperCase();
+    if (stageStr === "WON" || stageStr.includes("CLOSED WON")) base = 0.99;
+    else if (stageStr === "HOT" || stageStr.includes("NEGOTIATION")) base = 0.8;
+    else if (stageStr === "WARM" || stageStr.includes("PROPOSAL") || stageStr.includes("QUALIFIED")) base = 0.5;
+    else if (stageStr === "LOST" || stageStr === "DEAD" || stageStr.includes("CLOSED LOST")) base = 0.01;
+    else base = 0.2; // NEW
 
-    const amountFactor = Math.min(deal.amount / 100000, 1);
-    const score = Math.min(0.1 + base + 0.2 * amountFactor, 0.99);
+    const amount = Number(deal.amount || 0);
+    const amountFactor = Math.min(amount / 100000, 1);
+    const score = Math.min(Math.max(base + 0.1 * amountFactor, 0.01), 0.99);
 
     return {
       dealId: deal.id,
       externalId: deal.externalId,
       name: deal.name,
       stage: deal.stage,
-      amount: deal.amount,
-      conversionProbability: score,
+      amount,
+      conversionProbability: Math.round(score * 100) / 100,
     };
   });
 }
@@ -153,9 +155,9 @@ export function computeRevenueDrivers(
   marketing: MarketingSpend[],
   expenses: Expense[]
 ) {
-  const totalRevenue = revenue.reduce((sum, r) => sum + r.amount, 0);
-  const totalMarketing = marketing.reduce((sum, m) => sum + m.amount, 0);
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const totalRevenue = revenue.reduce((sum, r) => sum + (r.amount || 0), 0);
+  const totalMarketing = marketing.reduce((sum, m) => sum + (m.amount || 0), 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
   const margin = totalRevenue - totalExpenses;
   const marginPct = totalRevenue === 0 ? 0 : margin / totalRevenue;
   const marketingRoi =
@@ -163,24 +165,26 @@ export function computeRevenueDrivers(
 
   const byChannel = new Map<
     string,
-    { spend: number; attributedRevenue: number }
+    { spend: number }
   >();
   for (const m of marketing) {
-    const key = m.channel;
-    const entry = byChannel.get(key) ?? { spend: 0, attributedRevenue: 0 };
-    entry.spend += m.amount;
-    entry.attributedRevenue += m.amount * 4;
+    const key = m.channel || "direct";
+    const entry = byChannel.get(key) ?? { spend: 0 };
+    entry.spend += (m.amount || 0);
     byChannel.set(key, entry);
   }
 
   const channels = Array.from(byChannel.entries()).map(([channel, stats]) => {
+    // Proportional attribution of actual total revenue across channels according to spend share
+    const spendRatio = totalMarketing > 0 ? stats.spend / totalMarketing : 0;
+    const attributedRevenue = Math.round(totalRevenue * spendRatio);
     const roi =
-      stats.spend === 0 ? null : (stats.attributedRevenue - stats.spend) / stats.spend;
+      stats.spend === 0 ? null : (attributedRevenue - stats.spend) / stats.spend;
     return {
       channel,
       spend: stats.spend,
-      attributedRevenue: stats.attributedRevenue,
-      roi,
+      attributedRevenue,
+      roi: roi !== null ? Math.round(roi * 100) / 100 : null,
     };
   });
 

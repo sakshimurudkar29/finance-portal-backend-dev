@@ -17,7 +17,7 @@ export async function generateDashboardAnomalies(
   role?: string
 ): Promise<{ anomalies: AnomalyAlertResult[] }> {
   if (!comparisons || comparisons.length === 0) {
-    return getFallbackAnomalies(role);
+    return getFallbackAnomalies(role, comparisons);
   }
 
   const readableRole = (role || "Executive").replace(/_/g, " ");
@@ -75,10 +75,10 @@ You MUST respond with valid JSON matching exactly this format:
       return validated.data;
     }
 
-    return getFallbackAnomalies(role);
+    return getFallbackAnomalies(role, comparisons);
   } catch (error) {
     console.error("❌ Groq API Error during Anomaly detection:", error);
-    return getFallbackAnomalies(role);
+    return getFallbackAnomalies(role, comparisons);
   }
 }
 
