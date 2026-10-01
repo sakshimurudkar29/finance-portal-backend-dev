@@ -3,6 +3,7 @@ import { LeadQualificationService } from '../../lead/leadQualification.service';
 import { AgentApprovalService } from '../agentApproval.service';
 import {
   AgentEvidenceItem,
+  AgentExecutionOutcomeStatus,
   AgentExecutionOutputPayload,
   AgentRecommendation,
   LeadQualificationAgentInput,
