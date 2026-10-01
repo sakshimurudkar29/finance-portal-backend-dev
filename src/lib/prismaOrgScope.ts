@@ -45,6 +45,7 @@ export const ORG_SCOPED_MODELS = new Set([
   "Call",
   "Meeting",
   "TeamMessage",
+  "TeamMessageReaction",
   "KnowledgeCategory",
   "Knowledge",
   "AutomationWorkflow",

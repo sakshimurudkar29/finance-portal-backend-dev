@@ -1,7 +1,13 @@
 import express from 'express';
 import { z } from 'zod';
-import {prisma} from '../lib/prisma'; 
 import { AppError } from '../shared/error';
+import { messageService } from '../services/communication/message.service';
+import {
+  getIO,
+  broadcastMessageNew,
+  broadcastMessageUpdate,
+  broadcastMessageDelete,
+} from '../lib/socket';
 
 const messagesRouter = express.Router();
 
@@ -9,7 +15,7 @@ const sendMessageSchema = z
   .object({
     receiverId: z.string().optional(),
     channel: z.string().optional(),
-    content: z.string().trim().min(1).max(2000),
+    content: z.string().trim().min(1, 'Message content cannot be empty').max(2000),
   })
   .refine(
     (data) => !!data.receiverId !== !!data.channel,
@@ -69,27 +75,30 @@ messagesRouter.post(
       }
       const parsed = sendMessageSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Invalid input' });
+        return res.status(400).json({
+          success: false,
+          message: parsed.error.errors[0]?.message || 'Invalid input',
+        });
       }
       const { receiverId, channel, content } = parsed.data;
-      let type: 'DIRECT' | 'CHANNEL';
-      if (receiverId) {
-        type = 'DIRECT';
-      } else if (channel) {
-        type = 'CHANNEL';
-      } else {
-        return res.status(400).json({ success: false, message: 'Provide either receiverId or channel' });
-      }
-      const createdMessage = await prisma.teamMessage.create({
-        data: {
-          organizationId: user.organizationId,
-          senderId: user.userId,
-          receiverId: receiverId || null,
-          channel: channel || null,
-          content,
-          type,
-        },
+
+      // Persist to PostgreSQL database first
+      const createdMessage = await messageService.sendMessage({
+        organizationId: user.organizationId,
+        senderId: user.userId,
+        receiverId,
+        channel,
+        content,
       });
+
+      // Broadcast real-time Socket.IO event to authorized recipients
+      try {
+        const io = getIO();
+        broadcastMessageNew(io, createdMessage);
+      } catch {
+        // Socket.io might not be initialized in isolated test environments
+      }
+
       return res.json({
         success: true,
         message: 'Message sent successfully',
@@ -119,6 +128,16 @@ messagesRouter.post(
  *         schema:
  *           type: string
  *         description: Channel name (for channel messages)
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *         description: Number of messages to retrieve
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *         description: Number of messages to skip
  *     responses:
  *       200:
  *         description: List of messages
@@ -143,70 +162,151 @@ messagesRouter.get(
       if (!user.organizationId) {
         return next(AppError.badRequest('Organization ID missing'));
       }
-      const { receiverId, channel } = req.query as { receiverId?: string; channel?: string };
+      const { receiverId, channel, limit, offset } = req.query as {
+        receiverId?: string;
+        channel?: string;
+        limit?: string;
+        offset?: string;
+      };
+
       if (!receiverId && !channel) {
-        return res.status(400).json({ success: false, message: 'receiverId or channel query param required' });
-      }
-      let messages;
-      if (receiverId) {
-        // Fetch direct messages between current user and receiver (both directions)
-        messages = await prisma.teamMessage.findMany({
-          where: {
-            organizationId: user.organizationId,
-            type: 'DIRECT',
-            OR: [
-              { senderId: user.userId, receiverId },
-              { senderId: receiverId, receiverId: user.userId },
-            ],
-          },
-          orderBy: { createdAt: 'asc' },
-          include: {
-            sender: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-            receiver: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-        });
-      } else if (channel) {
-        // Fetch channel messages
-        messages = await prisma.teamMessage.findMany({
-          where: {
-            organizationId: user.organizationId,
-            type: 'CHANNEL',
-            channel,
-          },
-          orderBy: { createdAt: 'asc' },
-          include: {
-            sender: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-            receiver: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
+        return res.status(400).json({
+          success: false,
+          message: 'receiverId or channel query param required',
         });
       }
+
+      const messages = await messageService.getMessages({
+        organizationId: user.organizationId,
+        userId: user.userId,
+        receiverId,
+        channel,
+        limit: limit ? parseInt(limit, 10) : 50,
+        offset: offset ? parseInt(offset, 10) : 0,
+      });
+
       return res.json({
         success: true,
         data: messages,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /messages/{messageId}:
+ *   put:
+ *     summary: Update an existing message
+ *     tags:
+ *       - Messages
+ *     parameters:
+ *       - in: path
+ *         name: messageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - content
+ *             properties:
+ *               content:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Message updated successfully
+ */
+messagesRouter.put(
+  '/:messageId',
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+      if (!user.organizationId) {
+        return next(AppError.badRequest('Organization ID missing'));
+      }
+
+      const { messageId } = req.params;
+      const { content } = req.body;
+
+      const updated = await messageService.updateMessage({
+        organizationId: user.organizationId,
+        userId: user.userId,
+        messageId,
+        content,
+        userRole: user.role,
+      });
+
+      try {
+        const io = getIO();
+        broadcastMessageUpdate(io, updated);
+      } catch {
+        // Socket.io might not be initialized in isolated test environments
+      }
+
+      return res.json({
+        success: true,
+        message: 'Message updated successfully',
+        data: updated,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /messages/{messageId}:
+ *   delete:
+ *     summary: Delete an existing message
+ *     tags:
+ *       - Messages
+ *     parameters:
+ *       - in: path
+ *         name: messageId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Message deleted successfully
+ */
+messagesRouter.delete(
+  '/:messageId',
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+      if (!user.organizationId) {
+        return next(AppError.badRequest('Organization ID missing'));
+      }
+
+      const { messageId } = req.params;
+
+      const deleted = await messageService.deleteMessage({
+        organizationId: user.organizationId,
+        userId: user.userId,
+        messageId,
+        userRole: user.role,
+      });
+
+      try {
+        const io = getIO();
+        broadcastMessageDelete(io, deleted);
+      } catch {
+        // Socket.io might not be initialized in isolated test environments
+      }
+
+      return res.json({
+        success: true,
+        message: 'Message deleted successfully',
+        data: deleted,
       });
     } catch (error) {
       return next(error);

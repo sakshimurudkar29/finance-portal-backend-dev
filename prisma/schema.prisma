@@ -274,6 +274,7 @@ model Organization {
   marketing                   MarketingSpend[]
   meetings                    Meeting[]
   teamMessages                TeamMessage[]
+  teamMessageReactions        TeamMessageReaction[]
   projects                    Project[]
   clients                     Client[]
   members                     OrganizationMembership[]
@@ -459,6 +460,7 @@ model User {
   projectMemberships             ProjectMember[]
   sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
+  teamMessageReactions           TeamMessageReaction[]
   refreshTokens                  RefreshToken[]
   savedLeadFilters               SavedFilter[]
   assignedTasks                  Task[]                    @relation("TaskAssignedTo")
@@ -2399,12 +2401,32 @@ model TeamMessage {
 
   receiver User? @relation("TeamMessageReceiver", fields: [receiverId], references: [id])
 
+  reactions TeamMessageReaction[]
+
   @@index([organizationId])
   @@index([senderId])
   @@index([receiverId])
   @@index([channel])
   @@index([createdAt])
   @@index([type])
+}
+
+model TeamMessageReaction {
+  id             String   @id @default(cuid())
+  messageId      String
+  userId         String
+  organizationId String
+  emoji          String
+  createdAt      DateTime @default(now())
+
+  message      TeamMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@index([userId])
+  @@index([organizationId])
 }
 
 model KnowledgeCategory {
