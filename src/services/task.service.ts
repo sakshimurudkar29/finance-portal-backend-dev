@@ -57,6 +57,29 @@ export class TaskService {
   }
 
   /**
+   * Sanitizes task description to remove internal/technical markdown metadata
+   * (e.g. source page links, workspace page URLs/IDs, assignment scope details)
+   * so they are never exposed to non-technical customers in task views.
+   */
+  public static sanitizeTaskDescription(
+    description: string | null | undefined
+  ): string | null {
+    if (!description) return null;
+
+    const cleaned = description
+      .replace(
+        /(?:\r?\n)*---\s*(?:\r?\n)+\*\*Source Page\*\*:[^\r\n]*(?:\r?\n)+\*\*Assignment Scope\*\*:[^\r\n]*/gi,
+        ""
+      )
+      .replace(/(?:\r?\n)*\*\*Source Page\*\*:[^\r\n]*/gi, "")
+      .replace(/(?:\r?\n)*\*\*Assignment Scope\*\*:[^\r\n]*/gi, "")
+      .trim();
+
+    return cleaned.length > 0 ? cleaned : null;
+  }
+
+
+  /**
    * Validate that related records (assignee, lead, deal, project, parentTask) belong to the same organization.
    */
   public static async validateTaskRelations(
@@ -283,7 +306,12 @@ export class TaskService {
       );
     }
 
-    return taskWithRelations;
+    return taskWithRelations
+      ? {
+          ...taskWithRelations,
+          description: TaskService.sanitizeTaskDescription(taskWithRelations.description),
+        }
+      : null;
   }
 
   /**
@@ -338,6 +366,11 @@ export class TaskService {
       skip,
       take: limit,
     });
+
+    return tasks.map((task) => ({
+      ...task,
+      description: TaskService.sanitizeTaskDescription(task.description),
+    }));
   }
 
   /**
@@ -378,7 +411,10 @@ export class TaskService {
       throw AppError.notFound("Task not found");
     }
 
-    return task;
+    return {
+      ...task,
+      description: TaskService.sanitizeTaskDescription(task.description),
+    };
   }
 
   /**
@@ -668,7 +704,12 @@ export class TaskService {
       }
     }
 
-    return taskWithRelations;
+    return taskWithRelations
+      ? {
+          ...taskWithRelations,
+          description: TaskService.sanitizeTaskDescription(taskWithRelations.description),
+        }
+      : null;
   }
 
   /**
@@ -1893,8 +1934,13 @@ export class TaskService {
       }),
     ]);
 
+    const sanitizedTasks = tasks.map((task) => ({
+      ...task,
+      description: TaskService.sanitizeTaskDescription(task.description),
+    }));
+
     return {
-      tasks,
+      tasks: sanitizedTasks,
       pagination: {
         page,
         limit,
