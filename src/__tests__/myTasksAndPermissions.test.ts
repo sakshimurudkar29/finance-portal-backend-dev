@@ -274,6 +274,48 @@ describe("Zyoris Backend — My Tasks, Permissions, Assignment Events & Audit", 
       expect(res.body.tasks).toBeDefined();
       expect(res.body.pagination).toBeDefined();
     });
+
+    it("should hide raw source-page markdown, workspace page URLs/IDs, and assignment scope from customer-facing my-tasks response", async () => {
+      mockPrisma.projectMember.findMany.mockResolvedValue([]);
+      mockPrisma.task.count.mockResolvedValue(2);
+      mockPrisma.task.findMany.mockResolvedValue([
+        {
+          id: "task-legacy-1",
+          title: "Architecture Review",
+          description:
+            "Review customer authentication flows\n\n---\n\n**Source Page**: [Auth Design](/workspace/pages/clxpage123456789)\n\n**Assignment Scope**: Direct Employee Assignment",
+          organizationId: "org-a",
+          assignedToId: "user-member-1",
+          assignedTo: { id: "user-member-1", name: "Member One", email: "member@zyoris.com" },
+        },
+        {
+          id: "task-legacy-2",
+          title: "Database Sync",
+          description:
+            "---\n\n**Source Page**: [DB Specs](/workspace/pages/clxpage987654321)\n\n**Assignment Scope**: Department: Engineering (Team Queue)",
+          organizationId: "org-a",
+          assignedToId: "user-member-1",
+          assignedTo: { id: "user-member-1", name: "Member One", email: "member@zyoris.com" },
+        },
+      ]);
+
+      const res = await request(app)
+        .get("/workspace/my-tasks")
+        .set("Authorization", `Bearer ${tokenMember}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.tasks).toHaveLength(2);
+
+      // Task 1 should only have the customer description
+      expect(res.body.tasks[0].description).toBe("Review customer authentication flows");
+      expect(res.body.tasks[0].description).not.toContain("**Source Page**");
+      expect(res.body.tasks[0].description).not.toContain("/workspace/pages/");
+      expect(res.body.tasks[0].description).not.toContain("**Assignment Scope**");
+      expect(res.body.tasks[0].description).not.toContain("Direct Employee Assignment");
+
+      // Task 2 had only technical metadata, so sanitized description becomes null
+      expect(res.body.tasks[1].description).toBeNull();
+    });
   });
 
   // ==========================================================================

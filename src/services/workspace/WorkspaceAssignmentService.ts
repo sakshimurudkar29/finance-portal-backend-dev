@@ -375,23 +375,9 @@ export class WorkspaceAssignmentService {
         targetUserId: input.targetUserId,
       });
 
-    // 4. Create Task
+    // 4. Create Task (Clean customer-facing description without exposing internal metadata/URLs)
     const taskTitle = input.title?.trim() || `[Page Task] ${page.title}`;
-    const assignmentScopeLabel =
-      scope === "DEPARTMENT"
-        ? `Department: ${resolvedDepartment}${
-            resolvedAssignedToId ? " (Assigned Member)" : " (Team Queue)"
-          }`
-        : `Direct Employee Assignment`;
-
-    const descriptionParts = [
-      input.description?.trim(),
-      `---`,
-      `**Source Page**: [${page.title}](/workspace/pages/${page.id})`,
-      `**Assignment Scope**: ${assignmentScopeLabel}`,
-    ].filter(Boolean);
-
-    const taskDescription = descriptionParts.join("\n\n");
+    const taskDescription = input.description?.trim() || null;
 
     const task = await prisma.task.create({
       data: {
