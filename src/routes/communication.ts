@@ -19,6 +19,12 @@ import {
   listCommunicationMessages,
   editCommunicationMessage,
   deleteCommunicationMessage,
+  createGroupConversation,
+  getConversation,
+  listConversationMembers,
+  addConversationMember,
+  updateConversationMember,
+  removeConversationMember,
 } from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
@@ -33,7 +39,13 @@ communicationRouter.get("/channels/:id/members", listMembers);
 communicationRouter.patch("/channels/:id/members/:userId", updateMember);
 communicationRouter.delete("/channels/:id/members/:userId", removeMember);
 communicationRouter.post("/conversations/direct/:userId", createDirectConversation);
+communicationRouter.post("/conversations/group", createGroupConversation);
 communicationRouter.get("/conversations", listConversations);
+communicationRouter.get("/conversations/:id", getConversation);
+communicationRouter.post("/conversations/:id/members", addConversationMember);
+communicationRouter.get("/conversations/:id/members", listConversationMembers);
+communicationRouter.patch("/conversations/:id/members/:userId", updateConversationMember);
+communicationRouter.delete("/conversations/:id/members/:userId", removeConversationMember);
 communicationRouter.post("/messages", sendCommunicationMessage);
 communicationRouter.get("/messages", listCommunicationMessages);
 communicationRouter.patch("/messages/:messageId", editCommunicationMessage);

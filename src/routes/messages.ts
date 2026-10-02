@@ -29,6 +29,35 @@ const sendMessageSchema = z
     }
   );
 
+messagesRouter.put('/update', async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { messageId, content } = z.object({
+      messageId: z.string().min(1),
+      content: z.string().trim().min(1).max(10000),
+    }).parse(req.body);
+    return res.json({
+      success: true,
+      data: await messageService.editMessage(user, messageId, content),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+messagesRouter.delete('/delete/:id', async (req, res, next) => {
+  try {
+    const user = req.user!;
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+    return res.json({
+      success: true,
+      data: await messageService.deleteMessage(user, id),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 /**
  * @swagger
  * /messages/send:

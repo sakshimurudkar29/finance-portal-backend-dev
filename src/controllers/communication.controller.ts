@@ -15,6 +15,9 @@ import {
   messageIdParamsSchema,
   messageListQuerySchema,
   sendMessageSchema,
+  addConversationMemberSchema,
+  conversationIdParamsSchema,
+  createGroupConversationSchema,
 } from "../validators/communication.validator";
 
 const currentUser = (req: Request) => req.user!;
@@ -112,6 +115,66 @@ export async function createDirectConversation(req: Request, res: Response, next
 export async function listConversations(req: Request, res: Response, next: NextFunction) {
   try {
     return res.json(await conversationService.listConversations(currentUser(req)));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function createGroupConversation(req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.status(201).json(
+      await conversationService.createGroupConversation(
+        currentUser(req),
+        createGroupConversationSchema.parse(req.body)
+      )
+    );
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function getConversation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = conversationIdParamsSchema.parse(req.params);
+    return res.json(await conversationService.getConversation(currentUser(req), id));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function listConversationMembers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = conversationIdParamsSchema.parse(req.params);
+    return res.json(await conversationService.listMembers(currentUser(req), id));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function addConversationMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = conversationIdParamsSchema.parse(req.params);
+    const { userId } = addConversationMemberSchema.parse(req.body);
+    return res.status(201).json(await conversationService.addMember(currentUser(req), id, userId));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function updateConversationMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id, userId } = memberParamsSchema.parse(req.params);
+    const { role } = updateChannelMemberSchema.parse(req.body);
+    return res.json(await conversationService.updateMember(currentUser(req), id, userId, role));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function removeConversationMember(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id, userId } = memberParamsSchema.parse(req.params);
+    return res.json(await conversationService.removeMember(currentUser(req), id, userId));
   } catch (error) {
     return next(error);
   }

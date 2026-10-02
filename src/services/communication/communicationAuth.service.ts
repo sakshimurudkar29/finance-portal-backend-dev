@@ -81,6 +81,27 @@ class CommunicationAuthService {
     return conversation;
   }
 
+  public async assertConversationAdmin(
+    user: CommunicationUser,
+    conversationId: string
+  ) {
+    const conversation = await this.assertConversationMember(user, conversationId);
+    const membership = await prisma.conversationMember.findFirst({
+      where: {
+        conversationId: conversation.id,
+        organizationId: conversation.organizationId,
+        userId: user.userId,
+        role: { in: [CommunicationMemberRole.OWNER, CommunicationMemberRole.ADMIN] },
+      },
+    });
+
+    if (!membership) {
+      throw AppError.forbidden("You do not have conversation administration permission.");
+    }
+
+    return conversation;
+  }
+
   public async assertCanModifyMessage(
     user: CommunicationUser,
     message: CommunicationMessageResource,

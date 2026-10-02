@@ -44,6 +44,21 @@ export const directConversationParamsSchema = z.object({
   userId: z.string().min(1),
 });
 
+export const createGroupConversationSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  memberIds: z.array(z.string().min(1)).min(2).max(100),
+}).refine((value) => new Set(value.memberIds).size === value.memberIds.length, {
+  message: "memberIds must not contain duplicates.",
+});
+
+export const conversationIdParamsSchema = z.object({
+  id: z.string().min(1),
+});
+
+export const addConversationMemberSchema = z.object({
+  userId: z.string().min(1),
+});
+
 export const sendMessageSchema = z
   .object({
     channelId: z.string().min(1).optional(),
