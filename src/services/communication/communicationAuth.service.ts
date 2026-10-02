@@ -14,6 +14,10 @@ export interface CommunicationMessageResource {
 }
 
 class CommunicationAuthService {
+  public async assertOrganization(user: CommunicationUser): Promise<string> {
+    return this.organizationId(user);
+  }
+
   private organizationId(user: CommunicationUser): string {
     if (!user.organizationId) {
       throw AppError.forbidden("This action requires an organization context.");
@@ -118,7 +122,7 @@ class CommunicationAuthService {
   ) {
     const organizationId = this.organizationId(user);
 
-    // Pehle access assert karo: agar private channel hai aur user member nahi hai, toh seedha 404 aayega (channel existence leak nahi hogi)
+    // Assert access first so private channels return 404 for non-members without revealing their existence.
     const channel = await this.assertChannelAccess(user, channelId);
 
     const membership = await prisma.channelMember.findFirst({

@@ -547,7 +547,7 @@ app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRou
 app.use("/api/sales/proposals", requireAuth, requireOrganization, salesProposalRouter);
 app.use("/api/sales/outreach", requireAuth, requireOrganization, salesOutreachRouter);
 app.use("/api/sales/sequences", requireAuth, requireOrganization, salesSequenceRouter);
-app.use("/api/communications", requireAuth, communicationRouter);
+app.use("/api/communications", requireAuth, requireOrganization, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
