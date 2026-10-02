@@ -31,11 +31,19 @@ jest.mock("../lib/prisma", () => ({
       update: jest.fn(),
       delete: jest.fn(),
     },
+    notificationPreference: {
+      findUnique: jest.fn(),
+    },
+    notification: {
+      create: jest.fn(),
+      findMany: jest.fn(),
+    },
   },
 }));
 
 import { prisma } from "../lib/prisma";
 import messagesRouter from "../routes/messages";
+import { errorHandler } from "../middleware/errorHandler";
 import {
   broadcastMessageNew,
   broadcastMessageUpdate,
@@ -69,6 +77,7 @@ describe("Messages API Router Integration", () => {
     });
 
     app.use("/messages", messagesRouter);
+    app.use(errorHandler);
   });
 
   describe("POST /messages/send", () => {

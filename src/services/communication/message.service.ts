@@ -1,21 +1,31 @@
 import { prisma } from "../../lib/prisma";
 import { AppError, ErrorCode } from "../../shared/error";
+import { logger } from "../../shared/logger";
 import {
   messageSendSchema,
   messageUpdateSchema,
   messageDeleteSchema,
   reactionAddSchema,
   reactionRemoveSchema,
+  threadReplySchema,
+  mentionNewSchema,
+  messageReadSchema,
+  recoverySyncSchema,
   MessageNewPayload,
   MessageUpdateBroadcastPayload,
   MessageDeleteEventPayload,
   ReactionBroadcastPayload,
+  ThreadReplyBroadcastPayload,
+  MentionBroadcastPayload,
+  MessageReadBroadcastPayload,
+  RecoverySyncResponsePayload,
 } from "../../contracts/realtimeCommunication.contract";
+import { createNotification } from "../notification.service";
 
 export class MessageService {
   /**
    * Persists a newly sent message in PostgreSQL using Prisma.
-   * Guarantees tenant isolation and recipient validation.
+   * Guarantees tenant isolation, recipient validation, and triggers notifications.
    */
   public async sendMessage(params: {
     organizationId: string;
@@ -24,12 +34,14 @@ export class MessageService {
     channel?: string;
     content: string;
     clientMessageId?: string;
+    mentionedUserIds?: string[];
   }): Promise<MessageNewPayload> {
     const parsed = messageSendSchema.safeParse({
       receiverId: params.receiverId,
       channel: params.channel,
       content: params.content,
       clientMessageId: params.clientMessageId,
+      mentionedUserIds: params.mentionedUserIds,
     });
 
     if (!parsed.success) {
@@ -41,7 +53,7 @@ export class MessageService {
       );
     }
 
-    const { receiverId, channel, content, clientMessageId } = parsed.data;
+    const { receiverId, channel, content, clientMessageId, mentionedUserIds } = parsed.data;
 
     let type: "DIRECT" | "CHANNEL";
     let normalizedChannel: string | null = null;
@@ -49,7 +61,6 @@ export class MessageService {
 
     if (receiverId) {
       type = "DIRECT";
-      // Validate recipient belongs to the exact same organization
       const recipient = await prisma.user.findUnique({
         where: { id: receiverId },
         select: { id: true, organizationId: true, isActive: true },
@@ -83,6 +94,20 @@ export class MessageService {
       );
     }
 
+    // Validate mentioned users belong to the exact same organization
+    const validatedMentionedUserIds: string[] = [];
+    if (mentionedUserIds && mentionedUserIds.length > 0) {
+      const validUsers = await prisma.user.findMany({
+        where: {
+          id: { in: mentionedUserIds },
+          organizationId: params.organizationId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      validatedMentionedUserIds.push(...validUsers.map((u) => u.id));
+    }
+
     // Persist to database FIRST
     const created = await prisma.teamMessage.create({
       data: {
@@ -92,6 +117,7 @@ export class MessageService {
         channel: normalizedChannel,
         content,
         type,
+        mentionedUserIds: validatedMentionedUserIds,
       },
       include: {
         sender: {
@@ -113,6 +139,61 @@ export class MessageService {
       },
     });
 
+    const senderName = created.sender?.name || "Team Member";
+
+    // 1. Direct message notification to recipient
+    if (validatedReceiverId && validatedReceiverId !== params.senderId) {
+      try {
+        await createNotification({
+          organizationId: params.organizationId,
+          userId: validatedReceiverId,
+          title: `Direct message from ${senderName}`,
+          message: content.length > 100 ? `${content.substring(0, 97)}...` : content,
+          type: "INFO",
+          priority: "normal",
+          entityType: "MESSAGE",
+          entityId: created.id,
+          deepLink: `/inbox/direct/${params.senderId}`,
+          category: "COMMUNICATION",
+          action: "DIRECT_MESSAGE",
+          actorId: params.senderId,
+          actorName: senderName,
+          groupKey: `dm_${params.senderId}`,
+          metadata: { messageId: created.id, senderId: params.senderId },
+        });
+      } catch (err) {
+        logger.warn({ err, messageId: created.id }, "Failed to send direct message notification");
+      }
+    }
+
+    // 2. Mention notifications
+    for (const mentionedId of validatedMentionedUserIds) {
+      if (mentionedId !== params.senderId) {
+        try {
+          await createNotification({
+            organizationId: params.organizationId,
+            userId: mentionedId,
+            title: `${senderName} mentioned you`,
+            message: content.length > 100 ? `${content.substring(0, 97)}...` : content,
+            type: "INFO",
+            priority: "normal",
+            entityType: "MESSAGE",
+            entityId: created.id,
+            deepLink: normalizedChannel
+              ? `/inbox/channels/${normalizedChannel}?messageId=${created.id}`
+              : `/inbox/direct/${params.senderId}`,
+            category: "COMMUNICATION",
+            action: "MENTION",
+            actorId: params.senderId,
+            actorName: senderName,
+            metadata: { messageId: created.id, channel: normalizedChannel },
+          });
+        } catch (err) {
+          logger.warn({ err, messageId: created.id, mentionedId }, "Failed to send mention notification");
+        }
+      }
+    }
+
     return {
       id: created.id,
       organizationId: created.organizationId,
@@ -121,7 +202,11 @@ export class MessageService {
       channel: created.channel,
       content: created.content,
       type: created.type,
+      parentMessageId: created.parentMessageId,
+      isEdited: created.isEdited,
+      mentionedUserIds: created.mentionedUserIds,
       createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
       clientMessageId,
       sender: created.sender
         ? {
@@ -139,6 +224,802 @@ export class MessageService {
             avatarUrl: created.receiver.avatarUrl,
           }
         : null,
+      reactions: [],
+      readBy: [],
+    };
+  }
+
+  /**
+   * Replies to an existing thread in PostgreSQL using Prisma.
+   * Enforces parent message validity, tenant boundary, and triggers notifications.
+   */
+  public async replyToThread(params: {
+    organizationId: string;
+    senderId: string;
+    parentMessageId: string;
+    content: string;
+    clientMessageId?: string;
+    mentionedUserIds?: string[];
+  }): Promise<ThreadReplyBroadcastPayload> {
+    const parsed = threadReplySchema.safeParse({
+      parentMessageId: params.parentMessageId,
+      content: params.content,
+      clientMessageId: params.clientMessageId,
+      mentionedUserIds: params.mentionedUserIds,
+    });
+
+    if (!parsed.success) {
+      throw new AppError(
+        ErrorCode.VALIDATION_ERROR,
+        parsed.error.errors[0]?.message || "Invalid thread reply payload",
+        400,
+        parsed.error.errors
+      );
+    }
+
+    const { parentMessageId, content, clientMessageId, mentionedUserIds } = parsed.data;
+
+    // Fetch parent message
+    const parent = await prisma.teamMessage.findUnique({
+      where: { id: parentMessageId },
+      include: {
+        sender: {
+          select: { id: true, name: true, email: true },
+        },
+        threadReplies: {
+          select: { senderId: true },
+        },
+      },
+    });
+
+    if (!parent) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Parent message not found", 404);
+    }
+
+    if (parent.organizationId !== params.organizationId) {
+      throw new AppError(
+        ErrorCode.CROSS_TENANT_FORBIDDEN,
+        "Cannot reply to message from another organization",
+        403
+      );
+    }
+
+    // Direct message authorization check
+    if (parent.type === "DIRECT") {
+      const isParticipant =
+        parent.senderId === params.senderId || parent.receiverId === params.senderId;
+      if (!isParticipant) {
+        throw new AppError(
+          ErrorCode.FORBIDDEN,
+          "You are not a participant in this conversation",
+          403
+        );
+      }
+    }
+
+    // Validate mentioned users
+    const validatedMentionedUserIds: string[] = [];
+    if (mentionedUserIds && mentionedUserIds.length > 0) {
+      const validUsers = await prisma.user.findMany({
+        where: {
+          id: { in: mentionedUserIds },
+          organizationId: params.organizationId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      validatedMentionedUserIds.push(...validUsers.map((u) => u.id));
+    }
+
+    // Persist the reply in PostgreSQL FIRST
+    const reply = await prisma.teamMessage.create({
+      data: {
+        organizationId: params.organizationId,
+        senderId: params.senderId,
+        receiverId: parent.receiverId,
+        channel: parent.channel,
+        content,
+        type: parent.type,
+        parentMessageId: parent.id,
+        mentionedUserIds: validatedMentionedUserIds,
+      },
+      include: {
+        sender: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        receiver: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+      },
+    });
+
+    const senderName = reply.sender?.name || "Team Member";
+
+    // 1. Thread reply notification to parent author
+    if (parent.senderId !== params.senderId) {
+      try {
+        await createNotification({
+          organizationId: params.organizationId,
+          userId: parent.senderId,
+          title: `New reply from ${senderName}`,
+          message: content.length > 100 ? `${content.substring(0, 97)}...` : content,
+          type: "INFO",
+          priority: "normal",
+          entityType: "MESSAGE",
+          entityId: reply.id,
+          deepLink: parent.channel
+            ? `/inbox/channels/${parent.channel}?threadId=${parent.id}`
+            : `/inbox/direct/${params.senderId}`,
+          category: "COMMUNICATION",
+          action: "THREAD_REPLY",
+          actorId: params.senderId,
+          actorName: senderName,
+          groupKey: `thread_${parent.id}`,
+          metadata: { parentMessageId: parent.id, messageId: reply.id, channel: parent.channel },
+        });
+      } catch (err) {
+        logger.warn({ err, replyId: reply.id }, "Failed to send thread reply notification to parent author");
+      }
+    }
+
+    // 2. Thread reply notification to other thread participants
+    const otherParticipants = Array.from(
+      new Set(
+        (parent.threadReplies || [])
+          .map((r) => r.senderId)
+          .filter((id) => id !== params.senderId && id !== parent.senderId)
+      )
+    );
+
+    for (const participantId of otherParticipants) {
+      try {
+        await createNotification({
+          organizationId: params.organizationId,
+          userId: participantId,
+          title: `${senderName} also replied in thread`,
+          message: content.length > 100 ? `${content.substring(0, 97)}...` : content,
+          type: "INFO",
+          priority: "normal",
+          entityType: "MESSAGE",
+          entityId: reply.id,
+          deepLink: parent.channel
+            ? `/inbox/channels/${parent.channel}?threadId=${parent.id}`
+            : `/inbox/direct/${params.senderId}`,
+          category: "COMMUNICATION",
+          action: "THREAD_REPLY",
+          actorId: params.senderId,
+          actorName: senderName,
+          groupKey: `thread_${parent.id}`,
+          metadata: { parentMessageId: parent.id, messageId: reply.id, channel: parent.channel },
+        });
+      } catch (err) {
+        logger.warn({ err, replyId: reply.id, participantId }, "Failed to notify thread participant");
+      }
+    }
+
+    // 3. Mentions in thread reply
+    for (const mentionedId of validatedMentionedUserIds) {
+      if (mentionedId !== params.senderId && mentionedId !== parent.senderId) {
+        try {
+          await createNotification({
+            organizationId: params.organizationId,
+            userId: mentionedId,
+            title: `${senderName} mentioned you in a thread`,
+            message: content.length > 100 ? `${content.substring(0, 97)}...` : content,
+            type: "INFO",
+            priority: "normal",
+            entityType: "MESSAGE",
+            entityId: reply.id,
+            deepLink: parent.channel
+              ? `/inbox/channels/${parent.channel}?threadId=${parent.id}`
+              : `/inbox/direct/${params.senderId}`,
+            category: "COMMUNICATION",
+            action: "MENTION",
+            actorId: params.senderId,
+            actorName: senderName,
+            metadata: { parentMessageId: parent.id, messageId: reply.id },
+          });
+        } catch (err) {
+          logger.warn({ err, replyId: reply.id, mentionedId }, "Failed to notify mentioned user in thread");
+        }
+      }
+    }
+
+    return {
+      id: reply.id,
+      parentMessageId: parent.id,
+      organizationId: reply.organizationId,
+      senderId: reply.senderId,
+      receiverId: reply.receiverId,
+      channel: reply.channel,
+      content: reply.content,
+      type: reply.type,
+      isEdited: reply.isEdited,
+      mentionedUserIds: reply.mentionedUserIds,
+      createdAt: reply.createdAt,
+      updatedAt: reply.updatedAt,
+      clientMessageId,
+      sender: reply.sender
+        ? {
+            id: reply.sender.id,
+            name: reply.sender.name,
+            email: reply.sender.email,
+            avatarUrl: reply.sender.avatarUrl,
+          }
+        : undefined,
+      receiver: reply.receiver
+        ? {
+            id: reply.receiver.id,
+            name: reply.receiver.name,
+            email: reply.receiver.email,
+            avatarUrl: reply.receiver.avatarUrl,
+          }
+        : null,
+      reactions: [],
+      readBy: [],
+    };
+  }
+
+  /**
+   * Fetches replies for a specific parent thread message.
+   */
+  public async getThreadReplies(params: {
+    organizationId: string;
+    userId: string;
+    parentMessageId: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<ThreadReplyBroadcastPayload[]> {
+    const { organizationId, userId, parentMessageId, limit = 50, offset = 0 } = params;
+
+    const parent = await prisma.teamMessage.findUnique({
+      where: { id: parentMessageId },
+    });
+
+    if (!parent) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Parent message not found", 404);
+    }
+
+    if (parent.organizationId !== organizationId) {
+      throw new AppError(
+        ErrorCode.CROSS_TENANT_FORBIDDEN,
+        "Cannot access thread from another organization",
+        403
+      );
+    }
+
+    if (parent.type === "DIRECT") {
+      const isParticipant =
+        parent.senderId === userId || parent.receiverId === userId;
+      if (!isParticipant) {
+        throw new AppError(
+          ErrorCode.FORBIDDEN,
+          "You are not a participant in this conversation",
+          403
+        );
+      }
+    }
+
+    const replies = await prisma.teamMessage.findMany({
+      where: {
+        organizationId,
+        parentMessageId,
+      },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+      skip: offset,
+      include: {
+        sender: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        receiver: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        reactions: true,
+        reads: {
+          select: { userId: true },
+        },
+      },
+    });
+
+    return replies.map((r) => {
+      // Group reactions by emoji
+      const reactionMap = new Map<string, { emoji: string; count: number; users: string[] }>();
+      for (const rx of (r.reactions || [])) {
+        const existing = reactionMap.get(rx.emoji) || { emoji: rx.emoji, count: 0, users: [] };
+        existing.count += 1;
+        existing.users.push(rx.userId);
+        reactionMap.set(rx.emoji, existing);
+      }
+
+      return {
+        id: r.id,
+        parentMessageId: parent.id,
+        organizationId: r.organizationId,
+        senderId: r.senderId,
+        receiverId: r.receiverId,
+        channel: r.channel,
+        content: r.content,
+        type: r.type,
+        isEdited: r.isEdited,
+        mentionedUserIds: r.mentionedUserIds,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        sender: r.sender
+          ? {
+              id: r.sender.id,
+              name: r.sender.name,
+              email: r.sender.email,
+              avatarUrl: r.sender.avatarUrl,
+            }
+          : undefined,
+        receiver: r.receiver
+          ? {
+              id: r.receiver.id,
+              name: r.receiver.name,
+              email: r.receiver.email,
+              avatarUrl: r.receiver.avatarUrl,
+            }
+          : null,
+        reactions: Array.from(reactionMap.values()),
+        readBy: (r.reads || []).map((rd: any) => rd.userId),
+      };
+    });
+  }
+
+  /**
+   * Handles explicit mention events, validating authorization and triggering the notification subsystem.
+   */
+  public async handleMention(params: {
+    organizationId: string;
+    senderId: string;
+    messageId: string;
+    mentionedUserId: string;
+  }): Promise<MentionBroadcastPayload> {
+    const parsed = mentionNewSchema.safeParse({
+      messageId: params.messageId,
+      mentionedUserId: params.mentionedUserId,
+    });
+
+    if (!parsed.success) {
+      throw new AppError(
+        ErrorCode.VALIDATION_ERROR,
+        parsed.error.errors[0]?.message || "Invalid mention payload",
+        400,
+        parsed.error.errors
+      );
+    }
+
+    const message = await prisma.teamMessage.findUnique({
+      where: { id: parsed.data.messageId },
+      include: {
+        sender: { select: { id: true, name: true } },
+      },
+    });
+
+    if (!message) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Message not found", 404);
+    }
+
+    if (message.organizationId !== params.organizationId) {
+      throw new AppError(
+        ErrorCode.CROSS_TENANT_FORBIDDEN,
+        "Cannot access message from another organization",
+        403
+      );
+    }
+
+    // Direct message check
+    if (message.type === "DIRECT") {
+      const isParticipant =
+        message.senderId === params.senderId || message.receiverId === params.senderId;
+      if (!isParticipant) {
+        throw new AppError(ErrorCode.FORBIDDEN, "Unauthorized access to direct message", 403);
+      }
+    }
+
+    // Validate mentioned user
+    const mentionedUser = await prisma.user.findUnique({
+      where: { id: parsed.data.mentionedUserId },
+      select: { id: true, organizationId: true, isActive: true },
+    });
+
+    if (!mentionedUser || mentionedUser.organizationId !== params.organizationId) {
+      throw new AppError(
+        ErrorCode.CROSS_TENANT_FORBIDDEN,
+        "Mentioned user does not belong to your organization",
+        403
+      );
+    }
+
+    if (!mentionedUser.isActive) {
+      throw new AppError(ErrorCode.BAD_REQUEST, "Mentioned user account is inactive", 400);
+    }
+
+    const senderName = message.sender?.name || "Team Member";
+
+    // Trigger existing notification pipeline
+    await createNotification({
+      organizationId: params.organizationId,
+      userId: mentionedUser.id,
+      title: `${senderName} mentioned you`,
+      message: message.content.length > 100 ? `${message.content.substring(0, 97)}...` : message.content,
+      type: "INFO",
+      priority: "normal",
+      entityType: "MESSAGE",
+      entityId: message.id,
+      deepLink: message.channel
+        ? `/inbox/channels/${message.channel}?messageId=${message.id}`
+        : `/inbox/direct/${params.senderId}`,
+      category: "COMMUNICATION",
+      action: "MENTION",
+      actorId: params.senderId,
+      actorName: senderName,
+      metadata: { messageId: message.id, channel: message.channel },
+    });
+
+    return {
+      messageId: message.id,
+      parentMessageId: message.parentMessageId,
+      organizationId: params.organizationId,
+      senderId: params.senderId,
+      senderName,
+      mentionedUserId: mentionedUser.id,
+      channel: message.channel,
+      receiverId: message.receiverId,
+      contentPreview: message.content.length > 100 ? `${message.content.substring(0, 97)}...` : message.content,
+      createdAt: new Date(),
+    };
+  }
+
+  /**
+   * Marks a message as read in PostgreSQL using Prisma idempotently.
+   */
+  public async markMessageRead(params: {
+    organizationId: string;
+    userId: string;
+    messageId: string;
+  }): Promise<MessageReadBroadcastPayload> {
+    const message = await prisma.teamMessage.findUnique({
+      where: { id: params.messageId },
+    });
+
+    if (!message) {
+      throw new AppError(ErrorCode.NOT_FOUND, "Message not found", 404);
+    }
+
+    if (message.organizationId !== params.organizationId) {
+      throw new AppError(
+        ErrorCode.CROSS_TENANT_FORBIDDEN,
+        "Cannot access message from another organization",
+        403
+      );
+    }
+
+    if (message.type === "DIRECT") {
+      const isParticipant =
+        message.senderId === params.userId || message.receiverId === params.userId;
+      if (!isParticipant) {
+        throw new AppError(ErrorCode.FORBIDDEN, "Unauthorized access to direct message", 403);
+      }
+    }
+
+    const reader = await prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { name: true },
+    });
+
+    // Idempotent upsert in PostgreSQL FIRST
+    const read = await prisma.teamMessageRead.upsert({
+      where: {
+        messageId_userId: {
+          messageId: params.messageId,
+          userId: params.userId,
+        },
+      },
+      create: {
+        messageId: params.messageId,
+        userId: params.userId,
+        organizationId: params.organizationId,
+        readAt: new Date(),
+      },
+      update: {
+        readAt: new Date(),
+      },
+    });
+
+    return {
+      readerId: params.userId,
+      readerName: reader?.name || "Team Member",
+      organizationId: params.organizationId,
+      messageId: message.id,
+      channel: message.channel,
+      receiverId: message.receiverId,
+      readAt: read.readAt,
+    };
+  }
+
+  /**
+   * Marks all messages in a channel or direct chat as read for the user.
+   */
+  public async markAllMessagesRead(params: {
+    organizationId: string;
+    userId: string;
+    channel?: string;
+    peerUserId?: string;
+  }): Promise<{ count: number; readAt: Date }> {
+    const { organizationId, userId, channel, peerUserId } = params;
+
+    if (!channel && !peerUserId) {
+      throw new AppError(ErrorCode.BAD_REQUEST, "channel or peerUserId required", 400);
+    }
+
+    let unreadMessages: Array<{ id: string }> = [];
+
+    if (peerUserId) {
+      const peer = await prisma.user.findUnique({
+        where: { id: peerUserId },
+        select: { id: true, organizationId: true },
+      });
+
+      if (!peer || peer.organizationId !== organizationId) {
+        throw new AppError(ErrorCode.CROSS_TENANT_FORBIDDEN, "Peer user not in your organization", 403);
+      }
+
+      unreadMessages = await prisma.teamMessage.findMany({
+        where: {
+          organizationId,
+          type: "DIRECT",
+          senderId: peerUserId,
+          receiverId: userId,
+          reads: {
+            none: { userId },
+          },
+        },
+        select: { id: true },
+      });
+    } else if (channel) {
+      const normalizedChannel = channel.trim().toLowerCase();
+      unreadMessages = await prisma.teamMessage.findMany({
+        where: {
+          organizationId,
+          type: "CHANNEL",
+          channel: normalizedChannel,
+          senderId: { not: userId },
+          reads: {
+            none: { userId },
+          },
+        },
+        select: { id: true },
+      });
+    }
+
+    const now = new Date();
+    if (unreadMessages.length > 0) {
+      await prisma.teamMessageRead.createMany({
+        data: unreadMessages.map((m) => ({
+          messageId: m.id,
+          userId,
+          organizationId,
+          readAt: now,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    return { count: unreadMessages.length, readAt: now };
+  }
+
+  /**
+   * Computes the unread message count for a user in a channel or direct conversation.
+   */
+  public async getUnreadCount(params: {
+    organizationId: string;
+    userId: string;
+    channel?: string;
+    peerUserId?: string;
+  }): Promise<number> {
+    const { organizationId, userId, channel, peerUserId } = params;
+
+    if (peerUserId) {
+      return prisma.teamMessage.count({
+        where: {
+          organizationId,
+          type: "DIRECT",
+          senderId: peerUserId,
+          receiverId: userId,
+          reads: {
+            none: { userId },
+          },
+        },
+      });
+    }
+
+    if (channel) {
+      const normalizedChannel = channel.trim().toLowerCase();
+      return prisma.teamMessage.count({
+        where: {
+          organizationId,
+          type: "CHANNEL",
+          channel: normalizedChannel,
+          senderId: { not: userId },
+          reads: {
+            none: { userId },
+          },
+        },
+      });
+    }
+
+    // Total unread messages across organization for the user
+    const directUnread = await prisma.teamMessage.count({
+      where: {
+        organizationId,
+        type: "DIRECT",
+        receiverId: userId,
+        reads: {
+          none: { userId },
+        },
+      },
+    });
+
+    const channelUnread = await prisma.teamMessage.count({
+      where: {
+        organizationId,
+        type: "CHANNEL",
+        senderId: { not: userId },
+        reads: {
+          none: { userId },
+        },
+      },
+    });
+
+    return directUnread + channelUnread;
+  }
+
+  /**
+   * Reconnect recovery: retrieves missed messages, thread replies, and unread counts since a given timestamp.
+   */
+  public async syncMissedMessages(params: {
+    organizationId: string;
+    userId: string;
+    since: Date | string;
+    channel?: string;
+    peerUserId?: string;
+  }): Promise<RecoverySyncResponsePayload> {
+    const parsed = recoverySyncSchema.safeParse({
+      since: params.since,
+      channel: params.channel,
+      peerUserId: params.peerUserId,
+    });
+
+    if (!parsed.success) {
+      throw new AppError(
+        ErrorCode.VALIDATION_ERROR,
+        parsed.error.errors[0]?.message || "Invalid sync parameters",
+        400,
+        parsed.error.errors
+      );
+    }
+
+    const { since, channel, peerUserId } = parsed.data;
+    const sinceDate = new Date(since);
+
+    let whereClause: any = {
+      organizationId: params.organizationId,
+      createdAt: { gte: sinceDate },
+    };
+
+    if (peerUserId) {
+      const peer = await prisma.user.findUnique({
+        where: { id: peerUserId },
+        select: { id: true, organizationId: true },
+      });
+
+      if (!peer || peer.organizationId !== params.organizationId) {
+        throw new AppError(
+          ErrorCode.CROSS_TENANT_FORBIDDEN,
+          "Peer user does not belong to your organization",
+          403
+        );
+      }
+
+      whereClause = {
+        ...whereClause,
+        type: "DIRECT",
+        OR: [
+          { senderId: params.userId, receiverId: peerUserId },
+          { senderId: peerUserId, receiverId: params.userId },
+        ],
+      };
+    } else if (channel) {
+      const normalizedChannel = channel.trim().toLowerCase();
+      whereClause = {
+        ...whereClause,
+        type: "CHANNEL",
+        channel: normalizedChannel,
+      };
+    } else {
+      // Direct messages to this user OR user's sent messages
+      whereClause = {
+        ...whereClause,
+        OR: [
+          { senderId: params.userId },
+          { receiverId: params.userId },
+        ],
+      };
+    }
+
+    const messages = await prisma.teamMessage.findMany({
+      where: whereClause,
+      orderBy: { createdAt: "asc" },
+      include: {
+        sender: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        receiver: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        reactions: true,
+        reads: {
+          select: { userId: true },
+        },
+      },
+    });
+
+    const unreadCount = await this.getUnreadCount({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      channel,
+      peerUserId,
+    });
+
+    const transformedMessages: MessageNewPayload[] = messages.map((m) => {
+      const reactionMap = new Map<string, { emoji: string; count: number; users: string[] }>();
+      for (const rx of (m.reactions || [])) {
+        const existing = reactionMap.get(rx.emoji) || { emoji: rx.emoji, count: 0, users: [] };
+        existing.count += 1;
+        existing.users.push(rx.userId);
+        reactionMap.set(rx.emoji, existing);
+      }
+
+      return {
+        id: m.id,
+        organizationId: m.organizationId,
+        senderId: m.senderId,
+        receiverId: m.receiverId,
+        channel: m.channel,
+        content: m.content,
+        type: m.type,
+        parentMessageId: m.parentMessageId,
+        isEdited: m.isEdited,
+        mentionedUserIds: m.mentionedUserIds,
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+        sender: m.sender
+          ? {
+              id: m.sender.id,
+              name: m.sender.name,
+              email: m.sender.email,
+              avatarUrl: m.sender.avatarUrl,
+            }
+          : undefined,
+        receiver: m.receiver
+          ? {
+              id: m.receiver.id,
+              name: m.receiver.name,
+              email: m.receiver.email,
+              avatarUrl: m.receiver.avatarUrl,
+            }
+          : null,
+        reactions: Array.from(reactionMap.values()),
+        readBy: (m.reads || []).map((rd: any) => rd.userId),
+      };
+    });
+
+    return {
+      messages: transformedMessages,
+      unreadCount,
+      syncedAt: new Date(),
     };
   }
 
@@ -168,24 +1049,6 @@ export class MessageService {
 
     const existing = await prisma.teamMessage.findUnique({
       where: { id: parsed.data.messageId },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            avatarUrl: true,
-          },
-        },
-        receiver: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            avatarUrl: true,
-          },
-        },
-      },
     });
 
     if (!existing) {
@@ -217,6 +1080,7 @@ export class MessageService {
       where: { id: parsed.data.messageId },
       data: {
         content: parsed.data.content,
+        isEdited: true,
       },
       include: {
         sender: {
@@ -246,8 +1110,10 @@ export class MessageService {
       channel: updated.channel,
       content: updated.content,
       type: updated.type,
+      parentMessageId: updated.parentMessageId,
+      isEdited: true,
       createdAt: updated.createdAt,
-      updatedAt: new Date(),
+      updatedAt: updated.updatedAt,
       sender: updated.sender
         ? {
             id: updated.sender.id,
@@ -354,7 +1220,6 @@ export class MessageService {
     }
 
     if (receiverId) {
-      // Validate recipient belongs to the same organization
       const otherUser = await prisma.user.findUnique({
         where: { id: receiverId },
         select: { id: true, organizationId: true },
@@ -372,6 +1237,7 @@ export class MessageService {
         where: {
           organizationId,
           type: "DIRECT",
+          parentMessageId: null, // Return top-level messages by default
           OR: [
             { senderId: userId, receiverId },
             { senderId: receiverId, receiverId: userId },
@@ -387,6 +1253,13 @@ export class MessageService {
           receiver: {
             select: { id: true, name: true, email: true, avatarUrl: true },
           },
+          reactions: true,
+          reads: {
+            select: { userId: true },
+          },
+          _count: {
+            select: { threadReplies: true },
+          },
         },
       });
     }
@@ -398,6 +1271,7 @@ export class MessageService {
         organizationId,
         type: "CHANNEL",
         channel: normalizedChannel,
+        parentMessageId: null, // Return top-level messages
       },
       orderBy: { createdAt: "asc" },
       take: limit,
@@ -408,6 +1282,13 @@ export class MessageService {
         },
         receiver: {
           select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        reactions: true,
+        reads: {
+          select: { userId: true },
+        },
+        _count: {
+          select: { threadReplies: true },
         },
       },
     });
