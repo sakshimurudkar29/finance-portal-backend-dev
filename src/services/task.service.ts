@@ -329,7 +329,7 @@ export class TaskService {
     const limit = Math.min(query.limit ?? 50, 100);
     const skip = (page - 1) * limit;
 
-    return prisma.task.findMany({
+    const tasks = await prisma.task.findMany({
       where: {
         organizationId,
         ...(query.assignedToId && { assignedToId: query.assignedToId }),
