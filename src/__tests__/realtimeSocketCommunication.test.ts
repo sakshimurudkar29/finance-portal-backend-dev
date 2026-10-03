@@ -387,14 +387,14 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
       });
 
       expect(mockPrisma.teamMessage.create).toHaveBeenCalledWith({
-        data: {
+        data: expect.objectContaining({
           organizationId: orgA,
           senderId: userA1.id,
           receiverId: userA2.id,
           channel: null,
           content: "Hello Alex!",
           type: "DIRECT",
-        },
+        }),
         include: expect.any(Object),
       });
 
@@ -529,7 +529,7 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
 
       expect(mockPrisma.teamMessage.update).toHaveBeenCalledWith({
         where: { id: "msg_to_edit" },
-        data: { content: "Updated text" },
+        data: expect.objectContaining({ content: "Updated text" }),
         include: expect.any(Object),
       });
       expect(result.content).toBe("Updated text");
@@ -753,6 +753,7 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
         channel: "engineering",
         content: "Deploying release v1.1 (hotfix)",
         type: "CHANNEL" as const,
+        isEdited: true,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -841,6 +842,7 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
       const httpServer = createServer();
       ioInstance = initSocket(httpServer);
 
+      const roomsSet = new Set<string>();
       mockSocket = {
         data: {
           userId: userA1.id,
@@ -848,8 +850,15 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
           role: "MEMBER",
           joinedRooms: new Set<string>(),
         },
-        join: jest.fn().mockImplementation((r: string) => mockSocket.data.joinedRooms.add(r)),
-        leave: jest.fn().mockImplementation((r: string) => mockSocket.data.joinedRooms.delete(r)),
+        rooms: roomsSet,
+        join: jest.fn().mockImplementation((r: string) => {
+          roomsSet.add(r);
+          mockSocket.data.joinedRooms.add(r);
+        }),
+        leave: jest.fn().mockImplementation((r: string) => {
+          roomsSet.delete(r);
+          mockSocket.data.joinedRooms.delete(r);
+        }),
         emit: jest.fn(),
         on: jest.fn().mockImplementation((event: string, fn: Function) => {
           handlers[event] = fn;

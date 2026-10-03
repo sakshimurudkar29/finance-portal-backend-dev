@@ -1343,6 +1343,66 @@ const swaggerDefinition = {
         },
         required: ["messageId", "emoji"],
       },
+      SocketRealtimeThreadReply: {
+        type: "object",
+        properties: {
+          parentMessageId: { type: "string" },
+          content: { type: "string" },
+          clientMessageId: { type: "string" },
+          mentionedUserIds: { type: "array", items: { type: "string" } },
+        },
+        required: ["parentMessageId", "content"],
+      },
+      SocketRealtimeMentionNew: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          mentionedUserId: { type: "string" },
+        },
+        required: ["messageId", "mentionedUserId"],
+      },
+      SocketRealtimeTypingStart: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+          conversationId: { type: "string" },
+        },
+      },
+      SocketRealtimeTypingStop: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+          conversationId: { type: "string" },
+        },
+      },
+      SocketRealtimePresenceUpdate: {
+        type: "object",
+        properties: {
+          status: { type: "string", enum: ["ONLINE", "AWAY", "BUSY", "OFFLINE"] },
+          customStatus: { type: "string" },
+        },
+        required: ["status"],
+      },
+      SocketRealtimeMessageRead: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          messageIds: { type: "array", items: { type: "string" } },
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+        },
+      },
+      SocketRealtimeRecoverySync: {
+        type: "object",
+        properties: {
+          since: { type: "string", format: "date-time" },
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+        },
+        required: ["since"],
+      },
       ProjectFile: {
         type: "object",
         properties: {

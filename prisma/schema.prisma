@@ -275,6 +275,7 @@ model Organization {
   meetings                    Meeting[]
   teamMessages                TeamMessage[]
   teamMessageReactions        TeamMessageReaction[]
+  teamMessageReads            TeamMessageRead[]
   projects                    Project[]
   clients                     Client[]
   members                     OrganizationMembership[]
@@ -461,6 +462,7 @@ model User {
   sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
   teamMessageReactions           TeamMessageReaction[]
+  teamMessageReads               TeamMessageRead[]
   refreshTokens                  RefreshToken[]
   savedLeadFilters               SavedFilter[]
   assignedTasks                  Task[]                    @relation("TaskAssignedTo")
@@ -2393,7 +2395,12 @@ model TeamMessage {
 
   type TeamMessageType
 
+  parentMessageId  String?
+  isEdited         Boolean  @default(false)
+  mentionedUserIds String[] @default([])
+
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -2401,12 +2408,17 @@ model TeamMessage {
 
   receiver User? @relation("TeamMessageReceiver", fields: [receiverId], references: [id])
 
+  parentMessage TeamMessage?  @relation("ThreadReplies", fields: [parentMessageId], references: [id], onDelete: Cascade)
+  threadReplies TeamMessage[] @relation("ThreadReplies")
+
   reactions TeamMessageReaction[]
+  reads     TeamMessageRead[]
 
   @@index([organizationId])
   @@index([senderId])
   @@index([receiverId])
   @@index([channel])
+  @@index([parentMessageId])
   @@index([createdAt])
   @@index([type])
 }
@@ -2427,6 +2439,24 @@ model TeamMessageReaction {
   @@index([messageId])
   @@index([userId])
   @@index([organizationId])
+}
+
+model TeamMessageRead {
+  id             String   @id @default(cuid())
+  messageId      String
+  userId         String
+  organizationId String
+  readAt         DateTime @default(now())
+
+  message      TeamMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+  @@index([userId])
+  @@index([organizationId])
+  @@index([readAt])
 }
 
 model KnowledgeCategory {

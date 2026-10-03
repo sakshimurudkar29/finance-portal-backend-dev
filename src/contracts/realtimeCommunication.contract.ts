@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 /**
- * Socket.IO Real-Time Communication Event Names
+ * Socket.IO Real-Time Communication Event Names (Task 1 & Task 2)
  */
 export const REALTIME_SOCKET_EVENTS = {
-  // Client -> Server
+  // Client -> Server (Task 1)
   MESSAGE_SEND: "message:send",
   MESSAGE_UPDATE: "message:update",
   MESSAGE_DELETE: "message:delete",
@@ -15,10 +15,20 @@ export const REALTIME_SOCKET_EVENTS = {
   REACTION_ADD: "reaction:add",
   REACTION_REMOVE: "reaction:remove",
 
-  // Server -> Authorized Recipients
+  // Server -> Authorized Recipients (Task 1)
   MESSAGE_NEW: "message:new",
   CHANNEL_UPDATED: "channel:updated",
   CONVERSATION_UPDATED: "conversation:updated",
+
+  // Task 2 Live Collaboration Events (Client -> Server & Server -> Client)
+  THREAD_REPLY: "thread:reply",
+  MENTION_NEW: "mention:new",
+  TYPING_START: "typing:start",
+  TYPING_STOP: "typing:stop",
+  PRESENCE_UPDATE: "presence:update",
+  MESSAGE_READ: "message:read",
+  RECOVERY_SYNC: "recovery:sync",
+  MESSAGE_SYNC: "message:sync",
 
   // Generic / Error
   ERROR: "error",
@@ -28,7 +38,7 @@ export type RealtimeSocketEvent =
   (typeof REALTIME_SOCKET_EVENTS)[keyof typeof REALTIME_SOCKET_EVENTS];
 
 /**
- * Payload Schemas
+ * Task 1 Payload Schemas
  */
 
 export const messageSendSchema = z
@@ -41,6 +51,7 @@ export const messageSendSchema = z
       .min(1, "Message content cannot be empty")
       .max(2000, "Message content cannot exceed 2000 characters"),
     clientMessageId: z.string().trim().min(1).max(100).optional(),
+    mentionedUserIds: z.array(z.string().trim().min(1)).optional(),
   })
   .refine(
     (data) => (Boolean(data.receiverId) !== Boolean(data.channel)),
@@ -164,7 +175,137 @@ export interface ReactionBroadcastPayload {
 }
 
 /**
- * Broadcast Event Payloads (Server -> Client)
+ * Task 2 Collaboration Payload Schemas
+ */
+
+// 1. Thread Replies
+export const threadReplySchema = z.object({
+  parentMessageId: z.string().trim().min(1, "parentMessageId is required"),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Content cannot be empty")
+    .max(2000, "Content cannot exceed 2000 characters"),
+  clientMessageId: z.string().trim().min(1).max(100).optional(),
+  mentionedUserIds: z.array(z.string().trim().min(1)).optional(),
+});
+
+export type ThreadReplyPayload = z.infer<typeof threadReplySchema>;
+
+export interface ThreadReplyBroadcastPayload extends MessageNewPayload {
+  parentMessageId: string;
+}
+
+// 2. Mentions
+export const mentionNewSchema = z.object({
+  messageId: z.string().trim().min(1, "messageId is required"),
+  mentionedUserId: z.string().trim().min(1, "mentionedUserId is required"),
+});
+
+export type MentionNewPayload = z.infer<typeof mentionNewSchema>;
+
+export interface MentionBroadcastPayload {
+  messageId: string;
+  parentMessageId?: string | null;
+  organizationId: string;
+  senderId: string;
+  senderName: string;
+  mentionedUserId: string;
+  channel?: string | null;
+  receiverId?: string | null;
+  contentPreview: string;
+  createdAt: Date | string;
+}
+
+// 3. Typing Indicators
+export const typingStartSchema = z
+  .object({
+    channel: z.string().trim().min(1).max(100).optional(),
+    peerUserId: z.string().trim().min(1).max(100).optional(),
+    conversationId: z.string().trim().min(1).max(100).optional(),
+  })
+  .refine(
+    (data) => Boolean(data.channel || data.peerUserId || data.conversationId),
+    { message: "Must provide either channel, peerUserId, or conversationId" }
+  );
+
+export type TypingStartPayload = z.infer<typeof typingStartSchema>;
+
+export const typingStopSchema = typingStartSchema;
+export type TypingStopPayload = z.infer<typeof typingStopSchema>;
+
+export interface TypingBroadcastPayload {
+  userId: string;
+  userName: string;
+  channel?: string | null;
+  peerUserId?: string | null;
+  conversationId?: string | null;
+  isTyping: boolean;
+  timestamp: Date | string;
+}
+
+// 4. Presence
+export const PRESENCE_STATUSES = ["ONLINE", "AWAY", "BUSY", "OFFLINE"] as const;
+export type PresenceStatus = (typeof PRESENCE_STATUSES)[number];
+
+export const presenceUpdateSchema = z.object({
+  status: z.enum(PRESENCE_STATUSES),
+  customStatus: z.string().trim().max(100).optional(),
+});
+
+export type PresenceUpdatePayload = z.infer<typeof presenceUpdateSchema>;
+
+export interface PresenceBroadcastPayload {
+  userId: string;
+  organizationId: string;
+  status: PresenceStatus;
+  customStatus?: string;
+  lastActiveAt: Date | string;
+}
+
+// 5. Message Read State
+export const messageReadSchema = z
+  .object({
+    messageId: z.string().trim().min(1).optional(),
+    messageIds: z.array(z.string().trim().min(1)).optional(),
+    channel: z.string().trim().min(1).max(100).optional(),
+    peerUserId: z.string().trim().min(1).max(100).optional(),
+  })
+  .refine(
+    (data) => Boolean(data.messageId || data.messageIds?.length || data.channel || data.peerUserId),
+    { message: "Must provide messageId, messageIds, channel, or peerUserId" }
+  );
+
+export type MessageReadPayload = z.infer<typeof messageReadSchema>;
+
+export interface MessageReadBroadcastPayload {
+  readerId: string;
+  readerName: string;
+  organizationId: string;
+  messageId?: string;
+  messageIds?: string[];
+  channel?: string | null;
+  receiverId?: string | null;
+  readAt: Date | string;
+}
+
+// 6. Recovery & Sync
+export const recoverySyncSchema = z.object({
+  since: z.union([z.string().trim().min(1), z.date()]),
+  channel: z.string().trim().min(1).max(100).optional(),
+  peerUserId: z.string().trim().min(1).max(100).optional(),
+});
+
+export type RecoverySyncPayload = z.infer<typeof recoverySyncSchema>;
+
+export interface RecoverySyncResponsePayload {
+  messages: MessageNewPayload[];
+  unreadCount: number;
+  syncedAt: Date | string;
+}
+
+/**
+ * Common Broadcast Payloads (Server -> Client)
  */
 
 export interface MessageSenderSummary {
@@ -189,10 +330,16 @@ export interface MessageNewPayload {
   channel?: string | null;
   content: string;
   type: "DIRECT" | "CHANNEL";
+  parentMessageId?: string | null;
+  isEdited?: boolean;
+  mentionedUserIds?: string[];
   createdAt: Date | string;
+  updatedAt?: Date | string;
   clientMessageId?: string;
   sender?: MessageSenderSummary;
   receiver?: MessageRecipientSummary | null;
+  reactions?: Array<{ emoji: string; count: number; users: string[] }>;
+  readBy?: string[];
 }
 
 export interface MessageUpdateBroadcastPayload {
@@ -203,6 +350,8 @@ export interface MessageUpdateBroadcastPayload {
   channel?: string | null;
   content: string;
   type: "DIRECT" | "CHANNEL";
+  parentMessageId?: string | null;
+  isEdited?: boolean;
   createdAt: Date | string;
   updatedAt: Date | string;
   sender?: MessageSenderSummary;

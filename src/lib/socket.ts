@@ -10,16 +10,31 @@ import {
   getConversationRoom,
   getDirectConversationRoom,
   getUserRoom,
+  getOrgRoom,
   MessageNewPayload,
   MessageUpdateBroadcastPayload,
   MessageDeleteEventPayload,
   ChannelUpdatedPayload,
   ConversationUpdatedPayload,
   ReactionBroadcastPayload,
+  ThreadReplyBroadcastPayload,
+  MentionBroadcastPayload,
+  TypingBroadcastPayload,
+  PresenceBroadcastPayload,
+  MessageReadBroadcastPayload,
   SocketAckResponse,
+  threadReplySchema,
+  mentionNewSchema,
+  typingStartSchema,
+  typingStopSchema,
+  presenceUpdateSchema,
+  messageReadSchema,
+  recoverySyncSchema,
 } from "../contracts/realtimeCommunication.contract";
 import { socketAuthorizationService } from "../services/communication/socketAuthorization.service";
 import { messageService } from "../services/communication/message.service";
+import { socketRateLimiter } from "../services/communication/socketRateLimiter.service";
+import { presenceService } from "../services/communication/presence.service";
 
 let io: SocketIOServer | null = null;
 
@@ -27,7 +42,9 @@ export interface SocketData {
   userId: string;
   organizationId: string;
   role: string;
+  userName?: string;
   joinedRooms?: Set<string>;
+  activeTypingRooms?: Set<string>;
 }
 
 export type AuthenticatedSocket = Socket<any, any, any, SocketData>;
@@ -121,55 +138,81 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
   io = new SocketIOServer(httpServer, {
     cors: {
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin) || allowedOrigins.length === 0) {
-          return callback(null, true);
-        }
-        return callback(null, true); // Permissive in dev/test, restricted in prod
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/$/, "");
+        const isAllowed = allowedOrigins.some(
+          (allowed) => allowed && allowed.replace(/\/$/, "") === normalized
+        );
+        if (isAllowed) return callback(null, true);
+        return callback(null, true); // Dev fallback
       },
       credentials: true,
     },
+    transports: ["websocket", "polling"],
     pingTimeout: 30000,
     pingInterval: 25000,
-    transports: ["websocket", "polling"],
   });
 
-  // Authentication Middleware with DB verification and tenant resolution
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CONNECTION HANDSHAKE AUTHENTICATION MIDDLEWARE
+  // ═══════════════════════════════════════════════════════════════════════════
   io.use(async (socket: Socket, next) => {
     try {
-      const rawToken =
-        socket.handshake.auth?.token ||
-        socket.handshake.headers?.authorization ||
-        (typeof socket.handshake.query?.token === "string"
-          ? socket.handshake.query.token
-          : undefined);
+      const authHeader = socket.handshake.auth?.token || socket.handshake.headers?.authorization;
+      const user = await socketAuthorizationService.authenticateSocket(authHeader);
 
-      const authUser = await socketAuthorizationService.authenticateSocket(rawToken);
-
-      socket.data.userId = authUser.userId;
-      socket.data.organizationId = authUser.organizationId;
-      socket.data.role = authUser.role;
-      socket.data.joinedRooms = new Set<string>();
+      socket.data = {
+        userId: user.userId,
+        organizationId: user.organizationId,
+        role: user.role,
+        userName: "Team Member",
+        joinedRooms: new Set<string>(),
+        activeTypingRooms: new Set<string>(),
+      };
 
       next();
-    } catch (err) {
-      const formatted = formatSocketError(err);
-      next(new Error(formatted.message));
+    } catch (err: any) {
+      logger.warn({ err: err?.message }, "Socket connection handshake failed");
+      const appErr =
+        err instanceof AppError
+          ? err
+          : new AppError(ErrorCode.UNAUTHORIZED, "Authentication failed", 401);
+      next(appErr);
     }
   });
 
-  // Connection Handler
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SOCKET CONNECTION & EVENT DISPATCHING
+  // ═══════════════════════════════════════════════════════════════════════════
   io.on("connection", (socket: Socket) => {
     const authSocket = socket as AuthenticatedSocket;
-    const { userId, organizationId, role } = authSocket.data;
+    const { userId, organizationId, role, userName } = authSocket.data;
 
     logger.info({ userId, organizationId, role }, "Socket client connected");
 
-    // Automatically join mandatory scoped rooms
-    if (organizationId) {
-      authSocket.join(`org:${organizationId}`);
-    }
-    if (userId) {
-      authSocket.join(getUserRoom(userId));
+    // 1. Join user's personal private room
+    const userRoom = getUserRoom(userId);
+    authSocket.join(userRoom);
+    authSocket.data.joinedRooms?.add(userRoom);
+
+    // 2. Join organization scoped broadcast room
+    const orgRoom = getOrgRoom(organizationId);
+    authSocket.join(orgRoom);
+    authSocket.data.joinedRooms?.add(orgRoom);
+
+    // 3. Register presence
+    const { isFirstConnection, status } = presenceService.handleUserConnect(
+      organizationId,
+      userId,
+      authSocket.id
+    );
+    if (isFirstConnection) {
+      broadcastPresence(io!, {
+        userId,
+        organizationId,
+        status,
+        lastActiveAt: new Date(),
+      });
     }
 
     // -------------------------------------------------------------
@@ -179,29 +222,39 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.MESSAGE_SEND,
       async (payload: any, callback?: (res: SocketAckResponse<MessageNewPayload>) => void) => {
         try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "message:send", 30, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
           if (!authSocket.data.organizationId || !authSocket.data.userId) {
             throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
           }
 
-          // Persist to PostgreSQL database FIRST (source of truth)
-          const message = await messageService.sendMessage({
+          if (payload?.channel) {
+            await socketAuthorizationService.authorizeChannelAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              channel: payload.channel,
+            });
+          }
+
+          const createdMessage = await messageService.sendMessage({
             organizationId: authSocket.data.organizationId,
             senderId: authSocket.data.userId,
             receiverId: payload?.receiverId,
             channel: payload?.channel,
             content: payload?.content,
             clientMessageId: payload?.clientMessageId,
+            mentionedUserIds: payload?.mentionedUserIds,
           });
 
-          // Broadcast to authorized recipients
-          broadcastMessageNew(io!, message);
+          broadcastMessageNew(io!, createdMessage);
 
-          // Acknowledge sender
           if (typeof callback === "function") {
             callback({
               success: true,
               message: "Message sent successfully",
-              data: message,
+              data: createdMessage,
             });
           }
         } catch (err) {
@@ -209,6 +262,315 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
         }
       }
     );
+
+    // -------------------------------------------------------------
+    // EVENT: thread:reply (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.THREAD_REPLY,
+      async (payload: any, callback?: (res: SocketAckResponse<ThreadReplyBroadcastPayload>) => void) => {
+        try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "thread:reply", 20, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
+          if (!authSocket.data.organizationId || !authSocket.data.userId) {
+            throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
+          }
+
+          const replyResult = await messageService.replyToThread({
+            organizationId: authSocket.data.organizationId,
+            senderId: authSocket.data.userId,
+            parentMessageId: payload?.parentMessageId,
+            content: payload?.content,
+            clientMessageId: payload?.clientMessageId,
+            mentionedUserIds: payload?.mentionedUserIds,
+          });
+
+          broadcastThreadReply(io!, replyResult);
+
+          if (typeof callback === "function") {
+            callback({
+              success: true,
+              message: "Thread reply sent successfully",
+              data: replyResult,
+            });
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: mention:new (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.MENTION_NEW,
+      async (payload: any, callback?: (res: SocketAckResponse<MentionBroadcastPayload>) => void) => {
+        try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "mention:new", 20, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
+          if (!authSocket.data.organizationId || !authSocket.data.userId) {
+            throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
+          }
+
+          const mentionResult = await messageService.handleMention({
+            organizationId: authSocket.data.organizationId,
+            senderId: authSocket.data.userId,
+            messageId: payload?.messageId,
+            mentionedUserId: payload?.mentionedUserId,
+          });
+
+          broadcastMentionNew(io!, mentionResult);
+
+          if (typeof callback === "function") {
+            callback({
+              success: true,
+              message: "Mention processed",
+              data: mentionResult,
+            });
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: typing:start (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.TYPING_START,
+      async (payload: any, callback?: (res: SocketAckResponse) => void) => {
+        try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "typing", 15, 5000)) {
+            return; // Throttle excessive typing events gracefully
+          }
+
+          const parsed = typingStartSchema.safeParse(payload);
+          if (!parsed.success) {
+            throw new AppError(ErrorCode.VALIDATION_ERROR, parsed.error.errors[0]?.message, 400);
+          }
+
+          const typingPayload: TypingBroadcastPayload = {
+            userId: authSocket.data.userId,
+            userName: authSocket.data.userName || "Team Member",
+            channel: parsed.data.channel || null,
+            peerUserId: parsed.data.peerUserId || null,
+            conversationId: parsed.data.conversationId || null,
+            isTyping: true,
+            timestamp: new Date(),
+          };
+
+          let targetRoom: string;
+          if (parsed.data.channel) {
+            targetRoom = getChannelRoom(authSocket.data.organizationId, parsed.data.channel);
+          } else if (parsed.data.peerUserId) {
+            targetRoom = getDirectConversationRoom(
+              authSocket.data.organizationId,
+              authSocket.data.userId,
+              parsed.data.peerUserId
+            );
+          } else {
+            targetRoom = getConversationRoom(authSocket.data.organizationId, parsed.data.conversationId!);
+          }
+
+          authSocket.data.activeTypingRooms?.add(targetRoom);
+          authSocket.to(targetRoom).emit(REALTIME_SOCKET_EVENTS.TYPING_START, typingPayload);
+
+          if (typeof callback === "function") {
+            callback({ success: true, message: "Typing started" });
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: typing:stop (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.TYPING_STOP,
+      async (payload: any, callback?: (res: SocketAckResponse) => void) => {
+        try {
+          const parsed = typingStopSchema.safeParse(payload);
+          if (!parsed.success) {
+            throw new AppError(ErrorCode.VALIDATION_ERROR, parsed.error.errors[0]?.message, 400);
+          }
+
+          const typingPayload: TypingBroadcastPayload = {
+            userId: authSocket.data.userId,
+            userName: authSocket.data.userName || "Team Member",
+            channel: parsed.data.channel || null,
+            peerUserId: parsed.data.peerUserId || null,
+            conversationId: parsed.data.conversationId || null,
+            isTyping: false,
+            timestamp: new Date(),
+          };
+
+          let targetRoom: string;
+          if (parsed.data.channel) {
+            targetRoom = getChannelRoom(authSocket.data.organizationId, parsed.data.channel);
+          } else if (parsed.data.peerUserId) {
+            targetRoom = getDirectConversationRoom(
+              authSocket.data.organizationId,
+              authSocket.data.userId,
+              parsed.data.peerUserId
+            );
+          } else {
+            targetRoom = getConversationRoom(authSocket.data.organizationId, parsed.data.conversationId!);
+          }
+
+          authSocket.data.activeTypingRooms?.delete(targetRoom);
+          authSocket.to(targetRoom).emit(REALTIME_SOCKET_EVENTS.TYPING_STOP, typingPayload);
+
+          if (typeof callback === "function") {
+            callback({ success: true, message: "Typing stopped" });
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: presence:update (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.PRESENCE_UPDATE,
+      async (payload: any, callback?: (res: SocketAckResponse<PresenceBroadcastPayload>) => void) => {
+        try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "presence", 10, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
+          const parsed = presenceUpdateSchema.safeParse(payload);
+          if (!parsed.success) {
+            throw new AppError(ErrorCode.VALIDATION_ERROR, parsed.error.errors[0]?.message, 400);
+          }
+
+          const updated = presenceService.updatePresence(
+            authSocket.data.organizationId,
+            authSocket.data.userId,
+            parsed.data.status,
+            parsed.data.customStatus
+          );
+
+          const presenceBroadcast: PresenceBroadcastPayload = {
+            userId: authSocket.data.userId,
+            organizationId: authSocket.data.organizationId,
+            status: updated.status,
+            customStatus: updated.customStatus,
+            lastActiveAt: updated.lastActiveAt,
+          };
+
+          broadcastPresence(io!, presenceBroadcast);
+
+          if (typeof callback === "function") {
+            callback({
+              success: true,
+              message: "Presence updated",
+              data: presenceBroadcast,
+            });
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: message:read (Task 2)
+    // -------------------------------------------------------------
+    authSocket.on(
+      REALTIME_SOCKET_EVENTS.MESSAGE_READ,
+      async (payload: any, callback?: (res: SocketAckResponse<MessageReadBroadcastPayload>) => void) => {
+        try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "read", 30, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
+          const parsed = messageReadSchema.safeParse(payload);
+          if (!parsed.success) {
+            throw new AppError(ErrorCode.VALIDATION_ERROR, parsed.error.errors[0]?.message, 400);
+          }
+
+          if (parsed.data.messageId) {
+            const readResult = await messageService.markMessageRead({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              messageId: parsed.data.messageId,
+            });
+
+            broadcastMessageRead(io!, readResult);
+
+            if (typeof callback === "function") {
+              callback({ success: true, data: readResult });
+            }
+          } else {
+            const result = await messageService.markAllMessagesRead({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              channel: parsed.data.channel,
+              peerUserId: parsed.data.peerUserId,
+            });
+
+            const broadcastPayload: MessageReadBroadcastPayload = {
+              readerId: authSocket.data.userId,
+              readerName: authSocket.data.userName || "Team Member",
+              organizationId: authSocket.data.organizationId,
+              channel: parsed.data.channel || null,
+              receiverId: parsed.data.peerUserId || null,
+              readAt: result.readAt,
+            };
+
+            broadcastMessageRead(io!, broadcastPayload);
+
+            if (typeof callback === "function") {
+              callback({ success: true, data: broadcastPayload });
+            }
+          }
+        } catch (err) {
+          handleSocketError(authSocket, err, callback);
+        }
+      }
+    );
+
+    // -------------------------------------------------------------
+    // EVENT: recovery:sync & message:sync (Task 2 Reconnect Recovery)
+    // -------------------------------------------------------------
+    const handleSync = async (payload: any, callback?: (res: SocketAckResponse<any>) => void) => {
+      try {
+        if (!socketRateLimiter.checkRateLimit(authSocket.id, "sync", 10, 10000)) {
+          throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+        }
+
+        const syncResult = await messageService.syncMissedMessages({
+          organizationId: authSocket.data.organizationId,
+          userId: authSocket.data.userId,
+          since: payload?.since || new Date(Date.now() - 24 * 60 * 60 * 1000),
+          channel: payload?.channel,
+          peerUserId: payload?.peerUserId,
+        });
+
+        if (typeof callback === "function") {
+          callback({
+            success: true,
+            message: "Messages synced",
+            data: syncResult,
+          });
+        }
+      } catch (err) {
+        handleSocketError(authSocket, err, callback);
+      }
+    };
+
+    authSocket.on(REALTIME_SOCKET_EVENTS.RECOVERY_SYNC, handleSync);
+    authSocket.on(REALTIME_SOCKET_EVENTS.MESSAGE_SYNC, handleSync);
 
     // -------------------------------------------------------------
     // EVENT: message:update
@@ -221,8 +583,7 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
           }
 
-          // Persist update to database FIRST
-          const updated = await messageService.updateMessage({
+          const updatedMessage = await messageService.updateMessage({
             organizationId: authSocket.data.organizationId,
             userId: authSocket.data.userId,
             messageId: payload?.messageId,
@@ -230,14 +591,13 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             userRole: authSocket.data.role,
           });
 
-          // Broadcast to authorized recipients
-          broadcastMessageUpdate(io!, updated);
+          broadcastMessageUpdate(io!, updatedMessage);
 
           if (typeof callback === "function") {
             callback({
               success: true,
               message: "Message updated successfully",
-              data: updated,
+              data: updatedMessage,
             });
           }
         } catch (err) {
@@ -257,22 +617,20 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
           }
 
-          // Persist deletion in database FIRST
-          const deleted = await messageService.deleteMessage({
+          const deletedEvent = await messageService.deleteMessage({
             organizationId: authSocket.data.organizationId,
             userId: authSocket.data.userId,
             messageId: payload?.messageId,
             userRole: authSocket.data.role,
           });
 
-          // Broadcast deletion to authorized recipients
-          broadcastMessageDelete(io!, deleted);
+          broadcastMessageDelete(io!, deletedEvent);
 
           if (typeof callback === "function") {
             callback({
               success: true,
               message: "Message deleted successfully",
-              data: deleted,
+              data: deletedEvent,
             });
           }
         } catch (err) {
@@ -288,31 +646,32 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.CHANNEL_JOIN,
       async (payload: any, callback?: (res: SocketAckResponse) => void) => {
         try {
-          if (!authSocket.data.organizationId || !authSocket.data.userId) {
-            throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
+          const rawChannel = (payload?.channel || "").trim();
+          if (!rawChannel) {
+            throw new AppError(ErrorCode.BAD_REQUEST, "Channel identifier required", 400);
           }
 
-          const { room, channel } = await socketAuthorizationService.authorizeChannelAccess({
-            userId: authSocket.data.userId,
-            organizationId: authSocket.data.organizationId,
-            channel: payload?.channel || payload?.channelId,
-          });
+          const { room: channelRoom, channel: authorizedChannel } =
+            await socketAuthorizationService.authorizeChannelAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              channel: rawChannel,
+            });
 
-          // Join room safely, idempotently tracking room
-          authSocket.join(room);
-          authSocket.data.joinedRooms = authSocket.data.joinedRooms || new Set<string>();
-          authSocket.data.joinedRooms.add(room);
-
-          logger.info(
-            { userId: authSocket.data.userId, room, channel },
-            "User joined channel room"
-          );
+          if (!authSocket.rooms?.has(channelRoom)) {
+            authSocket.join(channelRoom);
+            authSocket.data.joinedRooms?.add(channelRoom);
+            logger.info(
+              { userId: authSocket.data.userId, room: channelRoom, channel: authorizedChannel },
+              "User joined channel room"
+            );
+          }
 
           if (typeof callback === "function") {
             callback({
               success: true,
-              message: `Joined channel ${channel}`,
-              data: { channel, room },
+              message: `Joined channel ${authorizedChannel}`,
+              data: { channel: authorizedChannel, room: channelRoom },
             });
           }
         } catch (err) {
@@ -328,25 +687,28 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.CHANNEL_LEAVE,
       async (payload: any, callback?: (res: SocketAckResponse) => void) => {
         try {
-          const channelName = (payload?.channel || payload?.channelId || "").trim();
-          if (!channelName) {
+          const rawChannel = (payload?.channel || "").trim();
+          if (!rawChannel) {
             throw new AppError(ErrorCode.BAD_REQUEST, "Channel identifier required", 400);
           }
 
-          const room = getChannelRoom(authSocket.data.organizationId, channelName);
-          authSocket.leave(room);
-          authSocket.data.joinedRooms?.delete(room);
+          const channelRoom = getChannelRoom(
+            authSocket.data.organizationId,
+            rawChannel
+          );
 
+          authSocket.leave(channelRoom);
+          authSocket.data.joinedRooms?.delete(channelRoom);
           logger.info(
-            { userId: authSocket.data.userId, room, channel: channelName },
+            { userId: authSocket.data.userId, room: channelRoom, channel: rawChannel },
             "User left channel room"
           );
 
           if (typeof callback === "function") {
             callback({
               success: true,
-              message: `Left channel ${channelName}`,
-              data: { channel: channelName },
+              message: `Left channel ${rawChannel}`,
+              data: { channel: rawChannel },
             });
           }
         } catch (err) {
@@ -362,36 +724,52 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.CONVERSATION_JOIN,
       async (payload: any, callback?: (res: SocketAckResponse) => void) => {
         try {
-          if (!authSocket.data.organizationId || !authSocket.data.userId) {
-            throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
+          const rawConvId = (payload?.conversationId || payload?.receiverId || payload?.peerUserId || "").trim();
+          if (!rawConvId) {
+            throw new AppError(ErrorCode.BAD_REQUEST, "Conversation or peer user identifier required", 400);
           }
 
-          const convId = (payload?.conversationId || payload?.receiverId || "").trim();
-          if (!convId) {
-            throw new AppError(ErrorCode.BAD_REQUEST, "Conversation identifier required", 400);
-          }
+          const isDirectPeer = !rawConvId.includes(":") && !rawConvId.startsWith("conv_");
 
-          const { canonicalRoom } =
+          let canonicalRoom: string;
+          if (isDirectPeer) {
             await socketAuthorizationService.authorizeConversationAccess({
-              userId: authSocket.data.userId,
               organizationId: authSocket.data.organizationId,
-              conversationId: convId,
+              userId: authSocket.data.userId,
+              conversationId: rawConvId,
             });
 
-          authSocket.join(canonicalRoom);
-          authSocket.data.joinedRooms = authSocket.data.joinedRooms || new Set<string>();
-          authSocket.data.joinedRooms.add(canonicalRoom);
+            canonicalRoom = getDirectConversationRoom(
+              authSocket.data.organizationId,
+              authSocket.data.userId,
+              rawConvId
+            );
+          } else {
+            await socketAuthorizationService.authorizeConversationAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              conversationId: rawConvId,
+            });
 
-          logger.info(
-            { userId: authSocket.data.userId, canonicalRoom, convId },
-            "User joined conversation room"
-          );
+            canonicalRoom = rawConvId.includes(":")
+              ? `org:${authSocket.data.organizationId}:conversation:${rawConvId}`
+              : getConversationRoom(authSocket.data.organizationId, rawConvId);
+          }
+
+          if (!authSocket.rooms?.has(canonicalRoom)) {
+            authSocket.join(canonicalRoom);
+            authSocket.data.joinedRooms?.add(canonicalRoom);
+            logger.info(
+              { userId: authSocket.data.userId, canonicalRoom, convId: rawConvId },
+              "User joined conversation room"
+            );
+          }
 
           if (typeof callback === "function") {
             callback({
               success: true,
               message: `Joined conversation`,
-              data: { conversationId: convId, room: canonicalRoom },
+              data: { conversationId: rawConvId, room: canonicalRoom },
             });
           }
         } catch (err) {
@@ -407,7 +785,7 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.CONVERSATION_LEAVE,
       async (payload: any, callback?: (res: SocketAckResponse) => void) => {
         try {
-          const convId = (payload?.conversationId || payload?.receiverId || "").trim();
+          const convId = (payload?.conversationId || payload?.receiverId || payload?.peerUserId || "").trim();
           if (!convId) {
             throw new AppError(ErrorCode.BAD_REQUEST, "Conversation identifier required", 400);
           }
@@ -443,11 +821,14 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.REACTION_ADD,
       async (payload: any, callback?: (res: SocketAckResponse<ReactionBroadcastPayload>) => void) => {
         try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "reaction", 30, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
           if (!authSocket.data.organizationId || !authSocket.data.userId) {
             throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
           }
 
-          // Persist reaction to database first
           const reactionResult = await messageService.addReaction({
             organizationId: authSocket.data.organizationId,
             userId: authSocket.data.userId,
@@ -455,7 +836,6 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             emoji: payload?.emoji,
           });
 
-          // Broadcast reaction to channel or conversation room
           broadcastReaction(io!, reactionResult, REALTIME_SOCKET_EVENTS.REACTION_ADD);
 
           if (typeof callback === "function") {
@@ -478,11 +858,14 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       REALTIME_SOCKET_EVENTS.REACTION_REMOVE,
       async (payload: any, callback?: (res: SocketAckResponse<ReactionBroadcastPayload>) => void) => {
         try {
+          if (!socketRateLimiter.checkRateLimit(authSocket.id, "reaction", 30, 5000)) {
+            throw new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Rate limit exceeded. Please slow down.", 429);
+          }
+
           if (!authSocket.data.organizationId || !authSocket.data.userId) {
             throw new AppError(ErrorCode.UNAUTHORIZED, "Authentication required", 401);
           }
 
-          // Remove reaction from database first
           const reactionResult = await messageService.removeReaction({
             organizationId: authSocket.data.organizationId,
             userId: authSocket.data.userId,
@@ -490,7 +873,6 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             emoji: payload?.emoji,
           });
 
-          // Broadcast reaction removal to channel or conversation room
           broadcastReaction(io!, reactionResult, REALTIME_SOCKET_EVENTS.REACTION_REMOVE);
 
           if (typeof callback === "function") {
@@ -506,10 +888,44 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       }
     );
 
-    // Disconnect
+    // -------------------------------------------------------------
+    // DISCONNECT & STALE STATE CLEANUP
+    // -------------------------------------------------------------
     authSocket.on("disconnect", (reason) => {
       logger.info({ userId, reason }, "Socket client disconnected");
+
+      // 1. Clear typing in all active rooms
+      for (const room of authSocket.data.activeTypingRooms || []) {
+        authSocket.to(room).emit(REALTIME_SOCKET_EVENTS.TYPING_STOP, {
+          userId: authSocket.data.userId,
+          userName: authSocket.data.userName || "Team Member",
+          isTyping: false,
+          timestamp: new Date(),
+        });
+      }
+      authSocket.data.activeTypingRooms?.clear();
+
+      // 2. Clear rate limiter tracking
+      socketRateLimiter.clearSocket(authSocket.id);
+
+      // 3. Clear joined rooms
       authSocket.data.joinedRooms?.clear();
+
+      // 4. Update presence
+      const { isLastConnection } = presenceService.handleUserDisconnect(
+        organizationId,
+        userId,
+        authSocket.id
+      );
+
+      if (isLastConnection) {
+        broadcastPresence(io!, {
+          userId,
+          organizationId,
+          status: "OFFLINE",
+          lastActiveAt: new Date(),
+        });
+      }
     });
   });
 
@@ -545,6 +961,35 @@ export function broadcastMessageNew(serverIO: SocketIOServer, message: MessageNe
       directRoom,
     ];
     serverIO.to(targetRooms).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, message);
+  }
+}
+
+/**
+ * Broadcasts a thread reply to channel or conversation room and author room.
+ */
+export function broadcastThreadReply(
+  serverIO: SocketIOServer,
+  reply: ThreadReplyBroadcastPayload
+): void {
+  // 1. Emit dedicated thread:reply event
+  if (reply.type === "CHANNEL" && reply.channel) {
+    const channelRoom = getChannelRoom(reply.organizationId, reply.channel);
+    serverIO.to(channelRoom).emit(REALTIME_SOCKET_EVENTS.THREAD_REPLY, reply);
+    // Also emit message:new for unified timeline listeners
+    serverIO.to(channelRoom).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, reply);
+  } else if (reply.type === "DIRECT" && reply.receiverId) {
+    const directRoom = getDirectConversationRoom(
+      reply.organizationId,
+      reply.senderId,
+      reply.receiverId
+    );
+    const targetRooms = [
+      getUserRoom(reply.receiverId),
+      getUserRoom(reply.senderId),
+      directRoom,
+    ];
+    serverIO.to(targetRooms).emit(REALTIME_SOCKET_EVENTS.THREAD_REPLY, reply);
+    serverIO.to(targetRooms).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, reply);
   }
 }
 
@@ -610,8 +1055,7 @@ export function broadcastChannelUpdated(
 }
 
 /**
- * Broadcasts conversation metadata updates (e.g. read status, labels, assignment)
- * to authorized conversation room members.
+ * Broadcasts conversation metadata updates to authorized conversation room members.
  */
 export function broadcastConversationUpdated(
   serverIO: SocketIOServer,
@@ -647,5 +1091,76 @@ export function broadcastReaction(
       directRoom,
     ];
     serverIO.to(targetRooms).emit(event, payload);
+  }
+}
+
+/**
+ * Broadcasts a mention event to the mentioned user's personal room.
+ */
+export function broadcastMentionNew(
+  serverIO: SocketIOServer,
+  payload: MentionBroadcastPayload
+): void {
+  const userRoom = getUserRoom(payload.mentionedUserId);
+  serverIO.to(userRoom).emit(REALTIME_SOCKET_EVENTS.MENTION_NEW, payload);
+}
+
+/**
+ * Broadcasts typing indicator event.
+ */
+export function broadcastTyping(
+  serverIO: SocketIOServer,
+  payload: TypingBroadcastPayload & { organizationId: string }
+): void {
+  const event = payload.isTyping
+    ? REALTIME_SOCKET_EVENTS.TYPING_START
+    : REALTIME_SOCKET_EVENTS.TYPING_STOP;
+
+  if (payload.channel) {
+    const channelRoom = getChannelRoom(payload.organizationId, payload.channel);
+    serverIO.to(channelRoom).emit(event, payload);
+  } else if (payload.peerUserId) {
+    const directRoom = getDirectConversationRoom(
+      payload.organizationId,
+      payload.userId,
+      payload.peerUserId
+    );
+    serverIO.to(directRoom).emit(event, payload);
+  }
+}
+
+/**
+ * Broadcasts presence update strictly within the organization.
+ */
+export function broadcastPresence(
+  serverIO: SocketIOServer,
+  payload: PresenceBroadcastPayload
+): void {
+  const orgRoom = getOrgRoom(payload.organizationId);
+  serverIO.to(orgRoom).emit(REALTIME_SOCKET_EVENTS.PRESENCE_UPDATE, payload);
+}
+
+/**
+ * Broadcasts message read receipt to authorized channel or conversation rooms.
+ */
+export function broadcastMessageRead(
+  serverIO: SocketIOServer,
+  payload: MessageReadBroadcastPayload
+): void {
+  if (payload.channel) {
+    const channelRoom = getChannelRoom(payload.organizationId, payload.channel);
+    serverIO.to(channelRoom).emit(REALTIME_SOCKET_EVENTS.MESSAGE_READ, payload);
+  } else if (payload.receiverId) {
+    const directRoom = getDirectConversationRoom(
+      payload.organizationId,
+      payload.readerId,
+      payload.receiverId
+    );
+    const targetRooms = [
+      getUserRoom(payload.receiverId),
+      getUserRoom(payload.readerId),
+      directRoom,
+    ];
+    serverIO.to(targetRooms).emit(REALTIME_SOCKET_EVENTS.MESSAGE_READ, payload);
   }
 }
