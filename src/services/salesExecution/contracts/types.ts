@@ -178,7 +178,21 @@ export const CreateSequenceSchema = z.object({
     .array(
       z.object({
         stepOrder: z.number().int().min(1),
-        stepType: z.enum(["EMAIL", "TASK", "CALL", "WAIT", "LINKEDIN"]),
+        stepType: z.enum([
+          "EMAIL",
+          "SEND_EMAIL",
+          "TASK",
+          "CALL",
+          "CALL_TASK",
+          "WAIT",
+          "WAIT_DELAY",
+          "LINKEDIN",
+          "WHATSAPP",
+          "SEND_WHATSAPP",
+          "WAIT_CONDITION",
+          "BRANCH_CONDITION",
+          "CUSTOM_ACTION",
+        ]),
         delayDays: z.number().int().min(0).default(0),
         delayHours: z.number().int().min(0).default(0),
         templateId: z.string().optional(),

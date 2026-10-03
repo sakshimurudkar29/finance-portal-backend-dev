@@ -5,6 +5,7 @@ export const meetingPrepRequestSchema = z.object({
   dealId: z.string().optional(),
   customerId: z.string().optional(),
   contactId: z.string().optional(),
+  leadId: z.string().optional(),
   meetingTitle: z.string().optional(),
   scheduledStartTime: z.union([z.string(), z.date()]).optional(),
   attendeeEmails: z.array(z.string()).optional(),
