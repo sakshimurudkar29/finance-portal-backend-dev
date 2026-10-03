@@ -40,7 +40,7 @@ export class SequenceEngineService {
           steps: {
             create: sortedSteps.map((step) => ({
               stepOrder: step.stepOrder,
-              stepType: step.stepType,
+              stepType: (step.stepType === "WHATSAPP" ? "SEND_WHATSAPP" : step.stepType) as any,
               name: step.name || null,
               config: step.config as any,
             })),
@@ -61,8 +61,43 @@ export class SequenceEngineService {
         }
       );
 
-      return sequence;
+      return this.formatSequence(sequence);
     });
+  }
+
+  public static readonly STEP_TYPE_LABELS: Record<string, string> = {
+    EMAIL: "Send Email",
+    SEND_EMAIL: "Send Email",
+    CALL: "Phone Call",
+    CALL_TASK: "Phone Call",
+    TASK: "Create Task",
+    WAIT: "Wait Delay",
+    WAIT_DELAY: "Wait Delay",
+    LINKEDIN: "LinkedIn Touchpoint",
+    WHATSAPP: "WhatsApp Message",
+    SEND_WHATSAPP: "WhatsApp Message",
+    WAIT_CONDITION: "Wait for Condition",
+    BRANCH_CONDITION: "Branching Decision",
+    CUSTOM_ACTION: "Custom Action",
+  };
+
+  public static formatSequenceStep(step: any) {
+    if (!step) return step;
+    const typeKey = (step.stepType || "").toUpperCase();
+    return {
+      ...step,
+      stepTypeLabel: this.STEP_TYPE_LABELS[typeKey] || step.stepType,
+    };
+  }
+
+  public static formatSequence(sequence: any) {
+    if (!sequence) return sequence;
+    return {
+      ...sequence,
+      steps: Array.isArray(sequence.steps)
+        ? sequence.steps.map((s: any) => this.formatSequenceStep(s))
+        : sequence.steps,
+    };
   }
 
   /**
@@ -81,7 +116,7 @@ export class SequenceEngineService {
       throw new Error(`Sequence with ID ${sequenceId} not found`);
     }
 
-    return sequence;
+    return this.formatSequence(sequence);
   }
 
   /**
@@ -108,7 +143,10 @@ export class SequenceEngineService {
       prisma.sequence.count({ where }),
     ]);
 
-    return { items, total };
+    return {
+      items: items.map((seq) => this.formatSequence(seq)),
+      total,
+    };
   }
 
   /**
@@ -142,7 +180,7 @@ export class SequenceEngineService {
           data: sortedSteps.map((step) => ({
             sequenceId,
             stepOrder: step.stepOrder,
-            stepType: step.stepType,
+            stepType: (step.stepType === "WHATSAPP" ? "SEND_WHATSAPP" : step.stepType) as any,
             name: step.name || null,
             config: step.config as any,
           })),
@@ -160,7 +198,7 @@ export class SequenceEngineService {
         include: { steps: { orderBy: { stepOrder: "asc" } } },
       });
 
-      return updated;
+      return this.formatSequence(updated);
     });
   }
 
@@ -197,7 +235,7 @@ export class SequenceEngineService {
       { sequenceId, previousStatus: sequence.status, newStatus: status }
     );
 
-    return updated;
+    return this.formatSequence(updated);
   }
 
   /**
