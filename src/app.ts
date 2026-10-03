@@ -335,7 +335,7 @@ app.get("/health/ready", async (_req, res) => {
 
 app.use("/auth", authRouter);
 app.use("/organizations", requireAuth, organizationsRouter);
-app.use("/ingestion", requireAuth, requireOrganization, ingestionRouter);
+app.use("/ingestion", requireAuth, requireOrganization, requireRole(["ADMIN", "DEVELOPER"]), ingestionRouter);
 app.use("/analytics", requireAuth, requireOrganization, analyticsRouter);
 app.use("/recommendations", requireAuth, requireOrganization, recommendationRouter);
 app.use(
