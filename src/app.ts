@@ -356,11 +356,13 @@ app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
 app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer360AiRouter);
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
-app.use("/api/agents", agentsRouter);
-app.use("/api/tools", toolsRouter);
-app.use("/api/approvals", approvalsRouter);
-app.use("/api/agent-ledger", ledgerRouter);
-app.use("/api/agent-memory", memoryRouter);
+const adminRoleMiddleware = requireRole(["ADMIN", "DEVELOPER"]);
+
+app.use("/api/agents", requireAuth, requireOrganization, adminRoleMiddleware, agentsRouter);
+app.use("/api/tools", requireAuth, requireOrganization, adminRoleMiddleware, toolsRouter);
+app.use("/api/approvals", requireAuth, requireOrganization, adminRoleMiddleware, approvalsRouter);
+app.use("/api/agent-ledger", requireAuth, requireOrganization, adminRoleMiddleware, ledgerRouter);
+app.use("/api/agent-memory", requireAuth, requireOrganization, adminRoleMiddleware, memoryRouter);
 
 // app.use("/internal/customer-resolution", requireAuth, requireOrganization, customerResolutionRouter);
 app.use("/api/customers", requireAuth, requireOrganization, customerGraphRouter);
