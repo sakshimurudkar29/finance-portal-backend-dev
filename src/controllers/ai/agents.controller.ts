@@ -176,11 +176,20 @@ export class AgentsController {
     try {
       const { id } = req.params;
       const versions = await AgentRegistryService.listAgentVersions(id);
+      
+      const role = req.user?.role;
+      const isAuthorized = role === 'ADMIN' || role === 'DEVELOPER';
+
+      const data = versions.map((v: any) => {
+        if (isAuthorized) return v;
+        const { modelPolicy, memoryPolicy, allowedTools, dataScope, ...safeMetadata } = v;
+        return safeMetadata;
+      });
 
       return res.status(200).json({
         success: true,
-        count: versions.length,
-        data: versions,
+        count: data.length,
+        data: data,
       });
     } catch (err) {
       return next(err);
@@ -221,6 +230,10 @@ export class AgentsController {
         organizationId,
         userId,
       });
+
+      if (!result) {
+        throw new AppError(ErrorCode.NOT_FOUND, `Execution action '${action}' not mapped or returned undefined.`, 404);
+      }
 
       const statusCode = result.status === 'BLOCKED' ? 403 : 200;
 
