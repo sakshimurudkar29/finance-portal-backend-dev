@@ -378,7 +378,7 @@ app.use("/internal/ai/customer360", requireAuth, requireOrganization, customer36
 app.use("/internal/ai/crm-update-proposals", requireAuth, requireOrganization, aiProposalsRouter);
 const adminRoleMiddleware = requireRole(["ADMIN", "DEVELOPER"]);
 
-app.use("/api/agents", requireAuth, requireOrganization, adminRoleMiddleware, agentsRouter);
+app.use("/api/agents", requireAuth, requireOrganization, agentsRouter);
 app.use("/api/tools", requireAuth, requireOrganization, adminRoleMiddleware, toolsRouter);
 app.use("/api/approvals", requireAuth, requireOrganization, adminRoleMiddleware, approvalsRouter);
 app.use("/api/agent-ledger", requireAuth, requireOrganization, adminRoleMiddleware, ledgerRouter);
