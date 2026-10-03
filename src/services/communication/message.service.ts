@@ -1,6 +1,9 @@
 import { MessageType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { logger } from "../../shared/logger";
 import { AppError, ErrorCode } from "../../shared/error";
+import { CommunicationUser, communicationAuth } from "./communicationAuth.service";
+import { createNotification } from "../notification.service";
 import {
   messageSendSchema,
   messageUpdateSchema,
@@ -21,6 +24,24 @@ import {
   RecoverySyncResponsePayload,
 } from "../../contracts/realtimeCommunication.contract";
 
+
+const communicationMessageInclude = {
+  sender: { select: { id: true, name: true, email: true, avatarUrl: true } },
+  attachments: {
+    include: { file: true },
+  },
+} satisfies Prisma.MessageInclude;
+
+const communicationMessageResourceSelect = {
+  id: true,
+  organizationId: true,
+  senderId: true,
+  channelId: true,
+  conversationId: true,
+  deletedAt: true,
+} satisfies Prisma.MessageSelect;
+
+
 export class MessageService {
   public async sendMessage(
     user: CommunicationUser,
@@ -39,6 +60,7 @@ export class MessageService {
     channel?: string;
     content: string;
     clientMessageId?: string;
+    mentionedUserIds?: string[];
   }): Promise<MessageNewPayload>;
   public async sendMessage(
     first: CommunicationUser | {
