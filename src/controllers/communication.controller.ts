@@ -18,6 +18,10 @@ import {
   addConversationMemberSchema,
   conversationIdParamsSchema,
   createGroupConversationSchema,
+  reactionBodySchema,
+  reactionParamsSchema,
+  replyListQuerySchema,
+  replyMessageSchema,
 } from "../validators/communication.validator";
 
 const currentUser = (req: Request) => req.user!;
@@ -188,6 +192,16 @@ export async function sendCommunicationMessage(req: Request, res: Response, next
   }
 }
 
+export async function sendCommunicationReply(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId } = messageIdParamsSchema.parse(req.params);
+    const input = replyMessageSchema.parse(req.body);
+    return res.status(201).json(await messageService.sendReply(currentUser(req), messageId, input));
+  } catch (error) {
+    return next(error);
+  }
+}
+
 export async function listCommunicationMessages(req: Request, res: Response, next: NextFunction) {
   try {
     const query = messageListQuerySchema.parse(req.query);
@@ -200,8 +214,36 @@ export async function listCommunicationMessages(req: Request, res: Response, nex
 export async function editCommunicationMessage(req: Request, res: Response, next: NextFunction) {
   try {
     const { messageId } = messageIdParamsSchema.parse(req.params);
-    const { content } = editMessageSchema.parse(req.body);
-    return res.json(await messageService.editMessage(currentUser(req), messageId, content));
+    const { content, mentions } = editMessageSchema.parse(req.body);
+    return res.json(await messageService.editMessage(currentUser(req), messageId, content, mentions));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function listCommunicationReplies(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId } = messageIdParamsSchema.parse(req.params);
+    return res.json(await messageService.listReplies(currentUser(req), messageId, replyListQuerySchema.parse(req.query)));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function addCommunicationReaction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId } = messageIdParamsSchema.parse(req.params);
+    const { emoji } = reactionBodySchema.parse(req.body);
+    return res.json(await messageService.addCommunicationReaction(currentUser(req), messageId, emoji));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function removeCommunicationReaction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId, emoji } = reactionParamsSchema.parse(req.params);
+    return res.json(await messageService.removeCommunicationReaction(currentUser(req), messageId, emoji));
   } catch (error) {
     return next(error);
   }

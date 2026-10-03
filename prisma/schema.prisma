@@ -125,6 +125,17 @@ enum MentionType {
   HERE
 }
 
+enum MessageLinkTargetType {
+  TASK
+  LEAD
+  DEAL
+  CONTACT
+  COMPANY
+  MEETING
+  PROJECT
+  DOCUMENT
+}
+
 enum ActivityEntityType {
   LEAD
   DEAL
@@ -307,6 +318,7 @@ model Organization {
   conversationMembers         ConversationMember[]
   messageReactions            MessageReaction[]
   messageMentions             MessageMention[]
+  messageLinks                MessageLink[]
   messageAttachments          MessageAttachment[]
   messageReadStates           MessageReadState[]
   pinnedMessages              PinnedMessage[]
@@ -507,6 +519,7 @@ model User {
   sentMessages                   Message[]                 @relation("MessageSender")
   messageReactions               MessageReaction[]
   messageMentions                MessageMention[]
+  createdMessageLinks            MessageLink[]              @relation("MessageLinkCreatedBy")
   uploadedMessageAttachments     MessageAttachment[]      @relation("MessageAttachmentUploadedBy")
   messageReadStates              MessageReadState[]
   pinnedMessages                 PinnedMessage[]
@@ -2538,6 +2551,7 @@ model Message {
   replies        Message[]           @relation("MessageThread")
   reactions      MessageReaction[]
   mentions       MessageMention[]
+  links          MessageLink[]
   attachments    MessageAttachment[]
   pinnedMessages PinnedMessage[]
   savedMessages  SavedMessage[]
@@ -2581,6 +2595,24 @@ model MessageMention {
   @@unique([messageId, userId, mentionType])
   @@index([organizationId, messageId])
   @@index([organizationId, userId])
+}
+
+model MessageLink {
+  id             String                @id @default(cuid())
+  organizationId String
+  messageId      String
+  targetType     MessageLinkTargetType
+  targetId       String
+  createdById    String
+  createdAt      DateTime              @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message      Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("MessageLinkCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([messageId, targetType, targetId])
+  @@index([organizationId, targetType, targetId])
+  @@index([messageId])
 }
 
 model MessageAttachment {

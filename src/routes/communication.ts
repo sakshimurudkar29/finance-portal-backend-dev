@@ -25,6 +25,10 @@ import {
   addConversationMember,
   updateConversationMember,
   removeConversationMember,
+  listCommunicationReplies,
+  sendCommunicationReply,
+  addCommunicationReaction,
+  removeCommunicationReaction,
 } from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
@@ -48,6 +52,11 @@ communicationRouter.patch("/conversations/:id/members/:userId", updateConversati
 communicationRouter.delete("/conversations/:id/members/:userId", removeConversationMember);
 communicationRouter.post("/messages", sendCommunicationMessage);
 communicationRouter.get("/messages", listCommunicationMessages);
+communicationRouter.get("/messages/:messageId/replies", listCommunicationReplies);
+communicationRouter.post("/messages/:messageId/replies", sendCommunicationReply);
+communicationRouter.put("/messages/:messageId/reactions", addCommunicationReaction);
+communicationRouter.post("/messages/:messageId/reactions", addCommunicationReaction);
+communicationRouter.delete("/messages/:messageId/reactions/:emoji", removeCommunicationReaction);
 communicationRouter.patch("/messages/:messageId", editCommunicationMessage);
 communicationRouter.delete("/messages/:messageId", deleteCommunicationMessage);
 
