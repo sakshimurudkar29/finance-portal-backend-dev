@@ -133,6 +133,41 @@ export class SequenceEngineService {
     return this.getSequence(organizationId, sequence.id);
   }
 
+  public static readonly STEP_TYPE_LABELS: Record<string, string> = {
+    EMAIL: "Send Email",
+    SEND_EMAIL: "Send Email",
+    CALL: "Phone Call",
+    CALL_TASK: "Phone Call",
+    TASK: "Create Task",
+    WAIT: "Wait Delay",
+    WAIT_DELAY: "Wait Delay",
+    LINKEDIN: "LinkedIn Touchpoint",
+    WHATSAPP: "WhatsApp Message",
+    SEND_WHATSAPP: "WhatsApp Message",
+    WAIT_CONDITION: "Wait for Condition",
+    BRANCH_CONDITION: "Branching Decision",
+    CUSTOM_ACTION: "Custom Action",
+  };
+
+  public static formatSequenceStep(step: any) {
+    if (!step) return step;
+    const typeKey = (step.stepType || "").toUpperCase();
+    return {
+      ...step,
+      stepTypeLabel: this.STEP_TYPE_LABELS[typeKey] || step.stepType,
+    };
+  }
+
+  public static formatSequence(sequence: any) {
+    if (!sequence) return sequence;
+    return {
+      ...sequence,
+      steps: Array.isArray(sequence.steps)
+        ? sequence.steps.map((s: any) => this.formatSequenceStep(s))
+        : sequence.steps,
+    };
+  }
+
   /**
    * Get sequence by ID with steps
    */
@@ -149,14 +184,14 @@ export class SequenceEngineService {
       throw AppError.notFound(`Sequence ${sequenceId} not found`);
     }
 
-    return sequence;
+    return SequenceEngineService.formatSequence(sequence);
   }
 
   /**
    * List sequences in organization
    */
   public async listSequences(organizationId: string) {
-    return prisma.salesSequence.findMany({
+    const sequences = await prisma.salesSequence.findMany({
       where: { organizationId },
       include: {
         steps: { orderBy: { stepOrder: "asc" } },
@@ -164,6 +199,8 @@ export class SequenceEngineService {
       },
       orderBy: { createdAt: "desc" },
     });
+
+    return sequences.map((seq) => SequenceEngineService.formatSequence(seq));
   }
 
   /**

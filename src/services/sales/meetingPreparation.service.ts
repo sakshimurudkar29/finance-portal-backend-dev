@@ -27,6 +27,9 @@ export class MeetingPreparationService {
     let dealId = rawDealId;
     let customerId = rawCustomerId;
     let contactId = rawContactId;
+    let leadId = options.leadId;
+    let leadRecord: any = null;
+    let dealRecord: any = null;
     let meetingTitle = options.meetingTitle || "Sales Strategy Discussion";
     let scheduledStartTime = options.scheduledStartTime ? new Date(options.scheduledStartTime) : undefined;
     let meetingAttendees: string[] = options.attendeeEmails || [];
@@ -37,6 +40,7 @@ export class MeetingPreparationService {
         where: { id: meetingId, organizationId },
         include: {
           meetingAttendees: true,
+          lead: true,
         },
       });
 
@@ -45,15 +49,41 @@ export class MeetingPreparationService {
         scheduledStartTime = meeting.startTime;
         if (!dealId && meeting.dealId) dealId = meeting.dealId;
         if (!contactId && meeting.contactId) contactId = meeting.contactId;
+        if (!leadId && meeting.leadId) leadId = meeting.leadId;
+        if (meeting.lead) leadRecord = meeting.lead;
         if (meeting.meetingAttendees && meeting.meetingAttendees.length > 0) {
           const attendeeEmails = meeting.meetingAttendees.map((a: any) => a.email);
           meetingAttendees = Array.from(new Set([...meetingAttendees, ...attendeeEmails]));
         }
+      } else {
+        // Fallback: The passed ID might be a leadId or dealId from the sales UI
+        const maybeLead = await tx.lead.findFirst({
+          where: { id: meetingId, organizationId },
+        });
+        if (maybeLead) {
+          leadId = maybeLead.id;
+          leadRecord = maybeLead;
+          meetingTitle = `Sales Strategy: ${maybeLead.name || maybeLead.company || "Prospective Client"}`;
+        } else {
+          const maybeDeal = await tx.deal.findFirst({
+            where: { id: meetingId, organizationId },
+          });
+          if (maybeDeal) {
+            dealId = maybeDeal.id;
+            dealRecord = maybeDeal;
+            meetingTitle = `Deal Review: ${maybeDeal.name}`;
+          }
+        }
       }
     }
 
+    if (leadId && !leadRecord) {
+      leadRecord = await tx.lead.findFirst({
+        where: { id: leadId, organizationId },
+      });
+    }
+
     // 2. Hydrate from Deal if dealId provided
-    let dealRecord: any = null;
     if (dealId) {
       dealRecord = await tx.deal.findFirst({
         where: { id: dealId, organizationId },
@@ -97,6 +127,14 @@ export class MeetingPreparationService {
         companyRecord = contactRecord.company;
       }
     }
+    if (!companyRecord && leadRecord?.company) {
+      companyRecord = {
+        id: `lead-org-${leadRecord.id}`,
+        name: leadRecord.company,
+        industry: null,
+        website: null,
+      };
+    }
 
     // 5. Gather Recent Activities (captured activities, emails, calls, meetings)
     const recentActivitiesRaw = await tx.capturedActivity.findMany({
@@ -106,6 +144,7 @@ export class MeetingPreparationService {
           ...(customerId ? [{ customerId }] : []),
           ...(dealId ? [{ dealId }] : []),
           ...(contactId ? [{ contactId }] : []),
+          ...(leadId ? [{ leadId }] : []),
         ],
       },
       orderBy: { occurredAt: "desc" },
@@ -204,6 +243,14 @@ export class MeetingPreparationService {
         phone: contactRecord.phone || undefined,
       });
     }
+    if (leadRecord && stakeholders.length === 0) {
+      stakeholders.push({
+        name: leadRecord.name,
+        role: leadRecord.title || "Prospective Lead",
+        email: leadRecord.email || undefined,
+        phone: leadRecord.phone || undefined,
+      });
+    }
     for (const email of meetingAttendees) {
       if (!stakeholders.some((s) => s.email === email)) {
         stakeholders.push({
@@ -268,6 +315,15 @@ export class MeetingPreparationService {
       meetingContext: {
         title: meetingTitle,
         scheduledStartTime,
+        lead: leadRecord
+          ? {
+              id: leadRecord.id,
+              name: leadRecord.name,
+              company: leadRecord.company,
+              email: leadRecord.email,
+              status: leadRecord.status,
+            }
+          : null,
         account: companyRecord
           ? {
               id: companyRecord.id,

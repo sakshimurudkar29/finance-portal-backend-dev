@@ -3,6 +3,7 @@ export interface MeetingPrepRequest {
   dealId?: string;
   customerId?: string;
   contactId?: string;
+  leadId?: string;
   meetingTitle?: string;
   scheduledStartTime?: string | Date;
   attendeeEmails?: string[];
@@ -12,6 +13,7 @@ export interface MeetingPrepResponse {
   meetingContext: {
     title?: string;
     scheduledStartTime?: Date;
+    lead?: { id: string; name: string; company?: string | null; email?: string | null; status?: string | null } | null;
     account?: { id: string; name: string; industry?: string | null; website?: string | null } | null;
     customer?: { id: string; name: string; email?: string | null; phone?: string | null; lifecycleState?: string | null } | null;
     deal?: { id: string; name: string; stage: string; amount: number; currency: string; closeDate?: Date | null } | null;

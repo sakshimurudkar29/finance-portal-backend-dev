@@ -7,6 +7,7 @@ import { getActiveProvider } from "../services/aiProviderService";
 import { communicationIntelligenceService } from "../services/ai/communicationIntelligence.service";
 import { apiRateLimiter } from "../middleware/rateLimit";
 import { getActivityTimeline } from "../services/activityTimeline.service";
+import { sanitizeActivityMessage } from "../services/timeline.mapper";
 
 export const crmRouter = Router();
 
@@ -670,7 +671,12 @@ crmRouter.get("/activity/:leadId", async (req, res, next) => {
       take: 20,
     });
 
-    return res.status(200).json({ success: true, data: activities });
+    const sanitized = activities.map((a) => ({
+      ...a,
+      message: sanitizeActivityMessage(a.message),
+    }));
+
+    return res.status(200).json({ success: true, data: sanitized });
   } catch (err) {
     return next(err);
   }

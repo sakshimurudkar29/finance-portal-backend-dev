@@ -6,6 +6,7 @@ import { MetricBaselineComparison } from "./ai/dashboardAnomalyService";
 import { computeRevenueDrivers, computeConversionScores } from "./analyticsService";
 import { getModules, getVisibleModules } from "./rbac/rbac.service";
 import { getVisibleDashboards } from "./rbac/dashboardPermission.service";
+import { sanitizeActivityMessage } from "./timeline.mapper";
 
 export async function fetchOvernightDashboardContext(user: AuthPayload, days: number = 1): Promise<OvernightDashboardContext> {
   const organizationId = user.organizationId || "";
@@ -1020,6 +1021,7 @@ export async function fetchDashboardActivityFeed(
   return {
     data: activities.map((act) => ({
       ...act,
+      message: sanitizeActivityMessage(act.message),
       deepLink: buildEntityDeepLink(act.entityType, act.entityId),
     })),
     pagination: {
@@ -1443,6 +1445,7 @@ export async function fetchDashboardHubOverview(user: AuthPayload) {
     attentionRequired: attentionData,
     recentActivity: recentActivities.map((act) => ({
       ...act,
+      message: sanitizeActivityMessage(act.message),
       deepLink: buildEntityDeepLink(act.entityType, act.entityId),
     })),
     unreadNotifications: unreadNotifications.map((n) => ({
