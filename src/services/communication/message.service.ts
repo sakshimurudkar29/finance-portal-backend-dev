@@ -1,6 +1,6 @@
+import { MessageType, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError, ErrorCode } from "../../shared/error";
-import { logger } from "../../shared/logger";
 import {
   messageSendSchema,
   messageUpdateSchema,
@@ -20,14 +20,217 @@ import {
   MessageReadBroadcastPayload,
   RecoverySyncResponsePayload,
 } from "../../contracts/realtimeCommunication.contract";
-import { createNotification } from "../notification.service";
 
 export class MessageService {
+  public async sendMessage(
+    user: CommunicationUser,
+    input: {
+      channelId?: string;
+      conversationId?: string;
+      content: string;
+      type?: "TEXT" | "SYSTEM";
+      attachments?: string[];
+    }
+  ): Promise<Prisma.MessageGetPayload<{ include: typeof communicationMessageInclude }>>;
+  public async sendMessage(params: {
+    organizationId: string;
+    senderId: string;
+    receiverId?: string;
+    channel?: string;
+    content: string;
+    clientMessageId?: string;
+  }): Promise<MessageNewPayload>;
+  public async sendMessage(
+    first: CommunicationUser | {
+      organizationId: string;
+      senderId: string;
+      receiverId?: string;
+      channel?: string;
+      content: string;
+      clientMessageId?: string;
+    },
+    input?: {
+      channelId?: string;
+      conversationId?: string;
+      content: string;
+      type?: "TEXT" | "SYSTEM";
+      attachments?: string[];
+    }
+  ) {
+    if ("userId" in first) {
+      return this.sendCommunicationMessage(first, input!);
+    }
+    return this.sendLegacyMessage(first);
+  }
+
+  private async sendCommunicationMessage(
+    user: CommunicationUser,
+    input: {
+      channelId?: string;
+      conversationId?: string;
+      content: string;
+      type?: "TEXT" | "SYSTEM";
+      attachments?: string[];
+    }
+  ) {
+    const organizationId = await communicationAuth.assertOrganization(user);
+    if (Boolean(input.channelId) === Boolean(input.conversationId)) {
+      throw AppError.badRequest("Exactly one of channelId or conversationId is required.");
+    }
+    if (input.channelId) {
+      await communicationAuth.assertChannelAccess(user, input.channelId, { requireWritable: true });
+    } else {
+      await communicationAuth.assertConversationMember(user, input.conversationId!);
+    }
+
+    if (input.attachments?.length) {
+      const files = await prisma.fileUpload.findMany({
+        where: { id: { in: input.attachments }, organizationId },
+        select: { id: true },
+      });
+      if (files.length !== input.attachments.length) {
+        throw AppError.badRequest("All attachments must belong to your organization.");
+      }
+    }
+
+    const message = await prisma.message.create({
+      data: {
+        organizationId,
+        senderId: user.userId,
+        channelId: input.channelId,
+        conversationId: input.conversationId,
+        content: input.content,
+        type: (input.type ?? "TEXT") as MessageType,
+        attachments: input.attachments?.length
+          ? {
+              create: input.attachments.map((fileId) => ({
+                organizationId,
+                fileId,
+                uploadedById: user.userId,
+              })),
+            }
+          : undefined,
+      },
+      include: communicationMessageInclude,
+    });
+    return message;
+  }
+
+  public async listMessages(
+    user: CommunicationUser,
+    input: {
+      channelId?: string;
+      conversationId?: string;
+      limit?: number;
+      cursor?: string;
+    }
+  ) {
+    const organizationId = await communicationAuth.assertOrganization(user);
+    if (Boolean(input.channelId) === Boolean(input.conversationId)) {
+      throw AppError.badRequest("Exactly one of channelId or conversationId is required.");
+    }
+    if (input.channelId) {
+      await communicationAuth.assertChannelAccess(user, input.channelId);
+    } else {
+      await communicationAuth.assertConversationMember(user, input.conversationId!);
+    }
+
+    let cursorFilter: Prisma.MessageWhereInput = {};
+    if (input.cursor) {
+      const cursorMessage = await prisma.message.findFirst({
+        where: {
+          id: input.cursor,
+          organizationId,
+          ...(input.channelId ? { channelId: input.channelId } : { conversationId: input.conversationId }),
+        },
+        select: { createdAt: true, id: true },
+      });
+      if (!cursorMessage) {
+        throw AppError.notFound("Message cursor not found.");
+      }
+      cursorFilter = {
+        OR: [
+          { createdAt: { lt: cursorMessage.createdAt } },
+          { createdAt: cursorMessage.createdAt, id: { lt: cursorMessage.id } },
+        ],
+      };
+    }
+
+    const messages = await prisma.message.findMany({
+      where: {
+        organizationId,
+        deletedAt: null,
+        ...(input.channelId ? { channelId: input.channelId } : { conversationId: input.conversationId }),
+        ...cursorFilter,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: input.limit ?? 50,
+      include: communicationMessageInclude,
+    });
+
+    return { data: messages.reverse(), nextCursor: messages.length ? messages[0].id : null };
+  }
+
+  public async editMessage(user: CommunicationUser, messageId: string, content: string) {
+    const message = await prisma.message.findFirst({
+      where: { id: messageId, organizationId: user.organizationId ?? undefined },
+      select: communicationMessageResourceSelect,
+    });
+    if (!message) {
+      throw AppError.notFound("Message not found.");
+    }
+    await communicationAuth.assertCanModifyMessage(user, message, "edit");
+    return prisma.message.update({
+      where: { id: message.id },
+      data: { content, editedAt: new Date() },
+      include: communicationMessageInclude,
+    });
+  }
+
+  public async deleteMessage(user: CommunicationUser, messageId: string): Promise<unknown>;
+  public async deleteMessage(params: {
+    organizationId: string;
+    userId: string;
+    messageId: string;
+    userRole?: string;
+  }): Promise<MessageDeleteEventPayload>;
+  public async deleteMessage(
+    first: CommunicationUser | {
+      organizationId: string;
+      userId: string;
+      messageId: string;
+      userRole?: string;
+    },
+    messageId?: string
+  ) {
+    if ("userId" in first && messageId) {
+      const message = await prisma.message.findFirst({
+        where: { id: messageId, organizationId: first.organizationId ?? undefined },
+        select: communicationMessageResourceSelect,
+      });
+      if (!message) {
+        throw AppError.notFound("Message not found.");
+      }
+      await communicationAuth.assertCanModifyMessage(first, message, "delete");
+      return prisma.message.update({
+        where: { id: message.id },
+        data: { deletedAt: new Date() },
+        include: communicationMessageInclude,
+      });
+    }
+    return this.deleteLegacyMessage(first as {
+      organizationId: string;
+      userId: string;
+      messageId: string;
+      userRole?: string;
+    });
+  }
+
   /**
    * Persists a newly sent message in PostgreSQL using Prisma.
    * Guarantees tenant isolation, recipient validation, and triggers notifications.
    */
-  public async sendMessage(params: {
+  private async sendLegacyMessage(params: {
     organizationId: string;
     senderId: string;
     receiverId?: string;
@@ -1136,7 +1339,7 @@ export class MessageService {
   /**
    * Deletes an existing message after verifying ownership and tenant boundary.
    */
-  public async deleteMessage(params: {
+  private async deleteLegacyMessage(params: {
     organizationId: string;
     userId: string;
     messageId: string;
