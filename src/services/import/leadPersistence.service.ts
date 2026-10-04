@@ -76,8 +76,8 @@ function buildLeadCreateInput(
         }
       : undefined,
 
-    customFields: lead.customFields ? lead.customFields : undefined,
-  };
+    ...(lead.customFields ? { customFields: lead.customFields as Prisma.InputJsonValue } : {}),
+  } as Prisma.LeadCreateInput;
 }
 
 /**
