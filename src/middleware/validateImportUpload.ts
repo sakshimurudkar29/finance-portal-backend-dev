@@ -10,7 +10,7 @@ export function validateImportUpload(
   if (!req.file) {
     return next(
       AppError.badRequest(
-        "CSV file is required."
+        "Spreadsheet file (CSV, XLSX, or XLS) is required."
       )
     );
   }

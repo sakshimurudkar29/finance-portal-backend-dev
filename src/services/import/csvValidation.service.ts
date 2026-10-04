@@ -1,26 +1,20 @@
 import { LeadStatus } from "@prisma/client";
 
 import { AppError } from "../../shared/error";
-
+import { parseSpreadsheet, LeadCSVRow } from "../../utils/readCsv";
+import { normalizeRow, NormalizedLeadRow } from "../../utils/leadImportHelper";
 import {
-  parseCSV,
-  LeadCSVRow,
-} from "../../utils/readCsv";
-
-import {
-  normalizeRow,
-  NormalizedLeadRow,
-} from "../../utils/leadImportHelper";
-
+  normalizeImportEmail,
+  normalizeImportPhone,
+  normalizeImportStatus,
+} from "../../config/leadImportSchema";
 import { createLeadSchema } from "../../validators/lead.validator";
-
 import {
   CsvValidationResult,
   FailedImportRow,
   LeadImportData,
   ValidatedLeadRow,
 } from "./types";
-
 import { prisma } from "../../lib/prisma";
 
 /**
@@ -29,31 +23,7 @@ import { prisma } from "../../lib/prisma";
 const MAX_IMPORT_ROWS = 5000;
 
 /**
- * Convert arbitrary status into a valid LeadStatus.
- */
-function normalizeStatus(
-  status?: string
-): LeadStatus {
-  if (!status) {
-    return LeadStatus.NEW;
-  }
-
-  const value = status
-    .trim()
-    .toUpperCase();
-
-  return Object.values(LeadStatus).includes(
-    value as LeadStatus
-  )
-    ? (value as LeadStatus)
-    : LeadStatus.NEW;
-}
-
-/**
- * Parse uploaded CSV.
- *
- * Parsing only.
- * No business validation.
+ * Parse uploaded spreadsheet file (CSV, XLSX, or XLS).
  */
 export async function parseImportFile(
   file: Express.Multer.File
@@ -61,11 +31,15 @@ export async function parseImportFile(
   rows: LeadCSVRow[];
   normalizedRows: NormalizedLeadRow[];
 }> {
-  const rows = await parseCSV(file.buffer);
+  const rows = await parseSpreadsheet(
+    file.buffer,
+    file.originalname,
+    file.mimetype
+  );
 
   if (rows.length === 0) {
     throw AppError.badRequest(
-      "CSV file is empty."
+      "Spreadsheet file is empty or contains no data rows."
     );
   }
 
@@ -86,13 +60,9 @@ export async function parseImportFile(
  */
 interface ValidationContext {
   assignees: Set<string>;
-
   existingEmails: Set<string>;
-
   existingPhones: Set<string>;
-
   csvEmails: Set<string>;
-
   csvPhones: Set<string>;
 }
 
@@ -103,93 +73,76 @@ async function buildValidationContext(
   organizationId: string,
   rows: NormalizedLeadRow[]
 ): Promise<ValidationContext> {
-  const emails = rows
+  const rawEmails = rows
     .map((row) => row.email)
-    .filter(
-      (value): value is string =>
-        Boolean(value)
-    );
+    .filter((value): value is string => Boolean(value));
 
-  const phones = rows
+  const normalizedEmails = rawEmails.map((e) => e.toLowerCase());
+
+  const rawPhones = rows
     .map((row) => row.phone)
-    .filter(
-      (value): value is string =>
-        Boolean(value)
-    );
+    .filter((value): value is string => Boolean(value));
 
-  const [users, leads] =
-    await Promise.all([
-      prisma.user.findMany({
-        where: {
-          organizationId,
-        },
-        select: {
-          id: true,
-        },
-      }),
+  const normalizedPhones = rawPhones.map(
+    (p) => normalizeImportPhone(p) ?? p
+  );
 
-      prisma.lead.findMany({
-        where: {
-          organizationId,
+  // Search using both variations to ensure matches across un-migrated or mixed case DB records
+  const emailSearchList = Array.from(new Set([...rawEmails, ...normalizedEmails]));
+  const phoneSearchList = Array.from(new Set([...rawPhones, ...normalizedPhones]));
 
-          OR: [
-            {
-              email: {
-                in: emails,
-              },
-            },
-            {
-              phone: {
-                in: phones,
-              },
-            },
-          ],
-        },
+  const orConditions: any[] = [];
+  if (emailSearchList.length > 0) {
+    orConditions.push({ email: { in: emailSearchList } });
+  }
+  if (phoneSearchList.length > 0) {
+    orConditions.push({ phone: { in: phoneSearchList } });
+  }
 
-        select: {
-          email: true,
-          phone: true,
-        },
-      }),
-    ]);
+  const [users, leads] = await Promise.all([
+    prisma.user.findMany({
+      where: { organizationId },
+      select: { id: true },
+    }),
+    orConditions.length > 0
+      ? prisma.lead.findMany({
+          where: {
+            organizationId,
+            OR: orConditions,
+          },
+          select: {
+            email: true,
+            phone: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const existingEmails = new Set<string>();
+  const existingPhones = new Set<string>();
+
+  for (const lead of leads) {
+    if (lead.email) {
+      existingEmails.add(lead.email.toLowerCase().trim());
+    }
+    if (lead.phone) {
+      const np = normalizeImportPhone(lead.phone) ?? lead.phone.trim();
+      existingPhones.add(np);
+      existingPhones.add(lead.phone.trim());
+    }
+  }
 
   return {
-    assignees: new Set(
-      users.map((user) => user.id)
-    ),
-
-    existingEmails: new Set(
-      leads
-        .map((lead) =>
-          lead.email?.toLowerCase()
-        )
-        .filter(
-          (value): value is string =>
-            Boolean(value)
-        )
-    ),
-
-    existingPhones: new Set(
-      leads
-        .map((lead) => lead.phone)
-        .filter(
-          (value): value is string =>
-            Boolean(value)
-        )
-    ),
-
-    csvEmails: new Set(),
-
-    csvPhones: new Set(),
+    assignees: new Set(users.map((user) => user.id)),
+    existingEmails,
+    existingPhones,
+    csvEmails: new Set<string>(),
+    csvPhones: new Set<string>(),
   };
 }
 
-//part 2
-
 /**
- * -------------------------------------------------------
- * Duplicate Email Validation
- * -------------------------------------------------------
+ * Duplicate Email Validation (Case-insensitive)
  */
 function validateDuplicateEmail(
   email: string | null,
@@ -199,36 +152,22 @@ function validateDuplicateEmail(
     return null;
   }
 
-  const normalizedEmail =
-    email.toLowerCase();
+  const normalizedEmail = email.toLowerCase().trim();
 
-  if (
-    context.csvEmails.has(
-      normalizedEmail
-    )
-  ) {
-    return "Duplicate email found in CSV.";
+  if (context.csvEmails.has(normalizedEmail)) {
+    return "Duplicate email found in spreadsheet.";
   }
 
-  if (
-    context.existingEmails.has(
-      normalizedEmail
-    )
-  ) {
+  if (context.existingEmails.has(normalizedEmail)) {
     return "Email already exists.";
   }
 
-  context.csvEmails.add(
-    normalizedEmail
-  );
-
+  context.csvEmails.add(normalizedEmail);
   return null;
 }
 
 /**
- * -------------------------------------------------------
- * Duplicate Phone Validation
- * -------------------------------------------------------
+ * Duplicate Phone Validation (Normalized format)
  */
 function validateDuplicatePhone(
   phone: string | null,
@@ -238,27 +177,22 @@ function validateDuplicatePhone(
     return null;
   }
 
-  if (
-    context.csvPhones.has(phone)
-  ) {
-    return "Duplicate phone found in CSV.";
+  const normalizedPhone = normalizeImportPhone(phone) ?? phone.trim();
+
+  if (context.csvPhones.has(normalizedPhone)) {
+    return "Duplicate phone found in spreadsheet.";
   }
 
-  if (
-    context.existingPhones.has(phone)
-  ) {
+  if (context.existingPhones.has(normalizedPhone) || context.existingPhones.has(phone.trim())) {
     return "Phone already exists.";
   }
 
-  context.csvPhones.add(phone);
-
+  context.csvPhones.add(normalizedPhone);
   return null;
 }
 
 /**
- * -------------------------------------------------------
  * Assignee Validation
- * -------------------------------------------------------
  */
 function validateAssignee(
   assignedToId: string | null,
@@ -268,11 +202,7 @@ function validateAssignee(
     return null;
   }
 
-  if (
-    !context.assignees.has(
-      assignedToId
-    )
-  ) {
+  if (!context.assignees.has(assignedToId)) {
     return "Assigned user does not belong to this organization.";
   }
 
@@ -280,197 +210,119 @@ function validateAssignee(
 }
 
 /**
- * -------------------------------------------------------
- * Validate Parsed CSV
- *
- * Produces:
- *
- * - validRows
- * - failedRows
- *
- * No database writes occur here.
- * -------------------------------------------------------
+ * Validate Parsed Spreadsheet Rows
  */
 export async function validateRows(
   organizationId: string,
   rows: LeadCSVRow[],
   normalizedRows: NormalizedLeadRow[]
 ): Promise<CsvValidationResult> {
-  const context =
-    await buildValidationContext(
-      organizationId,
-      normalizedRows
-    );
+  const context = await buildValidationContext(
+    organizationId,
+    normalizedRows
+  );
 
-  const validRows: ValidatedLeadRow[] =
-    [];
+  const validRows: ValidatedLeadRow[] = [];
+  const failedRows: FailedImportRow[] = [];
 
-  const failedRows: FailedImportRow[] =
-    [];
+  for (let index = 0; index < normalizedRows.length; index++) {
+    const normalizedRow = normalizedRows[index];
+    const originalRow = rows[index];
+    const csvRow = index + 2; // Row number in spreadsheet (header is row 1)
 
-  for (
-    let index = 0;
-    index < normalizedRows.length;
-    index++
-  ) {
-    const normalizedRow =
-      normalizedRows[index];
-
-    const originalRow =
-      rows[index];
-
-    const csvRow =
-      index + 2;
-
-    /**
-     * ----------------------------------
-     * Zod Validation
-     * ----------------------------------
-     */
-    const parsed =
-      createLeadSchema.safeParse({
-        ...normalizedRow,
-
-        status:
-          normalizeStatus(
-            normalizedRow.status
-          ),
-      });
+    // Zod validation with createLeadSchema
+    const parsed = createLeadSchema.safeParse({
+      ...normalizedRow,
+      status: normalizeImportStatus(normalizedRow.status),
+    });
 
     if (!parsed.success) {
       failedRows.push({
         row: csvRow,
-
-        reason:
-          parsed.error.errors
-            .map(
-              (error) =>
-                error.message
-            )
-            .join(", "),
-
+        reason: parsed.error.errors
+          .map((error) => error.message)
+          .join(", "),
         data: originalRow,
       });
-
       continue;
     }
 
-    /**
-     * ----------------------------------
-     * Email Validation
-     * ----------------------------------
-     */
-    const emailError =
-      validateDuplicateEmail(
-        normalizedRow.email,
-        context
-      );
-
+    // Email duplicate validation
+    const emailError = validateDuplicateEmail(
+      normalizedRow.email,
+      context
+    );
     if (emailError) {
       failedRows.push({
         row: csvRow,
         reason: emailError,
         data: originalRow,
       });
-
       continue;
     }
 
-    /**
-     * ----------------------------------
-     * Phone Validation
-     * ----------------------------------
-     */
-    const phoneError =
-      validateDuplicatePhone(
-        normalizedRow.phone,
-        context
-      );
-
+    // Phone duplicate validation
+    const phoneError = validateDuplicatePhone(
+      normalizedRow.phone,
+      context
+    );
     if (phoneError) {
       failedRows.push({
         row: csvRow,
         reason: phoneError,
         data: originalRow,
       });
-
       continue;
     }
 
-    /**
-     * ----------------------------------
-     * Assignee Validation
-     * ----------------------------------
-     */
-    const assigneeError =
-      validateAssignee(
-        normalizedRow.assignedToId,
-        context
-      );
-
+    // Assignee validation
+    const assigneeError = validateAssignee(
+      normalizedRow.assignedToId,
+      context
+    );
     if (assigneeError) {
       failedRows.push({
         row: csvRow,
-        reason:
-          assigneeError,
+        reason: assigneeError,
         data: originalRow,
       });
-
       continue;
     }
 
-    /**
-     * ----------------------------------
-     * Valid Row
-     * ----------------------------------
-     */
+    // Valid lead domain entity preserving all central schema fields
     const lead: LeadImportData = {
-      name:
-        normalizedRow.name!,
-
-      email:
-        normalizedRow.email,
-
-      phone:
-        normalizedRow.phone,
-
-      company:
-        normalizedRow.company,
-
-      city:
-        normalizedRow.city,
-
-      source:
-        normalizedRow.source,
-
-      status:
-        normalizeStatus(
-          normalizedRow.status
-        ),
-
-      assignedToId:
-        normalizedRow.assignedToId,
+      name: normalizedRow.name!,
+      email: normalizedRow.email ? normalizedRow.email.toLowerCase().trim() : null,
+      phone: normalizedRow.phone ?? null,
+      company: normalizedRow.company ?? null,
+      industry: normalizedRow.industry ?? null,
+      companySize: normalizedRow.companySize ?? null,
+      jobTitle: normalizedRow.jobTitle ?? null,
+      city: normalizedRow.city ?? null,
+      state: normalizedRow.state ?? null,
+      country: normalizedRow.country ?? null,
+      language: normalizedRow.language ?? null,
+      pinCode: normalizedRow.pinCode ?? null,
+      territory: normalizedRow.territory ?? null,
+      product: normalizedRow.product ?? null,
+      budget: normalizedRow.budget ?? null,
+      source: normalizedRow.source ?? null,
+      status: normalizeImportStatus(normalizedRow.status),
+      assignedToId: normalizedRow.assignedToId ?? null,
+      externalId: normalizedRow.externalId ?? null,
     };
 
     validRows.push({
       csvRow,
-
       lead,
-
-      tags:
-        normalizedRow.tags,
-
-      note:
-        normalizedRow.note,
+      tags: normalizedRow.tags,
+      note: normalizedRow.note,
     });
   }
 
   return {
     validRows,
-
     failedRows,
-
-    totalRows:
-      rows.length,
+    totalRows: rows.length,
   };
 }

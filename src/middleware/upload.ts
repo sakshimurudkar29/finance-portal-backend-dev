@@ -8,13 +8,15 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 const storage = multer.memoryStorage();
 
-const ALLOWED_EXTENSION = ".csv";
+const ALLOWED_EXTENSIONS = new Set([".csv", ".xlsx", ".xls"]);
 
 const ALLOWED_MIME_TYPES = new Set([
   "text/csv",
   "application/vnd.ms-excel",
   "application/csv",
   "text/plain",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/octet-stream",
 ]);
 
 export const upload = multer({
@@ -34,11 +36,8 @@ export const upload = multer({
       .extname(file.originalname)
       .toLowerCase();
 
-    const isValidExtension =
-      extension === ALLOWED_EXTENSION;
-
-    const isValidMimeType =
-      ALLOWED_MIME_TYPES.has(file.mimetype);
+    const isValidExtension = ALLOWED_EXTENSIONS.has(extension);
+    const isValidMimeType = ALLOWED_MIME_TYPES.has(file.mimetype);
 
     if (isValidExtension || isValidMimeType) {
       cb(null, true);
@@ -47,7 +46,7 @@ export const upload = multer({
 
     cb(
       AppError.badRequest(
-        "Only CSV files are allowed."
+        "Only CSV, XLSX, or XLS files are allowed."
       )
     );
   },

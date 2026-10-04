@@ -156,7 +156,12 @@ export async function ingestNinetyNineAcresLead(
 
   // Check if this lead already exists (for action reporting)
   const existing = await prisma.lead.findUnique({
-    where: { externalId },
+    where: {
+      organizationId_externalId: {
+        organizationId,
+        externalId,
+      },
+    },
     select: { id: true },
   });
 
@@ -164,7 +169,12 @@ export async function ingestNinetyNineAcresLead(
 
   // Idempotent upsert — safe to call multiple times with the same payload
   const lead = await prisma.lead.upsert({
-    where: { externalId },
+    where: {
+      organizationId_externalId: {
+        organizationId,
+        externalId,
+      },
+    },
     create: {
       externalId,
       organizationId,

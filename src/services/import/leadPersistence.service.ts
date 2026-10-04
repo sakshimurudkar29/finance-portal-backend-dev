@@ -50,29 +50,31 @@ function buildLeadCreateInput(
     },
 
     name: lead.name,
-
     email: lead.email,
-
     phone: lead.phone,
-
     company: lead.company,
-
+    industry: lead.industry,
+    companySize: lead.companySize,
+    jobTitle: lead.jobTitle,
     city: lead.city,
-
+    state: lead.state,
+    country: lead.country,
+    language: lead.language,
+    pinCode: lead.pinCode,
+    territory: lead.territory,
+    product: lead.product,
+    budget: lead.budget,
     source: lead.source,
+    externalId: lead.externalId,
+    status: lead.status ?? LeadStatus.NEW,
 
-    status:
-      lead.status ??
-      LeadStatus.NEW,
-
-    assignedTo:
-      lead.assignedToId
-        ? {
-            connect: {
-              id: lead.assignedToId,
-            },
-          }
-        : undefined,
+    assignedTo: lead.assignedToId
+      ? {
+          connect: {
+            id: lead.assignedToId,
+          },
+        }
+      : undefined,
   };
 }
 

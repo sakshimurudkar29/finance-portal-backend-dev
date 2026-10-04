@@ -1,92 +1,64 @@
 import csv from "csv-parser";
 import { Readable } from "stream";
+import * as XLSX from "xlsx";
+import { resolveHeaderToField, HEADER_ALIASES } from "../config/leadImportSchema";
 
 export interface LeadCSVRow {
   name?: string;
   email?: string;
   phone?: string;
   company?: string;
+  industry?: string;
+  companySize?: string;
+  jobTitle?: string;
   city?: string;
+  state?: string;
+  country?: string;
+  language?: string;
+  pinCode?: string;
+  territory?: string;
+  product?: string;
+  budget?: string | number;
   source?: string;
   status?: string;
   assignedToId?: string;
+  externalId?: string;
   tags?: string;
   note?: string;
+  notes?: string;
+  [key: string]: unknown;
 }
 
-/**
- * Spreadsheet programs commonly title-case headers (for example, "Full Name"
- * or "Email Address").  The import contract should not depend on the exact
- * casing or separator used in that header row.
- */
-const HEADER_ALIASES: Record<string, keyof LeadCSVRow> = {
-  name: "name",
-  fullname: "name",
-  leadname: "name",
-  email: "email",
-  emailaddress: "email",
-  phone: "phone",
-  phonenumber: "phone",
-  mobilenumber: "phone",
-  mobile: "phone",
-  company: "company",
-  companyname: "company",
-  city: "city",
-  source: "source",
-  leadsource: "source",
-  status: "status",
-  leadstatus: "status",
-  assignedtoid: "assignedToId",
-  assigneeid: "assignedToId",
-  tags: "tags",
-  tag: "tags",
-  note: "note",
-  notes: "note",
-};
+export { HEADER_ALIASES };
 
-function normalizeHeader(header?: string): string {
-  const key = (header ?? "")
-    .replace(/^\uFEFF/, "") // Excel UTF-8 BOM
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]+/g, "");
-
-  return HEADER_ALIASES[key] ?? key;
+export function normalizeHeader(header?: string): string {
+  return resolveHeaderToField(header);
 }
 
-function trimValue(value: unknown): string {
+export function trimValue(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
   }
-
   return String(value).trim();
 }
 
-export function parseCSV(
-  buffer: Buffer
-): Promise<LeadCSVRow[]> {
+/**
+ * Parses a CSV buffer into normalized LeadCSVRow objects.
+ */
+export function parseCSV(buffer: Buffer): Promise<LeadCSVRow[]> {
   return new Promise((resolve, reject) => {
     const rows: LeadCSVRow[] = [];
 
-    // Pass the complete upload as one chunk. Passing a Buffer directly makes
-    // stream implementations free to iterate its bytes instead of the CSV
-    // content, which can result in headers not being recognized.
     Readable.from([buffer])
       .pipe(
         csv({
-          mapHeaders: ({ header }) =>
-            normalizeHeader(header),
-
-          mapValues: ({ value }) =>
-            trimValue(value),
+          mapHeaders: ({ header }) => resolveHeaderToField(header),
+          mapValues: ({ value }) => trimValue(value),
         })
       )
       .on("data", (row: Record<string, string>) => {
         // Skip completely empty rows
-        const hasData = Object.values(row).some(
-          (value) => value !== ""
-        );
-
+        const hasData = Object.values(row).some((value) => value !== "");
         if (!hasData) {
           return;
         }
@@ -96,12 +68,24 @@ export function parseCSV(
           email: row.email,
           phone: row.phone,
           company: row.company,
+          industry: row.industry,
+          companySize: row.companySize,
+          jobTitle: row.jobTitle,
           city: row.city,
+          state: row.state,
+          country: row.country,
+          language: row.language,
+          pinCode: row.pinCode,
+          territory: row.territory,
+          product: row.product,
+          budget: row.budget,
           source: row.source,
           status: row.status,
           assignedToId: row.assignedToId,
+          externalId: row.externalId,
           tags: row.tags,
-          note: row.note,
+          note: row.note ?? row.notes,
+          notes: row.notes ?? row.note,
         };
 
         rows.push(csvRow);
@@ -113,4 +97,91 @@ export function parseCSV(
         reject(error);
       });
   });
+}
+
+/**
+ * Parses an Excel (.xlsx or .xls) buffer into normalized LeadCSVRow objects.
+ */
+export function parseExcel(buffer: Buffer): Promise<LeadCSVRow[]> {
+  return new Promise((resolve, reject) => {
+    try {
+      const workbook = XLSX.read(buffer, { type: "buffer" });
+      const sheetName = workbook.SheetNames[0];
+      if (!sheetName) {
+        return resolve([]);
+      }
+      const sheet = workbook.Sheets[sheetName];
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+        defval: "",
+      });
+
+      const rows: LeadCSVRow[] = [];
+
+      for (const rawRow of rawRows) {
+        const rowData: Record<string, string> = {};
+        for (const [key, val] of Object.entries(rawRow)) {
+          const canonical = resolveHeaderToField(key);
+          rowData[canonical] = trimValue(val);
+        }
+
+        const hasData = Object.values(rowData).some((value) => value !== "");
+        if (!hasData) continue;
+
+        const csvRow: LeadCSVRow = {
+          name: rowData.name,
+          email: rowData.email,
+          phone: rowData.phone,
+          company: rowData.company,
+          industry: rowData.industry,
+          companySize: rowData.companySize,
+          jobTitle: rowData.jobTitle,
+          city: rowData.city,
+          state: rowData.state,
+          country: rowData.country,
+          language: rowData.language,
+          pinCode: rowData.pinCode,
+          territory: rowData.territory,
+          product: rowData.product,
+          budget: rowData.budget,
+          source: rowData.source,
+          status: rowData.status,
+          assignedToId: rowData.assignedToId,
+          externalId: rowData.externalId,
+          tags: rowData.tags,
+          note: rowData.note ?? rowData.notes,
+          notes: rowData.notes ?? rowData.note,
+        };
+
+        rows.push(csvRow);
+      }
+
+      resolve(rows);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/**
+ * Universal spreadsheet parser supporting CSV, XLSX, and XLS.
+ */
+export async function parseSpreadsheet(
+  buffer: Buffer,
+  fileName?: string,
+  mimeType?: string
+): Promise<LeadCSVRow[]> {
+  const lowerName = (fileName ?? "").toLowerCase();
+  const lowerMime = (mimeType ?? "").toLowerCase();
+
+  const isExcel =
+    lowerName.endsWith(".xlsx") ||
+    lowerName.endsWith(".xls") ||
+    lowerMime.includes("spreadsheetml") ||
+    lowerMime.includes("ms-excel");
+
+  if (isExcel) {
+    return parseExcel(buffer);
+  }
+
+  return parseCSV(buffer);
 }

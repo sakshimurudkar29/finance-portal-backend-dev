@@ -2662,6 +2662,14 @@ leadsRouter.post(
         );
       }
 
+      if (!canPerform(user, Action.LEAD_CREATE)) {
+        return next(
+          AppError.forbidden(
+            "You do not have permission to import leads."
+          )
+        );
+      }
+
       const { jobId } =
         await createLeadImport({
           organizationId:
