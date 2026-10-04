@@ -22,6 +22,8 @@ import {
   reactionParamsSchema,
   replyListQuerySchema,
   replyMessageSchema,
+  readMessageBodySchema,
+  savedMessagesQuerySchema,
 } from "../validators/communication.validator";
 
 const currentUser = (req: Request) => req.user!;
@@ -256,4 +258,60 @@ export async function deleteCommunicationMessage(req: Request, res: Response, ne
   } catch (error) {
     return next(error);
   }
+}
+
+export async function markChannelRead(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = channelIdParamsSchema.parse(req.params);
+    const { lastReadMessageId } = readMessageBodySchema.parse(req.body);
+    return res.json(await messageService.markRead(currentUser(req), { channelId: id }, lastReadMessageId));
+  } catch (error) { return next(error); }
+}
+
+export async function markConversationRead(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = conversationIdParamsSchema.parse(req.params);
+    const { lastReadMessageId } = readMessageBodySchema.parse(req.body);
+    return res.json(await messageService.markRead(currentUser(req), { conversationId: id }, lastReadMessageId));
+  } catch (error) { return next(error); }
+}
+
+export async function getUnreadCommunicationCounts(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.getUnreadCounts(currentUser(req))); }
+  catch (error) { return next(error); }
+}
+
+export async function pinCommunicationMessage(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.pinMessage(currentUser(req), messageIdParamsSchema.parse(req.params).messageId)); }
+  catch (error) { return next(error); }
+}
+
+export async function unpinCommunicationMessage(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.unpinMessage(currentUser(req), messageIdParamsSchema.parse(req.params).messageId)); }
+  catch (error) { return next(error); }
+}
+
+export async function listChannelPins(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.listPins(currentUser(req), { channelId: channelIdParamsSchema.parse(req.params).id })); }
+  catch (error) { return next(error); }
+}
+
+export async function listConversationPins(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.listPins(currentUser(req), { conversationId: conversationIdParamsSchema.parse(req.params).id })); }
+  catch (error) { return next(error); }
+}
+
+export async function saveCommunicationMessage(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.saveMessage(currentUser(req), messageIdParamsSchema.parse(req.params).messageId)); }
+  catch (error) { return next(error); }
+}
+
+export async function unsaveCommunicationMessage(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.unsaveMessage(currentUser(req), messageIdParamsSchema.parse(req.params).messageId)); }
+  catch (error) { return next(error); }
+}
+
+export async function listSavedCommunicationMessages(req: Request, res: Response, next: NextFunction) {
+  try { return res.json(await messageService.listSavedMessages(currentUser(req), savedMessagesQuerySchema.parse(req.query))); }
+  catch (error) { return next(error); }
 }

@@ -74,7 +74,7 @@ export const sendMessageSchema = z
     conversationId: z.string().min(1).optional(),
     parentMessageId: z.string().min(1).optional(),
     content: z.string().trim().min(1).max(10000),
-    type: z.enum(["TEXT", "SYSTEM"]).default("TEXT"),
+    type: z.literal("TEXT").default("TEXT"),
     attachments: z.array(z.string().min(1)).max(20).default([]),
     mentions: structuredMentionsSchema.default({ userIds: [], types: [] }),
   })
@@ -121,6 +121,15 @@ export const reactionParamsSchema = z.object({
 });
 
 export const replyListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+export const readMessageBodySchema = z.object({
+  lastReadMessageId: z.string().min(1),
+});
+
+export const savedMessagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().min(1).optional(),
 });

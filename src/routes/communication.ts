@@ -29,6 +29,16 @@ import {
   sendCommunicationReply,
   addCommunicationReaction,
   removeCommunicationReaction,
+  markChannelRead,
+  markConversationRead,
+  getUnreadCommunicationCounts,
+  pinCommunicationMessage,
+  unpinCommunicationMessage,
+  listChannelPins,
+  listConversationPins,
+  saveCommunicationMessage,
+  unsaveCommunicationMessage,
+  listSavedCommunicationMessages,
 } from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
@@ -59,6 +69,16 @@ communicationRouter.post("/messages/:messageId/reactions", addCommunicationReact
 communicationRouter.delete("/messages/:messageId/reactions/:emoji", removeCommunicationReaction);
 communicationRouter.patch("/messages/:messageId", editCommunicationMessage);
 communicationRouter.delete("/messages/:messageId", deleteCommunicationMessage);
+communicationRouter.post("/channels/:id/read", markChannelRead);
+communicationRouter.post("/conversations/:id/read", markConversationRead);
+communicationRouter.get("/unread", getUnreadCommunicationCounts);
+communicationRouter.post("/messages/:messageId/pin", pinCommunicationMessage);
+communicationRouter.delete("/messages/:messageId/pin", unpinCommunicationMessage);
+communicationRouter.get("/channels/:id/pins", listChannelPins);
+communicationRouter.get("/conversations/:id/pins", listConversationPins);
+communicationRouter.post("/messages/:messageId/save", saveCommunicationMessage);
+communicationRouter.delete("/messages/:messageId/save", unsaveCommunicationMessage);
+communicationRouter.get("/saved", listSavedCommunicationMessages);
 
 /**
  * @openapi
