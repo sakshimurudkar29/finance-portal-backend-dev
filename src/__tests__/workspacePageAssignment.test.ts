@@ -809,4 +809,104 @@ describe("Workspace Task & Page Assignment, Scope Hierarchy & Audit Test Suite",
       expect(res.body.message).toContain("You do not have permission to create or assign tasks");
     });
   });
+
+  describe("8. Customer-Facing UI Data Protection (Workspace -> Tasks -> My Tasks)", () => {
+    it("never includes raw source-page markdown, page URLs/IDs, or assignment scope in task.description", async () => {
+      mockPrisma.workspacePage.findFirst.mockResolvedValueOnce({
+        id: validPageId,
+        title: "Architecture Doc",
+        organizationId: orgA,
+        projectId: "proj_1",
+      });
+
+      mockPrisma.user.findFirst.mockResolvedValueOnce({
+        id: validTargetUserId,
+        name: "Dev Lead",
+        email: "devlead@zyoris.com",
+        organizationId: orgA,
+      });
+
+      mockPrisma.employee.findFirst.mockResolvedValueOnce({
+        userId: validTargetUserId,
+        department: "Engineering",
+      });
+
+      mockPrisma.task.create.mockResolvedValueOnce({
+        id: "task_clean_1",
+        title: "[Page Task] Architecture Doc",
+        description: "Please implement the API specs",
+        assignedToId: validTargetUserId,
+        dueDate: null,
+        priority: "MEDIUM",
+        status: "TODO",
+        createdAt: new Date(),
+        assignedTo: { id: validTargetUserId, name: "Dev Lead", email: "devlead@zyoris.com" },
+      });
+
+      const res = await request(app)
+        .post(`/workspace/pages/${validPageId}/assign-as-task`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          assigneeType: "USER",
+          targetUserId: validTargetUserId,
+          description: "Please implement the API specs",
+        });
+
+      expect(res.status).toBe(201);
+
+      // Verify task creation data passed to Prisma DOES NOT have technical internal metadata
+      expect(mockPrisma.task.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            description: "Please implement the API specs",
+          }),
+        })
+      );
+
+      const createCall = mockPrisma.task.create.mock.calls[mockPrisma.task.create.mock.calls.length - 1][0];
+      expect(createCall.data.description).not.toContain("**Source Page**");
+      expect(createCall.data.description).not.toContain("/workspace/pages/");
+      expect(createCall.data.description).not.toContain("**Assignment Scope**");
+      expect(createCall.data.description).not.toContain("Direct Employee Assignment");
+    });
+
+    it("sets description to null when no description is provided, instead of markdown placeholders", async () => {
+      mockPrisma.workspacePage.findFirst.mockResolvedValueOnce({
+        id: validPageId,
+        title: "Compliance Checklist",
+        organizationId: orgA,
+        projectId: null,
+      });
+
+      mockPrisma.employee.findFirst.mockResolvedValueOnce({
+        userId: "any_member",
+        department: "Security",
+      });
+
+      mockPrisma.task.create.mockResolvedValueOnce({
+        id: "task_clean_2",
+        title: "[Page Task] Compliance Checklist",
+        description: null,
+        assignedToId: null,
+        dueDate: null,
+        priority: "MEDIUM",
+        status: "TODO",
+        createdAt: new Date(),
+        assignedTo: null,
+      });
+
+      const res = await request(app)
+        .post(`/workspace/pages/${validPageId}/assign-as-task`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          assigneeType: "DEPARTMENT",
+          targetDepartment: "Security",
+        });
+
+      expect(res.status).toBe(201);
+
+      const createCall = mockPrisma.task.create.mock.calls[mockPrisma.task.create.mock.calls.length - 1][0];
+      expect(createCall.data.description).toBeNull();
+    });
+  });
 });

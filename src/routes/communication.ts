@@ -2,8 +2,54 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
+import { communicationAuth } from "../services/communication/communicationAuth.service";
+import {
+  addMember,
+  createChannel,
+  deleteChannel,
+  getChannel,
+  listChannels,
+  listMembers,
+  removeMember,
+  updateChannel,
+  updateMember,
+  createDirectConversation,
+  listConversations,
+  sendCommunicationMessage,
+  listCommunicationMessages,
+  editCommunicationMessage,
+  deleteCommunicationMessage,
+  createGroupConversation,
+  getConversation,
+  listConversationMembers,
+  addConversationMember,
+  updateConversationMember,
+  removeConversationMember,
+} from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
+
+communicationRouter.post("/channels", createChannel);
+communicationRouter.get("/channels", listChannels);
+communicationRouter.get("/channels/:id", getChannel);
+communicationRouter.patch("/channels/:id", updateChannel);
+communicationRouter.delete("/channels/:id", deleteChannel);
+communicationRouter.post("/channels/:id/members", addMember);
+communicationRouter.get("/channels/:id/members", listMembers);
+communicationRouter.patch("/channels/:id/members/:userId", updateMember);
+communicationRouter.delete("/channels/:id/members/:userId", removeMember);
+communicationRouter.post("/conversations/direct/:userId", createDirectConversation);
+communicationRouter.post("/conversations/group", createGroupConversation);
+communicationRouter.get("/conversations", listConversations);
+communicationRouter.get("/conversations/:id", getConversation);
+communicationRouter.post("/conversations/:id/members", addConversationMember);
+communicationRouter.get("/conversations/:id/members", listConversationMembers);
+communicationRouter.patch("/conversations/:id/members/:userId", updateConversationMember);
+communicationRouter.delete("/conversations/:id/members/:userId", removeConversationMember);
+communicationRouter.post("/messages", sendCommunicationMessage);
+communicationRouter.get("/messages", listCommunicationMessages);
+communicationRouter.patch("/messages/:messageId", editCommunicationMessage);
+communicationRouter.delete("/messages/:messageId", deleteCommunicationMessage);
 
 /**
  * @openapi
@@ -47,6 +93,7 @@ communicationRouter.get("/inbox", async (req, res, next) => {
   try {
     const user = req.user!;
 
+    await communicationAuth.assertOrganization(user);
     if (!user.organizationId) {
       return next(AppError.badRequest("Organization ID missing"));
     }
@@ -218,6 +265,7 @@ communicationRouter.get("/stats", async (req, res, next) => {
   try {
     const user = req.user!;
 
+    await communicationAuth.assertOrganization(user);
     if (!user.organizationId) {
       return next(AppError.badRequest("Organization ID missing"));
     }

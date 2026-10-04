@@ -9,14 +9,58 @@ import { sequenceEngineService } from "../services/salesExecution/sequenceEngine
 import { playbookEngineService } from "../services/salesExecution/playbookEngine.service";
 import { quoteService } from "../services/salesExecution/quoteService.service";
 import { esignWebhookService } from "../services/salesExecution/esignWebhook.service";
-import {
-  SequenceStatus,
-  SequenceEnrollmentStatus,
-  SequenceExecutionStatus,
-  QuoteStatus,
-  ESignEnvelopeStatus,
-  PlaybookRecommendationStatus,
-} from "@prisma/client";
+import * as PrismaClientPkg from "@prisma/client";
+
+const SequenceStatus = (PrismaClientPkg as any).SequenceStatus || {
+  DRAFT: "DRAFT",
+  ACTIVE: "ACTIVE",
+  PAUSED: "PAUSED",
+  ARCHIVED: "ARCHIVED",
+};
+
+const SequenceEnrollmentStatus = (PrismaClientPkg as any).SequenceEnrollmentStatus || {
+  ACTIVE: "ACTIVE",
+  PAUSED: "PAUSED",
+  COMPLETED: "COMPLETED",
+  TERMINATED_REPLY: "TERMINATED_REPLY",
+  TERMINATED_OPT_OUT: "TERMINATED_OPT_OUT",
+  TERMINATED_CONVERTED: "TERMINATED_CONVERTED",
+  CANCELLED: "CANCELLED",
+  FAILED: "FAILED",
+};
+
+const SequenceExecutionStatus = (PrismaClientPkg as any).SequenceExecutionStatus || {
+  PENDING: "PENDING",
+  EXECUTING: "EXECUTING",
+  COMPLETED: "COMPLETED",
+  FAILED: "FAILED",
+  SKIPPED: "SKIPPED",
+};
+
+const QuoteStatus = (PrismaClientPkg as any).QuoteStatus || {
+  DRAFT: "DRAFT",
+  PENDING_APPROVAL: "PENDING_APPROVAL",
+  APPROVED: "APPROVED",
+  SENT: "SENT",
+  ACCEPTED: "ACCEPTED",
+  REJECTED: "REJECTED",
+  EXPIRED: "EXPIRED",
+};
+
+const ESignEnvelopeStatus = (PrismaClientPkg as any).ESignEnvelopeStatus || {
+  CREATED: "CREATED",
+  SENT: "SENT",
+  DELIVERED: "DELIVERED",
+  SIGNED: "SIGNED",
+  DECLINED: "DECLINED",
+  VOIDED: "VOIDED",
+};
+
+const PlaybookRecommendationStatus = (PrismaClientPkg as any).PlaybookRecommendationStatus || {
+  PENDING: "PENDING",
+  APPLIED: "APPLIED",
+  DISMISSED: "DISMISSED",
+};
 
 describe("BE-2 Sales Execution: Day 1, Day 2 & Day 3 Comprehensive Test Suite", () => {
   const orgA = "org_sales_alpha";

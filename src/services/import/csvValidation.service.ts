@@ -8,6 +8,7 @@ import {
   normalizeImportPhone,
   normalizeImportStatus,
 } from "../../config/leadImportSchema";
+import { extractLeadsFromUnstructuredFile } from "./aiExtraction.service";
 import { createLeadSchema } from "../../validators/lead.validator";
 import {
   CsvValidationResult,
@@ -23,7 +24,7 @@ import { prisma } from "../../lib/prisma";
 const MAX_IMPORT_ROWS = 5000;
 
 /**
- * Parse uploaded spreadsheet file (CSV, XLSX, or XLS).
+ * Parse uploaded file (CSV, XLSX, XLS, PDF, PPT, images).
  */
 export async function parseImportFile(
   file: Express.Multer.File
@@ -31,11 +32,20 @@ export async function parseImportFile(
   rows: LeadCSVRow[];
   normalizedRows: NormalizedLeadRow[];
 }> {
-  const rows = await parseSpreadsheet(
-    file.buffer,
-    file.originalname,
-    file.mimetype
-  );
+  const extension = file.originalname.split(".").pop()?.toLowerCase();
+  let rows: LeadCSVRow[] = [];
+
+  if (["csv", "xlsx", "xls"].includes(extension || "")) {
+    rows = await parseSpreadsheet(
+      file.buffer,
+      file.originalname,
+      file.mimetype
+    );
+  } else if (["pdf", "ppt", "pptx", "png", "jpg", "jpeg"].includes(extension || "")) {
+    rows = await extractLeadsFromUnstructuredFile(file);
+  } else {
+    throw AppError.badRequest("Unsupported file type.");
+  }
 
   if (rows.length === 0) {
     throw AppError.badRequest(
@@ -310,6 +320,7 @@ export async function validateRows(
       status: normalizeImportStatus(normalizedRow.status),
       assignedToId: normalizedRow.assignedToId ?? null,
       externalId: normalizedRow.externalId ?? null,
+      customFields: normalizedRow.customFields,
     };
 
     validRows.push({

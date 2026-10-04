@@ -1235,6 +1235,174 @@ const swaggerDefinition = {
           updatedAt: { type: "string", format: "date-time" },
         },
       },
+      SocketRealtimeMessageSend: {
+        type: "object",
+        properties: {
+          receiverId: { type: "string", description: "Target user ID for direct message" },
+          channel: { type: "string", description: "Target channel name for channel message" },
+          content: { type: "string", description: "Message body (1-2000 chars)" },
+          clientMessageId: { type: "string", description: "Client idempotency key / local ID" },
+        },
+        required: ["content"],
+      },
+      SocketRealtimeMessageNew: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          organizationId: { type: "string" },
+          senderId: { type: "string" },
+          receiverId: { type: "string", nullable: true },
+          channel: { type: "string", nullable: true },
+          content: { type: "string" },
+          type: { type: "string", enum: ["DIRECT", "CHANNEL"] },
+          createdAt: { type: "string", format: "date-time" },
+          clientMessageId: { type: "string" },
+          sender: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              email: { type: "string" },
+              avatarUrl: { type: "string", nullable: true },
+            },
+          },
+          receiver: {
+            type: "object",
+            nullable: true,
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              email: { type: "string" },
+              avatarUrl: { type: "string", nullable: true },
+            },
+          },
+        },
+      },
+      SocketRealtimeMessageUpdate: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["messageId", "content"],
+      },
+      SocketRealtimeMessageDelete: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+        },
+        required: ["messageId"],
+      },
+      SocketRealtimeChannelJoin: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+        },
+        required: ["channel"],
+      },
+      SocketRealtimeChannelUpdated: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          organizationId: { type: "string" },
+          action: { type: "string" },
+          metadata: { type: "object" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      SocketRealtimeConversationJoin: {
+        type: "object",
+        properties: {
+          conversationId: { type: "string" },
+        },
+        required: ["conversationId"],
+      },
+      SocketRealtimeConversationUpdated: {
+        type: "object",
+        properties: {
+          conversationId: { type: "string" },
+          organizationId: { type: "string" },
+          action: { type: "string" },
+          metadata: { type: "object" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      SocketRealtimeReactionAdd: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          emoji: { type: "string" },
+        },
+        required: ["messageId", "emoji"],
+      },
+      SocketRealtimeReactionRemove: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          emoji: { type: "string" },
+        },
+        required: ["messageId", "emoji"],
+      },
+      SocketRealtimeThreadReply: {
+        type: "object",
+        properties: {
+          parentMessageId: { type: "string" },
+          content: { type: "string" },
+          clientMessageId: { type: "string" },
+          mentionedUserIds: { type: "array", items: { type: "string" } },
+        },
+        required: ["parentMessageId", "content"],
+      },
+      SocketRealtimeMentionNew: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          mentionedUserId: { type: "string" },
+        },
+        required: ["messageId", "mentionedUserId"],
+      },
+      SocketRealtimeTypingStart: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+          conversationId: { type: "string" },
+        },
+      },
+      SocketRealtimeTypingStop: {
+        type: "object",
+        properties: {
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+          conversationId: { type: "string" },
+        },
+      },
+      SocketRealtimePresenceUpdate: {
+        type: "object",
+        properties: {
+          status: { type: "string", enum: ["ONLINE", "AWAY", "BUSY", "OFFLINE"] },
+          customStatus: { type: "string" },
+        },
+        required: ["status"],
+      },
+      SocketRealtimeMessageRead: {
+        type: "object",
+        properties: {
+          messageId: { type: "string" },
+          messageIds: { type: "array", items: { type: "string" } },
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+        },
+      },
+      SocketRealtimeRecoverySync: {
+        type: "object",
+        properties: {
+          since: { type: "string", format: "date-time" },
+          channel: { type: "string" },
+          peerUserId: { type: "string" },
+        },
+        required: ["since"],
+      },
       ProjectFile: {
         type: "object",
         properties: {

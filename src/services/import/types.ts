@@ -91,6 +91,7 @@ export interface LeadImportData {
   status: LeadStatus;
   assignedToId: string | null;
   externalId: string | null;
+  customFields?: Record<string, string>;
 }
 
 /**

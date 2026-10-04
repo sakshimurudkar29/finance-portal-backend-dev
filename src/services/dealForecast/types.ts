@@ -75,9 +75,9 @@ export interface OrganizationForecastResponse {
   pipeline: ForecastRollupSummary;
   totalDealsCount: number;
   totalConvertedAmount: number;
-  exchangeRates: Record<string, number>;
-  ratesTimestamp: Date;
-  rulesVersion: string;
+  exchangeRates?: Record<string, number>;
+  ratesTimestamp?: Date;
+  rulesVersion?: string;
   snapshotId?: string;
 }
 

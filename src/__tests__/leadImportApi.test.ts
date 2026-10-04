@@ -109,14 +109,14 @@ describe("Lead Import HTTP API Endpoints", () => {
     expect(res.body.message).toMatch(/required/i);
   });
 
-  it("rejects unsupported file formats (e.g. .pdf or .exe) with 400 Bad Request", async () => {
+  it("rejects unsupported file formats (e.g. .exe) with 400 Bad Request", async () => {
     const res = await request(app)
       .post("/leads/import")
       .set("Authorization", "Bearer admin_token")
-      .attach("file", Buffer.from("%PDF-1.4..."), "document.pdf");
+      .attach("file", Buffer.from("MZ..."), "program.exe");
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toContain("Only CSV, XLSX, or XLS files are allowed");
+    expect(res.body.message).toContain("files are allowed");
   });
 
   it("accepts valid CSV file with ADMIN role and starts import job (202 Accepted)", async () => {

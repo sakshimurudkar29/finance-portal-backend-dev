@@ -1,7 +1,9 @@
 import { prisma } from '../../../lib/prisma';
 import { LeadQualificationService } from '../../lead/leadQualification.service';
+import { AgentApprovalService } from '../agentApproval.service';
 import {
   AgentEvidenceItem,
+  AgentExecutionOutcomeStatus,
   AgentExecutionOutputPayload,
   AgentRecommendation,
   LeadQualificationAgentInput,
@@ -169,11 +171,29 @@ export class LeadQualificationAgentService {
 
     const summary = `Lead '${lead.name}' evaluated as ${qualResult.status} (Score: ${qualResult.score}/100). Fit: ${qualResult.fitScore}, Intent: ${qualResult.intentScore} (${qualResult.intentLevel}), Engagement: ${qualResult.engagementScore}. Grounded on ${evidence.length} evidence references.`;
 
+    let finalStatus: AgentExecutionOutcomeStatus = 'SUGGESTION_ONLY';
+    let approvalId: string | undefined;
+
+    if (qualResult.status === 'QUALIFIED') {
+      const agent = await prisma.agent.findFirst({ where: { slug: 'lead-qualification-agent' } });
+      if (agent) {
+        const approvalReq = await AgentApprovalService.createApprovalRequest({
+          agentId: agent.id,
+          toolName: 'crm_write',
+          action: 'update_lead_status',
+          impact: `Automatically qualify lead '${lead.name}' based on high fit and intent scores.`,
+          organizationId: resolvedOrgId,
+        });
+        finalStatus = 'APPROVAL_REQUIRED';
+        approvalId = approvalReq.id;
+      }
+    }
+
     return {
       executionId: options.executionId,
       agentSlug: 'lead-qualification-agent',
       agentName: 'Intelligent Lead Qualification Agent',
-      status: 'SUGGESTION_ONLY',
+      status: finalStatus,
       confidence: Math.round(normalizedConfidence * 100) / 100,
       summary,
       recommendations,

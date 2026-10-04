@@ -7,7 +7,13 @@ export type SequenceStepType =
   | 'WAIT_DELAY' 
   | 'WAIT_CONDITION' 
   | 'BRANCH_CONDITION' 
-  | 'CUSTOM_ACTION';
+  | 'CUSTOM_ACTION'
+  | 'EMAIL'
+  | 'WHATSAPP'
+  | 'CALL'
+  | 'TASK'
+  | 'WAIT'
+  | 'LINKEDIN';
 
 export type SequenceEnrollmentStatus = 
   | 'ACTIVE' 

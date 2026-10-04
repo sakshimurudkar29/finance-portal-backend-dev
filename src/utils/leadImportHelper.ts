@@ -28,6 +28,7 @@ export interface NormalizedLeadRow {
   externalId: string | null;
   note: string | null;
   tags: string[];
+  customFields?: Record<string, string>;
 }
 
 function normalizeString(value?: unknown): string | null {
@@ -65,5 +66,6 @@ export function normalizeRow(row: LeadCSVRow): NormalizedLeadRow {
     externalId: normalizeString(row.externalId),
     note: noteStr,
     tags: normalizeImportTags(row.tags),
+    customFields: row.customFields,
   };
 }

@@ -26,6 +26,7 @@ export interface LeadCSVRow {
   tags?: string;
   note?: string;
   notes?: string;
+  customFields?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -86,7 +87,15 @@ export function parseCSV(buffer: Buffer): Promise<LeadCSVRow[]> {
           tags: row.tags,
           note: row.note ?? row.notes,
           notes: row.notes ?? row.note,
+          customFields: {},
         };
+
+        // Capture all other custom headers
+        for (const [key, val] of Object.entries(row)) {
+          if (!HEADER_ALIASES[key] && key !== "customFields" && val) {
+            csvRow.customFields![key] = String(val);
+          }
+        }
 
         rows.push(csvRow);
       })
@@ -119,9 +128,14 @@ export function parseExcel(buffer: Buffer): Promise<LeadCSVRow[]> {
 
       for (const rawRow of rawRows) {
         const rowData: Record<string, string> = {};
+        const customFields: Record<string, string> = {};
         for (const [key, val] of Object.entries(rawRow)) {
           const canonical = resolveHeaderToField(key);
           rowData[canonical] = trimValue(val);
+          const rawKeyNorm = key.trim().toLowerCase().replace(/[\s_-]+/g, "");
+          if (!HEADER_ALIASES[rawKeyNorm] && !HEADER_ALIASES[key] && trimValue(val)) {
+            customFields[key] = trimValue(val);
+          }
         }
 
         const hasData = Object.values(rowData).some((value) => value !== "");
@@ -150,6 +164,7 @@ export function parseExcel(buffer: Buffer): Promise<LeadCSVRow[]> {
           tags: rowData.tags,
           note: rowData.note ?? rowData.notes,
           notes: rowData.notes ?? rowData.note,
+          customFields: Object.keys(customFields).length > 0 ? customFields : {},
         };
 
         rows.push(csvRow);

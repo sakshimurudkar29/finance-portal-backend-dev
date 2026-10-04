@@ -4,9 +4,15 @@ export const sequenceStatusSchema = z.enum(["DRAFT", "ACTIVE", "PAUSED", "ARCHIV
 
 export const sequenceStepTypeSchema = z.enum([
   "SEND_EMAIL",
+  "EMAIL",
   "SEND_WHATSAPP",
+  "WHATSAPP",
   "CALL_TASK",
+  "CALL",
+  "TASK",
   "WAIT_DELAY",
+  "WAIT",
+  "LINKEDIN",
   "WAIT_CONDITION",
   "BRANCH_CONDITION",
   "CUSTOM_ACTION",
