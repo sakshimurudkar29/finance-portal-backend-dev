@@ -57,4 +57,73 @@ describe("Connect search against local Postgres", () => {
     },
     30_000
   );
+
+  (runIntegration ? it : it.skip)(
+    "does not return private-channel or cross-organization messages",
+    async () => {
+      const organization = await prisma.organization.findFirst({ select: { id: true } });
+      const creator = await prisma.user.findFirst({
+        where: organization ? { organizationId: organization.id } : undefined,
+        select: { id: true, organizationId: true },
+      });
+      const nonMember = await prisma.user.findFirst({
+        where: organization && creator ? { organizationId: organization.id, id: { not: creator.id } } : undefined,
+        select: { id: true, organizationId: true },
+      });
+      const otherOrganization = await prisma.organization.findFirst({
+        where: organization ? { id: { not: organization.id } } : undefined,
+        select: { id: true },
+      });
+      const otherUser = await prisma.user.findFirst({
+        where: otherOrganization ? { organizationId: otherOrganization.id } : undefined,
+        select: { id: true, organizationId: true },
+      });
+      if (!organization || !creator || !nonMember || !otherOrganization || !otherUser) {
+        throw new Error("Two organizations and suitable users are required for this integration test.");
+      }
+
+      const suffix = randomUUID();
+      const channel = await prisma.channel.create({
+        data: {
+          organizationId: organization.id,
+          name: `Private search ${suffix}`,
+          slug: `private-search-${suffix}`,
+          createdById: creator.id,
+          visibility: "PRIVATE",
+          members: { create: { organizationId: organization.id, userId: creator.id, role: "OWNER" } },
+        },
+      });
+      const otherChannel = await prisma.channel.create({
+        data: {
+          organizationId: otherOrganization.id,
+          name: `Other search ${suffix}`,
+          slug: `other-search-${suffix}`,
+          createdById: otherUser.id,
+          visibility: "PUBLIC",
+        },
+      });
+      try {
+        await prisma.message.createMany({
+          data: [
+            { organizationId: organization.id, senderId: creator.id, channelId: channel.id, content: `private-${suffix}` },
+            { organizationId: otherOrganization.id, senderId: otherUser.id, channelId: otherChannel.id, content: `other-${suffix}` },
+          ],
+        });
+
+        const privateResults = await messageService.searchMessages(
+          { userId: nonMember.id, organizationId: organization.id },
+          { q: `private-${suffix}`, limit: 50 }
+        );
+        const crossOrganizationResults = await messageService.searchMessages(
+          { userId: creator.id, organizationId: organization.id },
+          { q: `other-${suffix}`, limit: 50 }
+        );
+        expect(privateResults.data).toEqual([]);
+        expect(crossOrganizationResults.data).toEqual([]);
+      } finally {
+        await prisma.channel.deleteMany({ where: { id: { in: [channel.id, otherChannel.id] } } });
+      }
+    },
+    30_000
+  );
 });
