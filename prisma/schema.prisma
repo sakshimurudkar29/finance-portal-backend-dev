@@ -1505,60 +1505,61 @@ model PaymentWebhookEvent {
 }
 
 model Lead {
-  id                       String                    @id @default(cuid())
-  externalId               String?                   @unique
-  organizationId           String
-  organization             Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name                     String
-  phone                    String?
-  email                    String?
-  company                  String?
-  industry                 String?
-  companySize              String?
-  jobTitle                 String?
-  city                     String?
-  state                    String?
-  country                  String?
-  language                 String?
-  pinCode                  String?
-  territory                String?
-  product                  String?
-  budget                   Float?
-  leadScore                Float?
-  source                   String?
-  status                   LeadStatus                @default(NEW)
-  assignedToId             String?
-  assignedTo               User?                     @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  createdAt                DateTime                  @default(now())
-  updatedAt                DateTime                  @updatedAt
-  customFields             Json?
-  tags                     LeadTag[]
-  notes                    LeadNote[]
-  activities               LeadActivity[]
-  statusHistory            LeadStatusHistory[]
-  assignments              LeadAssignment[]
-  tasks                    Task[]
-  emails                   Email[]
-  deals                    Deal[]
-  whatsappConversations    WhatsAppConversation[]
-  meetings                 Meeting[]
-  reminders                Reminder[]
-  followUps                LeadFollowUp[]
-  assignmentHistory        LeadAssignmentHistory[]
-  signals                  LeadSignal[]
-  scoreSnapshots           LeadScoreSnapshot[]
-  customers                Customer[]
-  enrichmentFields         LeadEnrichmentField[]
-  qualifications           LeadQualification[]
-  sequenceEnrollments      SalesSequenceEnrollment[]
+  id                    String                  @id @default(cuid())
+  externalId            String?
+  organizationId        String
+  organization          Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                  String
+  phone                 String?
+  email                 String?
+  company               String?
+  industry              String?
+  companySize           String?
+  jobTitle              String?
+  city                  String?
+  state                 String?
+  country               String?
+  language              String?
+  pinCode               String?
+  territory             String?
+  product               String?
+  budget                Float?
+  leadScore             Float?
+  source                String?
+  status                LeadStatus              @default(NEW)
+  assignedToId          String?
+  assignedTo            User?                   @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  customFields          Json?
+  tags                  LeadTag[]
+  notes                 LeadNote[]
+  activities            LeadActivity[]
+  statusHistory         LeadStatusHistory[]
+  assignments           LeadAssignment[]
+  tasks                 Task[]
+  emails                Email[]
+  deals                 Deal[]
+  whatsappConversations WhatsAppConversation[]
+  meetings              Meeting[]
+  reminders             Reminder[]
+  followUps             LeadFollowUp[]
+  assignmentHistory     LeadAssignmentHistory[]
+  signals               LeadSignal[]
+  scoreSnapshots        LeadScoreSnapshot[]
+  customers             Customer[]
+  enrichmentFields      LeadEnrichmentField[]
+  qualifications        LeadQualification[]
+  sequenceEnrollments   SalesSequenceEnrollment[]
   normalizedActivityEvents NormalizedActivityEvent[]
   capturedActivities       CapturedActivity[]
 
   @@index([organizationId, status])
   @@index([organizationId, assignedToId])
   @@index([organizationId, createdAt])
-  @@index([email])
-  @@index([phone])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
+  @@unique([organizationId, externalId])
   @@index([organizationId, createdAt, id]) //Cursor Pagination Index
   @@index([organizationId, status, createdAt, id]) //Faster filtering by status
 }
