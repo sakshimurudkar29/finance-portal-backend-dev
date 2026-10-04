@@ -24,6 +24,10 @@ import {
   replyMessageSchema,
   readMessageBodySchema,
   savedMessagesQuerySchema,
+  communicationSearchQuerySchema,
+  createMessageLinkSchema,
+  messageLinkListQuerySchema,
+  messageLinkParamsSchema,
 } from "../validators/communication.validator";
 
 const currentUser = (req: Request) => req.user!;
@@ -314,4 +318,44 @@ export async function unsaveCommunicationMessage(req: Request, res: Response, ne
 export async function listSavedCommunicationMessages(req: Request, res: Response, next: NextFunction) {
   try { return res.json(await messageService.listSavedMessages(currentUser(req), savedMessagesQuerySchema.parse(req.query))); }
   catch (error) { return next(error); }
+}
+
+export async function searchCommunicationMessages(req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(await messageService.searchMessages(currentUser(req), communicationSearchQuerySchema.parse(req.query)));
+  } catch (error) { return next(error); }
+}
+
+export async function createCommunicationMessageLink(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId } = messageIdParamsSchema.parse(req.params);
+    return res.status(201).json(await messageService.createMessageLink(
+      currentUser(req),
+      messageId,
+      createMessageLinkSchema.parse(req.body)
+    ));
+  } catch (error) { return next(error); }
+}
+
+export async function listCommunicationMessageLinks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId } = messageIdParamsSchema.parse(req.params);
+    return res.json(await messageService.listMessageLinks(currentUser(req), messageId));
+  } catch (error) { return next(error); }
+}
+
+export async function deleteCommunicationMessageLink(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { messageId, linkId } = messageLinkParamsSchema.parse(req.params);
+    return res.json(await messageService.deleteMessageLink(currentUser(req), messageId, linkId));
+  } catch (error) { return next(error); }
+}
+
+export async function listCommunicationTargetLinks(req: Request, res: Response, next: NextFunction) {
+  try {
+    return res.json(await messageService.listTargetMessageLinks(
+      currentUser(req),
+      messageLinkListQuerySchema.parse(req.query)
+    ));
+  } catch (error) { return next(error); }
 }

@@ -3,7 +3,11 @@ import { communicationAuth } from "../src/services/communication/communicationAu
 import { channelService } from "../src/services/communication/channel.service";
 import { conversationService } from "../src/services/communication/conversation.service";
 import { messageService } from "../src/services/communication/message.service";
-import { messageListQuerySchema, sendMessageSchema } from "../src/validators/communication.validator";
+import {
+  messageLinkListQuerySchema,
+  messageListQuerySchema,
+  sendMessageSchema,
+} from "../src/validators/communication.validator";
 
 const user = { userId: "user-a", organizationId: "org-a" };
 
@@ -195,5 +199,37 @@ describe("Connect communication domain", () => {
       content: "message",
       attachments: ["file-a"],
     })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("requires both target filters for linked-message listing", () => {
+    expect(() => messageLinkListQuerySchema.parse({ limit: 20 })).toThrow();
+    expect(messageLinkListQuerySchema.parse({
+      targetType: "TASK",
+      targetId: "task-a",
+      limit: 20,
+    })).toEqual(expect.objectContaining({ targetType: "TASK", targetId: "task-a" }));
+  });
+
+  it("hides missing linked targets instead of returning a server error", async () => {
+    jest.spyOn(communicationAuth, "assertChannelAccess").mockResolvedValue({ id: "channel-a" } as any);
+    jest.spyOn(prisma.message, "findFirst").mockResolvedValue({
+      id: "message-a",
+      organizationId: "org-a",
+      senderId: "user-a",
+      channelId: "channel-a",
+      conversationId: null,
+      deletedAt: null,
+    } as any);
+    jest.spyOn(prisma.messageLink, "findMany").mockResolvedValue([{
+      id: "link-a",
+      messageId: "message-a",
+      targetType: "TASK",
+      targetId: "missing-task",
+      createdById: "user-a",
+      createdAt: new Date("2026-01-01"),
+    }] as any);
+    jest.spyOn(prisma.task, "findFirst").mockResolvedValue(null);
+
+    await expect(messageService.listMessageLinks(user, "message-a")).resolves.toEqual([]);
   });
 });

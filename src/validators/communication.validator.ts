@@ -133,3 +133,34 @@ export const savedMessagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().min(1).optional(),
 });
+
+export const communicationSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  channelId: z.string().min(1).optional(),
+  conversationId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+  cursor: z.string().min(1).optional(),
+}).refine((value) => !(value.channelId && value.conversationId), {
+  message: "Only one of channelId or conversationId may be provided.",
+});
+
+export const messageLinkTargetTypeSchema = z.enum([
+  "TASK", "LEAD", "DEAL", "CONTACT", "COMPANY", "MEETING", "PROJECT", "DOCUMENT",
+]);
+
+export const createMessageLinkSchema = z.object({
+  targetType: messageLinkTargetTypeSchema,
+  targetId: z.string().min(1),
+});
+
+export const messageLinkListQuerySchema = z.object({
+  targetType: messageLinkTargetTypeSchema,
+  targetId: z.string().min(1),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+export const messageLinkParamsSchema = z.object({
+  messageId: z.string().min(1),
+  linkId: z.string().min(1),
+});

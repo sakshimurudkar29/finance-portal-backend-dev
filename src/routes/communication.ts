@@ -39,6 +39,11 @@ import {
   saveCommunicationMessage,
   unsaveCommunicationMessage,
   listSavedCommunicationMessages,
+  searchCommunicationMessages,
+  createCommunicationMessageLink,
+  listCommunicationMessageLinks,
+  deleteCommunicationMessageLink,
+  listCommunicationTargetLinks,
 } from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
@@ -79,6 +84,11 @@ communicationRouter.get("/conversations/:id/pins", listConversationPins);
 communicationRouter.post("/messages/:messageId/save", saveCommunicationMessage);
 communicationRouter.delete("/messages/:messageId/save", unsaveCommunicationMessage);
 communicationRouter.get("/saved", listSavedCommunicationMessages);
+communicationRouter.get("/search", searchCommunicationMessages);
+communicationRouter.get("/links", listCommunicationTargetLinks);
+communicationRouter.post("/messages/:messageId/links", createCommunicationMessageLink);
+communicationRouter.get("/messages/:messageId/links", listCommunicationMessageLinks);
+communicationRouter.delete("/messages/:messageId/links/:linkId", deleteCommunicationMessageLink);
 
 /**
  * @openapi
