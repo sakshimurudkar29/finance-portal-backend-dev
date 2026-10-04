@@ -59,13 +59,24 @@ export const addConversationMemberSchema = z.object({
   userId: z.string().min(1),
 });
 
+const structuredMentionsSchema = z.object({
+  userIds: z.array(z.string().min(1)).max(100).default([]),
+  types: z.array(z.enum(["CHANNEL", "HERE"])).max(2).default([]),
+}).refine((value) => new Set(value.userIds).size === value.userIds.length, {
+  message: "Mentioned user IDs must not contain duplicates.",
+}).refine((value) => new Set(value.types).size === value.types.length, {
+  message: "Mention types must not contain duplicates.",
+});
+
 export const sendMessageSchema = z
   .object({
     channelId: z.string().min(1).optional(),
     conversationId: z.string().min(1).optional(),
+    parentMessageId: z.string().min(1).optional(),
     content: z.string().trim().min(1).max(10000),
-    type: z.enum(["TEXT", "SYSTEM"]).default("TEXT"),
+    type: z.literal("TEXT").default("TEXT"),
     attachments: z.array(z.string().min(1)).max(20).default([]),
+    mentions: structuredMentionsSchema.default({ userIds: [], types: [] }),
   })
   .refine((value) => Boolean(value.channelId) !== Boolean(value.conversationId), {
     message: "Exactly one of channelId or conversationId is required.",
@@ -73,6 +84,12 @@ export const sendMessageSchema = z
   .refine((value) => new Set(value.attachments).size === value.attachments.length, {
     message: "Attachments must not contain duplicates.",
   });
+
+export const replyMessageSchema = z.object({
+  content: z.string().trim().min(1).max(10000),
+  attachments: z.array(z.string().min(1)).max(20).default([]),
+  mentions: structuredMentionsSchema.default({ userIds: [], types: [] }),
+});
 
 export const messageListQuerySchema = z
   .object({
@@ -91,4 +108,59 @@ export const messageIdParamsSchema = z.object({
 
 export const editMessageSchema = z.object({
   content: z.string().trim().min(1).max(10000),
+  mentions: structuredMentionsSchema.default({ userIds: [], types: [] }),
+});
+
+export const reactionBodySchema = z.object({
+  emoji: z.string().trim().min(1).max(32),
+});
+
+export const reactionParamsSchema = z.object({
+  messageId: z.string().min(1),
+  emoji: z.string().min(1).max(32),
+});
+
+export const replyListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+export const readMessageBodySchema = z.object({
+  lastReadMessageId: z.string().min(1),
+});
+
+export const savedMessagesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+export const communicationSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  channelId: z.string().min(1).optional(),
+  conversationId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+  cursor: z.string().min(1).optional(),
+}).refine((value) => !(value.channelId && value.conversationId), {
+  message: "Only one of channelId or conversationId may be provided.",
+});
+
+export const messageLinkTargetTypeSchema = z.enum([
+  "TASK", "LEAD", "DEAL", "CONTACT", "COMPANY", "MEETING", "PROJECT", "DOCUMENT",
+]);
+
+export const createMessageLinkSchema = z.object({
+  targetType: messageLinkTargetTypeSchema,
+  targetId: z.string().min(1),
+});
+
+export const messageLinkListQuerySchema = z.object({
+  targetType: messageLinkTargetTypeSchema,
+  targetId: z.string().min(1),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+export const messageLinkParamsSchema = z.object({
+  messageId: z.string().min(1),
+  linkId: z.string().min(1),
 });

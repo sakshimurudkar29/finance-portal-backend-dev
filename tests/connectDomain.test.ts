@@ -3,7 +3,11 @@ import { communicationAuth } from "../src/services/communication/communicationAu
 import { channelService } from "../src/services/communication/channel.service";
 import { conversationService } from "../src/services/communication/conversation.service";
 import { messageService } from "../src/services/communication/message.service";
-import { messageListQuerySchema } from "../src/validators/communication.validator";
+import {
+  messageLinkListQuerySchema,
+  messageListQuerySchema,
+  sendMessageSchema,
+} from "../src/validators/communication.validator";
 
 const user = { userId: "user-a", organizationId: "org-a" };
 
@@ -143,16 +147,21 @@ describe("Connect communication domain", () => {
     } as any);
     jest.spyOn(prisma.message, "findMany")
       .mockResolvedValueOnce([
-        { id: "message-2", createdAt: new Date("2026-01-02") },
-        { id: "message-1", createdAt: new Date("2026-01-01") },
+        { id: "message-2", createdAt: new Date("2026-01-02"), reactions: [], mentions: [], replies: [], _count: { replies: 0 } },
+        { id: "message-1", createdAt: new Date("2026-01-01"), reactions: [], mentions: [], replies: [], _count: { replies: 0 } },
       ] as any)
-      .mockResolvedValueOnce([] as any);
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([
+        { id: "message-3", createdAt: new Date("2026-01-03"), reactions: [], mentions: [], replies: [], _count: { replies: 0 } },
+      ] as any);
     await expect(messageService.listMessages(user, { channelId: "channel-a", limit: 2 })).resolves.toMatchObject({
       data: [{ id: "message-1" }, { id: "message-2" }],
       nextCursor: "message-1",
     });
     await expect(messageService.listMessages(user, { channelId: "channel-a", limit: 2, cursor: "message-1" }))
       .resolves.toEqual({ data: [], nextCursor: null });
+    await expect(messageService.listMessages(user, { channelId: "channel-a", limit: 2 }))
+      .resolves.toMatchObject({ data: [{ id: "message-3" }], nextCursor: null });
 
     expect(messageListQuerySchema.parse({ channelId: "channel-a", limit: 50 })).toEqual(
       expect.objectContaining({ channelId: "channel-a", limit: 50 })
@@ -165,5 +174,62 @@ describe("Connect communication domain", () => {
     );
     expect(() => messageListQuerySchema.parse({ channelId: "channel-a", limit: 101 })).toThrow();
     expect(messageListQuerySchema.parse({ channelId: "channel-a", limit: 1 })).toBeDefined();
+    expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ parentMessageId: null }),
+    }));
+  });
+
+  it("rejects client SYSTEM messages and hides inaccessible attachments", async () => {
+    expect(() => sendMessageSchema.parse({
+      channelId: "channel-a",
+      content: "system",
+      type: "SYSTEM",
+    })).toThrow();
+
+    jest.spyOn(communicationAuth, "assertOrganization").mockResolvedValue("org-a");
+    jest.spyOn(communicationAuth, "assertChannelAccess").mockResolvedValue({ id: "channel-a" } as any);
+    jest.spyOn(prisma.fileUpload, "findMany").mockResolvedValue([{
+      id: "file-a",
+      uploadedById: "user-b",
+      projectId: null,
+    }] as any);
+
+    await expect(messageService.sendMessage(user, {
+      channelId: "channel-a",
+      content: "message",
+      attachments: ["file-a"],
+    })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("requires both target filters for linked-message listing", () => {
+    expect(() => messageLinkListQuerySchema.parse({ limit: 20 })).toThrow();
+    expect(messageLinkListQuerySchema.parse({
+      targetType: "TASK",
+      targetId: "task-a",
+      limit: 20,
+    })).toEqual(expect.objectContaining({ targetType: "TASK", targetId: "task-a" }));
+  });
+
+  it("hides missing linked targets instead of returning a server error", async () => {
+    jest.spyOn(communicationAuth, "assertChannelAccess").mockResolvedValue({ id: "channel-a" } as any);
+    jest.spyOn(prisma.message, "findFirst").mockResolvedValue({
+      id: "message-a",
+      organizationId: "org-a",
+      senderId: "user-a",
+      channelId: "channel-a",
+      conversationId: null,
+      deletedAt: null,
+    } as any);
+    jest.spyOn(prisma.messageLink, "findMany").mockResolvedValue([{
+      id: "link-a",
+      messageId: "message-a",
+      targetType: "TASK",
+      targetId: "missing-task",
+      createdById: "user-a",
+      createdAt: new Date("2026-01-01"),
+    }] as any);
+    jest.spyOn(prisma.task, "findFirst").mockResolvedValue(null);
+
+    await expect(messageService.listMessageLinks(user, "message-a")).resolves.toEqual([]);
   });
 });

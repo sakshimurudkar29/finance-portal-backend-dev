@@ -208,6 +208,145 @@ Soft-deletes a message by setting `deletedAt`. The sender may delete; for
 channel messages, channel `OWNER`/`ADMIN` may also delete. Deleted messages
 are omitted from message lists.
 
+## Threads
+
+### `POST /messages/:messageId/replies`
+
+Requires access to the parent message. Body:
+`{ "content": "Reply", "attachments": [], "mentions": { "userIds": [], "types": [] } }`.
+The parent must be a non-deleted top-level message in the same resource.
+Returns `201` with the created message. Replies to replies are rejected.
+
+### `GET /messages/:messageId/replies?limit=50&cursor=message-id`
+
+Requires access to the top-level parent. Returns
+`{ "data": [...], "nextCursor": "message-id-or-null" }`, ordered
+oldest-to-newest. `nextCursor` is `null` when fewer than `limit` rows are
+returned.
+
+## Reactions
+
+### `POST /messages/:messageId/reactions`
+
+Requires message access. Body: `{ "emoji": "👍" }`. Returns `200` with
+`{ "messageId", "emoji", "userId", "action": "added" }`. Duplicate reactions
+are idempotent.
+
+### `DELETE /messages/:messageId/reactions/:emoji`
+
+Requires message access. Returns `200` with
+`{ "messageId", "emoji", "userId", "action": "removed" }`.
+
+## Mentions
+
+Message creation, replies, and edits accept:
+`{ "userIds": ["user-id"], "types": ["CHANNEL", "HERE"] }`.
+Mentioned users must belong to the organization and have access to the target;
+private-channel mentions require channel membership. `CHANNEL` and `HERE` are
+channel-only and are stored with `userId: null`.
+
+## Read state and unread counts
+
+### `POST /channels/:id/read`
+
+Requires channel access. Body: `{ "lastReadMessageId": "message-id" }`.
+Returns `200` with the upserted read state. The cursor never moves backwards.
+
+### `POST /conversations/:id/read`
+
+Requires conversation membership. The body and response match the channel
+read endpoint.
+
+### `GET /unread`
+
+Returns `{ "channels": [{ "channelId", "unreadCount" }], "conversations":
+[{ "conversationId", "unreadCount" }] }` for accessible, non-archived
+resources. Deleted messages and the caller's own messages are excluded.
+
+## Pins
+
+### `POST /messages/:messageId/pin`
+
+Requires channel `OWNER`/`ADMIN` permission for channel messages, or
+conversation membership for conversation messages. Returns `200` with the
+pinned-message resource and is idempotent.
+
+### `DELETE /messages/:messageId/pin`
+
+Uses the same authorization and returns
+`{ "messageId": "message-id", "action": "unpinned" }`.
+
+### `GET /channels/:id/pins` and `GET /conversations/:id/pins`
+
+Require channel access or conversation membership respectively. Return a JSON
+array of visible, non-deleted pinned messages, newest first.
+
+## Saved messages
+
+### `POST /messages/:messageId/save`
+
+Requires current message access. Returns `200` with the saved-message resource;
+duplicate saves are idempotent.
+
+### `DELETE /messages/:messageId/save`
+
+Requires current message access. Returns
+`{ "messageId": "message-id", "action": "unsaved" }`.
+
+### `GET /saved?limit=50&cursor=saved-message-id`
+
+Returns `{ "data": [...], "nextCursor": "saved-id-or-null" }`, newest first.
+Deleted or no-longer-accessible messages are filtered out, and `nextCursor` is
+`null` when fewer than `limit` rows are returned.
+
+## Search
+
+### `GET /search?q=term&channelId=channel-id&conversationId=conversation-id&limit=50&cursor=message-id`
+
+`q` is required, trimmed, and 2-100 characters. `channelId` and
+`conversationId` are mutually exclusive. Search covers accessible public
+non-archived channels, private channels where the caller is a member, and
+member conversations; deleted messages are excluded. `%` and `_` are literal.
+Returns `{ "data": [...], "nextCursor": "message-id-or-null" }`, newest first.
+
+## Business links
+
+### `POST /messages/:messageId/links`
+
+Requires message access and writable access for channel messages. Body:
+`{ "targetType": "TASK", "targetId": "target-id" }`.
+Supported targets are `TASK`, `LEAD`, `DEAL`, `CONTACT`, `COMPANY`, `MEETING`,
+`PROJECT`, and `DOCUMENT`. Returns `201`; duplicate links are idempotent and a
+message may have at most 20 links.
+
+### `GET /messages/:messageId/links`
+
+Requires message access. Returns an array containing only visible target
+summaries (`id`, `title`); deleted or inaccessible targets are omitted.
+
+### `DELETE /messages/:messageId/links/:linkId`
+
+Requires message access. The creator may delete a link; channel `OWNER`/`ADMIN`
+users may also delete channel links. Returns `{ "id", "deleted": true }`.
+
+### `GET /links?targetType=TASK&targetId=target-id&limit=50&cursor=link-id`
+
+Both target filters are required. Returns
+`{ "data": [...], "nextCursor": "link-id-or-null" }`, newest first, filtering
+messages and targets the caller can no longer access.
+
+## Task 2 error contract
+
+All endpoints above require the bearer token and organization context:
+
+| Status | Conditions |
+|---|---|
+| `401` | Missing, expired, malformed, or invalid authentication |
+| `403` | Missing required membership, channel administration, or writable access |
+| `404` | Missing, deleted, cross-organization, private, or no-longer-accessible resource |
+| `409` | Uniqueness conflict or the message-link limit is exceeded |
+| `422` | Invalid body, path, enum, query, cursor, or pagination value |
+
 ## Legacy Connect message compatibility
 
 These routes use the new Connect `Message` model and preserve the old
