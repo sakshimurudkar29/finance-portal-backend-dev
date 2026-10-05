@@ -123,6 +123,55 @@ export class SocketAuthorizationService {
     }
 
     const normalizedChannel = parsed.data.channel.toLowerCase();
+
+    // Verify channel in database if it exists (enforce cross-tenant isolation and private channel membership)
+    const dbChannel = prisma.channel
+      ? await prisma.channel.findFirst({
+          where: {
+            OR: [
+              { id: parsed.data.channel },
+              { name: { equals: normalizedChannel, mode: "insensitive" } },
+              { slug: { equals: normalizedChannel, mode: "insensitive" } },
+            ],
+          },
+          select: {
+            id: true,
+            organizationId: true,
+            visibility: true,
+          },
+        })
+      : null;
+
+    if (dbChannel) {
+      if (dbChannel.organizationId !== params.organizationId) {
+        throw new AppError(
+          ErrorCode.CROSS_TENANT_FORBIDDEN,
+          "Channel belongs to a different organization.",
+          403
+        );
+      }
+
+      if (dbChannel.visibility === "PRIVATE") {
+        const membership = prisma.channelMember
+          ? await prisma.channelMember.findFirst({
+              where: {
+                channelId: dbChannel.id,
+                organizationId: params.organizationId,
+                userId: params.userId,
+              },
+            })
+          : null;
+
+        if (!membership) {
+          throw new AppError(
+            ErrorCode.FORBIDDEN,
+            "Private channel access requires channel membership.",
+            403
+          );
+        }
+      }
+    }
+
     const room = getChannelRoom(params.organizationId, normalizedChannel);
     return { room, channel: normalizedChannel };
   }
@@ -229,6 +278,44 @@ export class SocketAuthorizationService {
       return {
         canonicalRoom: getConversationRoom(params.organizationId, whatsAppConv.id),
         conversationType: "WHATSAPP",
+      };
+    }
+
+    // Check 4: Team Conversation model (Direct or Group)
+    const dbConv = prisma.conversation
+      ? await prisma.conversation.findUnique({
+          where: { id: convId },
+          select: {
+            id: true,
+            organizationId: true,
+            members: {
+              where: { userId: params.userId },
+              select: { id: true },
+            },
+          },
+        })
+      : null;
+
+    if (dbConv) {
+      if (dbConv.organizationId !== params.organizationId) {
+        throw new AppError(
+          ErrorCode.CROSS_TENANT_FORBIDDEN,
+          "Conversation belongs to a different organization.",
+          403
+        );
+      }
+
+      if (dbConv.members.length === 0) {
+        throw new AppError(
+          ErrorCode.FORBIDDEN,
+          "You are not a member of this conversation.",
+          403
+        );
+      }
+
+      return {
+        canonicalRoom: getConversationRoom(params.organizationId, dbConv.id),
+        conversationType: "DIRECT",
       };
     }
 
