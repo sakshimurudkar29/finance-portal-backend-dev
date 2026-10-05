@@ -367,15 +367,26 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
 
           let targetRoom: string;
           if (parsed.data.channel) {
-            targetRoom = getChannelRoom(authSocket.data.organizationId, parsed.data.channel);
+            const authResult = await socketAuthorizationService.authorizeChannelAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              channel: parsed.data.channel,
+            });
+            targetRoom = authResult.room;
           } else if (parsed.data.peerUserId) {
-            targetRoom = getDirectConversationRoom(
-              authSocket.data.organizationId,
-              authSocket.data.userId,
-              parsed.data.peerUserId
-            );
+            const authResult = await socketAuthorizationService.authorizeConversationAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              conversationId: parsed.data.peerUserId,
+            });
+            targetRoom = authResult.canonicalRoom;
           } else {
-            targetRoom = getConversationRoom(authSocket.data.organizationId, parsed.data.conversationId!);
+            const authResult = await socketAuthorizationService.authorizeConversationAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              conversationId: parsed.data.conversationId!,
+            });
+            targetRoom = authResult.canonicalRoom;
           }
 
           authSocket.data.activeTypingRooms?.add(targetRoom);
@@ -414,15 +425,26 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
 
           let targetRoom: string;
           if (parsed.data.channel) {
-            targetRoom = getChannelRoom(authSocket.data.organizationId, parsed.data.channel);
+            const authResult = await socketAuthorizationService.authorizeChannelAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              channel: parsed.data.channel,
+            });
+            targetRoom = authResult.room;
           } else if (parsed.data.peerUserId) {
-            targetRoom = getDirectConversationRoom(
-              authSocket.data.organizationId,
-              authSocket.data.userId,
-              parsed.data.peerUserId
-            );
+            const authResult = await socketAuthorizationService.authorizeConversationAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              conversationId: parsed.data.peerUserId,
+            });
+            targetRoom = authResult.canonicalRoom;
           } else {
-            targetRoom = getConversationRoom(authSocket.data.organizationId, parsed.data.conversationId!);
+            const authResult = await socketAuthorizationService.authorizeConversationAccess({
+              organizationId: authSocket.data.organizationId,
+              userId: authSocket.data.userId,
+              conversationId: parsed.data.conversationId!,
+            });
+            targetRoom = authResult.canonicalRoom;
           }
 
           authSocket.data.activeTypingRooms?.delete(targetRoom);
@@ -729,32 +751,13 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
             throw new AppError(ErrorCode.BAD_REQUEST, "Conversation or peer user identifier required", 400);
           }
 
-          const isDirectPeer = !rawConvId.includes(":") && !rawConvId.startsWith("conv_");
+          const accessResult = await socketAuthorizationService.authorizeConversationAccess({
+            organizationId: authSocket.data.organizationId,
+            userId: authSocket.data.userId,
+            conversationId: rawConvId,
+          });
 
-          let canonicalRoom: string;
-          if (isDirectPeer) {
-            await socketAuthorizationService.authorizeConversationAccess({
-              organizationId: authSocket.data.organizationId,
-              userId: authSocket.data.userId,
-              conversationId: rawConvId,
-            });
-
-            canonicalRoom = getDirectConversationRoom(
-              authSocket.data.organizationId,
-              authSocket.data.userId,
-              rawConvId
-            );
-          } else {
-            await socketAuthorizationService.authorizeConversationAccess({
-              organizationId: authSocket.data.organizationId,
-              userId: authSocket.data.userId,
-              conversationId: rawConvId,
-            });
-
-            canonicalRoom = rawConvId.includes(":")
-              ? `org:${authSocket.data.organizationId}:conversation:${rawConvId}`
-              : getConversationRoom(authSocket.data.organizationId, rawConvId);
-          }
+          const canonicalRoom = accessResult.canonicalRoom;
 
           if (!authSocket.rooms?.has(canonicalRoom)) {
             authSocket.join(canonicalRoom);

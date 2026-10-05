@@ -947,6 +947,72 @@ export class MessageService {
   }
 
   /**
+   * Validates access to a channel for a user within an organization.
+   * If the channel exists in PostgreSQL:
+   * - Ensures tenant isolation (rejects cross-organization access with CROSS_TENANT_FORBIDDEN).
+   * - Enforces private channel membership (rejects non-members with FORBIDDEN).
+   * - Checks archived status if requireWritable is requested.
+   */
+  public async assertChannelAccess(
+    organizationId: string,
+    userId: string,
+    channelNameOrId: string,
+    options: { requireWritable?: boolean } = {}
+  ): Promise<void> {
+    const normalized = channelNameOrId.trim().toLowerCase();
+    const dbChannel = prisma.channel
+      ? await prisma.channel.findFirst({
+          where: {
+            OR: [
+              { id: channelNameOrId.trim() },
+              { name: { equals: normalized, mode: "insensitive" } },
+              { slug: { equals: normalized, mode: "insensitive" } },
+            ],
+          },
+          select: {
+            id: true,
+            organizationId: true,
+            visibility: true,
+            archivedAt: true,
+          },
+        })
+      : null;
+
+    if (dbChannel) {
+      if (dbChannel.organizationId !== organizationId) {
+        throw new AppError(
+          ErrorCode.CROSS_TENANT_FORBIDDEN,
+          "Channel belongs to a different organization",
+          403
+        );
+      }
+
+      if (dbChannel.visibility === "PRIVATE") {
+        const isMember = prisma.channelMember
+          ? await prisma.channelMember.findFirst({
+              where: {
+                channelId: dbChannel.id,
+                organizationId,
+                userId,
+              },
+            })
+          : null;
+        if (!isMember) {
+          throw new AppError(
+            ErrorCode.FORBIDDEN,
+            "Private channel access requires channel membership",
+            403
+          );
+        }
+      }
+
+      if (options.requireWritable && dbChannel.archivedAt) {
+        throw new AppError(ErrorCode.FORBIDDEN, "Channel is archived", 403);
+      }
+    }
+  }
+
+  /**
    * Persists a newly sent message in PostgreSQL using Prisma.
    * Guarantees tenant isolation, recipient validation, and triggers notifications.
    */
@@ -1009,6 +1075,7 @@ export class MessageService {
     } else if (channel) {
       type = "CHANNEL";
       normalizedChannel = channel.toLowerCase();
+      await this.assertChannelAccess(params.organizationId, params.senderId, normalizedChannel, { requireWritable: true });
     } else {
       throw new AppError(
         ErrorCode.BAD_REQUEST,
@@ -1218,6 +1285,8 @@ export class MessageService {
           403
         );
       }
+    } else if (parent.type === "CHANNEL" && parent.channel) {
+      await this.assertChannelAccess(params.organizationId, params.senderId, parent.channel, { requireWritable: true });
     }
 
     // Validate mentioned users
@@ -1421,6 +1490,8 @@ export class MessageService {
           403
         );
       }
+    } else if (parent.type === "CHANNEL" && parent.channel) {
+      await this.assertChannelAccess(organizationId, userId, parent.channel);
     }
 
     const replies = await prisma.teamMessage.findMany({
@@ -1539,6 +1610,8 @@ export class MessageService {
       if (!isParticipant) {
         throw new AppError(ErrorCode.FORBIDDEN, "Unauthorized access to direct message", 403);
       }
+    } else if (message.type === "CHANNEL" && message.channel) {
+      await this.assertChannelAccess(params.organizationId, params.senderId, message.channel);
     }
 
     // Validate mentioned user
@@ -1625,6 +1698,8 @@ export class MessageService {
       if (!isParticipant) {
         throw new AppError(ErrorCode.FORBIDDEN, "Unauthorized access to direct message", 403);
       }
+    } else if (message.type === "CHANNEL" && message.channel) {
+      await this.assertChannelAccess(params.organizationId, params.userId, message.channel);
     }
 
     const reader = await prisma.user.findUnique({
@@ -1703,6 +1778,7 @@ export class MessageService {
       });
     } else if (channel) {
       const normalizedChannel = channel.trim().toLowerCase();
+      await this.assertChannelAccess(organizationId, userId, normalizedChannel);
       unreadMessages = await prisma.teamMessage.findMany({
         where: {
           organizationId,
@@ -1856,6 +1932,7 @@ export class MessageService {
       };
     } else if (channel) {
       const normalizedChannel = channel.trim().toLowerCase();
+      await this.assertChannelAccess(params.organizationId, params.userId, normalizedChannel);
       whereClause = {
         ...whereClause,
         type: "CHANNEL",
@@ -2189,6 +2266,7 @@ export class MessageService {
 
     // Channel messages
     const normalizedChannel = channel!.trim().toLowerCase();
+    await this.assertChannelAccess(organizationId, userId, normalizedChannel);
     return prisma.teamMessage.findMany({
       where: {
         organizationId,
@@ -2261,6 +2339,16 @@ export class MessageService {
         "Cannot react to message from another organization",
         403
       );
+    }
+
+    if (message.receiverId) {
+      const isParticipant =
+        message.senderId === params.userId || message.receiverId === params.userId;
+      if (!isParticipant) {
+        throw new AppError(ErrorCode.FORBIDDEN, "You are not a participant in this conversation", 403);
+      }
+    } else if (message.channel) {
+      await this.assertChannelAccess(params.organizationId, params.userId, message.channel);
     }
 
     // Persist reaction idempotently
@@ -2338,6 +2426,16 @@ export class MessageService {
         "Cannot access message from another organization",
         403
       );
+    }
+
+    if (message.receiverId) {
+      const isParticipant =
+        message.senderId === params.userId || message.receiverId === params.userId;
+      if (!isParticipant) {
+        throw new AppError(ErrorCode.FORBIDDEN, "You are not a participant in this conversation", 403);
+      }
+    } else if (message.channel) {
+      await this.assertChannelAccess(params.organizationId, params.userId, message.channel);
     }
 
     await prisma.teamMessageReaction.deleteMany({
