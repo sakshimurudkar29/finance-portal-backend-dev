@@ -118,6 +118,7 @@ describe("CRM Smoke Tests", () => {
     });
 
     expect(res.status).toBe(201);
+    dealId = res.body.id;
   });
 
   it("should assign a deal", async () => {
