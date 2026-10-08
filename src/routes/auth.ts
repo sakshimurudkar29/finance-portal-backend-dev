@@ -127,6 +127,20 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       },
     });
 
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
     return res.json({
       token: response.token,
       refreshToken: response.refreshToken,
@@ -237,6 +251,20 @@ authRouter.post("/register", async (req, res, next) => {
       },
     });
 
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
     return res.status(201).json({
       token: response.token,
       refreshToken: response.refreshToken,
@@ -316,6 +344,20 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
       }),
     ]);
 
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
     return res.json({
       token: response.token,
       refreshToken: response.refreshToken,
@@ -360,6 +402,8 @@ authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
       },
     });
 
+    res.clearCookie("accessToken");
+    res.clearCookie("refreshToken", { path: "/auth/refresh" });
     return res.json({ success: true });
   } catch (err) {
     return next(err);
