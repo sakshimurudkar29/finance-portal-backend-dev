@@ -111,10 +111,19 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
 
+    if (!user.isActive || user.isSuspended) {
+      return next(new AppError(ErrorCode.UNAUTHORIZED, "Account is disabled or suspended.", 403));
+    }
+
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) {
       return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
+
+    await prisma.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
 
     const response = buildAuthResponse(user);
 
@@ -142,6 +151,7 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
     });
 
     return res.json({
+      success: true,
       token: response.token,
       refreshToken: response.refreshToken,
       user: response.user,
@@ -266,6 +276,7 @@ authRouter.post("/register", async (req, res, next) => {
     });
 
     return res.status(201).json({
+      success: true,
       token: response.token,
       refreshToken: response.refreshToken,
       user: response.user,
@@ -359,6 +370,7 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
     });
 
     return res.json({
+      success: true,
       token: response.token,
       refreshToken: response.refreshToken,
       user: response.user,
@@ -500,25 +512,28 @@ authRouter.get("/me", requireAuth, async (req, res, next) => {
       return next(new AppError(ErrorCode.USER_NOT_FOUND, "User not found.", 404));
     }
     return res.json({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role.name,
-      organizationId: user.organizationId,
-      avatarUrl: user.avatarUrl ?? null,
-      organizationName: user.organization?.name ?? null,
-      permissions,
-      memberships: user.memberships.map((membership) => ({
-        id: membership.id,
-        role: membership.role.name,
-        organization: {
-          id: membership.organization.id,
-          name: membership.organization.name,
-          slug: membership.organization.slug,
-        },
-      })),
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
+      success: true,
+      data: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role.name,
+        organizationId: user.organizationId,
+        avatarUrl: user.avatarUrl ?? null,
+        organizationName: user.organization?.name ?? null,
+        permissions,
+        memberships: user.memberships.map((membership) => ({
+          id: membership.id,
+          role: membership.role.name,
+          organization: {
+            id: membership.organization.id,
+            name: membership.organization.name,
+            slug: membership.organization.slug,
+          },
+        })),
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      }
     });
   } catch (err) {
     return next(err);
@@ -910,7 +925,7 @@ authRouter.post("/forgot-password", authRateLimiter, async (req, res, next) => {
     });
 
     if (recentOtp) {
-      return res.json({ success: true, message: successMessage });
+      return next(new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Please wait before requesting another OTP.", 429, { retryAfter: 60 }));
     }
 
     const { randomInt } = require("crypto");
