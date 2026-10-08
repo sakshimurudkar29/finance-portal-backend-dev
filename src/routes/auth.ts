@@ -107,14 +107,19 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       where: { email },
       include: { role: true, organization: true },
     });
-    if (!user) {
+
+    // Mitigate timing attacks by always performing a bcrypt comparison
+    const hashToCompare = user ? user.password : "$2a$10$iVpp59LYOSyTVpvehkqQSuCjMXAg5xJYZXpYBHL65PZVSJZgWQgA2";
+    const isPasswordValid = await bcrypt.compare(password, hashToCompare);
+
+    if (!user || !isPasswordValid) {
       return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
 
-    const ok = await bcrypt.compare(password, user.password);
-    if (!ok) {
-      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
+    if (!user.isActive || user.isSuspended) {
+      return next(new AppError(ErrorCode.UNAUTHORIZED, "Account is inactive or suspended. Please contact support.", 401));
     }
+
 
     const response = buildAuthResponse(user);
 
