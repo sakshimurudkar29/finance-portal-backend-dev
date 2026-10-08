@@ -207,7 +207,9 @@ export interface CustomerMergeAuditDTO {
   id: string;
   organizationId: string;
   survivorId: string;
+  survivorName?: string | null;
   loserIds: string[];
+  loserNames?: string[];
   fieldOverrides: Record<string, any> | null;
   changes: CustomerMergeChange[];
   repointedCounts: RepointedEntityCounts | null;

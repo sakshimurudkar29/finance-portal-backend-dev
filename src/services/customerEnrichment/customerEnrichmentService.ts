@@ -539,6 +539,10 @@ export class CustomerEnrichmentService {
     survivorId: string,
     loserIds: string[]
   ): Promise<void> {
+    if (!tx.customerEnrichmentField?.findMany) {
+      return;
+    }
+
     const [survivorFields, loserFields] = await Promise.all([
       tx.customerEnrichmentField.findMany({
         where: { customerId: survivorId, organizationId },

@@ -1,0 +1,2 @@
+"row","reason","name","email","phone","company","city","source","status","assignedToId","tags","note"
+26,"Duplicate email found in CSV.","Unknown Lead","info@exlservice.com","","","","PDF Import","NEW","","",""

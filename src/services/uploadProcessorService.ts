@@ -6,6 +6,12 @@ import { LeadStatus, LeadActivityType } from "@prisma/client";
 import { logger } from "../shared/logger";
 import { normalizeDealStage } from "../lib/dealStage";
 import { publishActivitySignal } from "./leadSignalEvent.service";
+import { LeadCSVRow } from "../utils/readCsv";
+import { normalizeRow } from "../utils/leadImportHelper";
+import { validateRows } from "./import/csvValidation.service";
+import { persistLeadBatch } from "./import/leadPersistence.service";
+import { logLeadImportBatch } from "./import/activity.service";
+import { resolveHeaderToField } from "../config/leadImportSchema";
 
 
 const LEAD_PATTERNS = /^(name|full.?name|first.?name|contact|phone|mobile|phone.?number|email|email.?address|company|company.?name|firm|city|location|source|lead.?source)$/i;
@@ -137,48 +143,52 @@ async function createLeadsFromRows(
   uploadedById: string,
   fileUploadId: string,
 ): Promise<number> {
-  let created = 0;
-
-  for (const row of rows) {
-    const nameKey    = findHeader(row, /^(name|full.?name|first.?name|contact)$/i);
-    const phoneKey   = findHeader(row, /^(phone|mobile|phone.?number)$/i);
-    const emailKey   = findHeader(row, /^(email|email.?address)$/i);
-    const companyKey = findHeader(row, /^(company|company.?name|firm)$/i);
-    const cityKey    = findHeader(row, /^(city|location)$/i);
-    const sourceKey  = findHeader(row, /^(source|lead.?source)$/i);
-
-    const name = nameKey ? normalizeStr(row[nameKey]) : null;
-    if (!name) continue;
-
-    try {
-      await prisma.$transaction(async (tx) => {
-        const lead = await tx.lead.create({
-          data: {
-            organizationId, name,
-            phone: phoneKey ? normalizeStr(row[phoneKey]) : null,
-            email: emailKey ? normalizeStr(row[emailKey]) : null,
-            company: companyKey ? normalizeStr(row[companyKey]) : null,
-            city: cityKey ? normalizeStr(row[cityKey]) : null,
-            source: sourceKey ? normalizeStr(row[sourceKey]) : `file-upload:${fileUploadId}`,
-            status: LeadStatus.NEW, assignedToId: null,
-          },
-        });
-        const activity = await tx.leadActivity.create({
-          data: { leadId: lead.id, type: LeadActivityType.CREATED, message: "Lead created from file upload", createdById: uploadedById, metadata: { fileUploadId } },
-        });
-        await publishActivitySignal(tx, {
-          organizationId, leadId: lead.id, sourceId: activity.id, occurredAt: activity.createdAt,
-          payload: { activityType: activity.type, message: activity.message, source: "FILE_UPLOAD", fileUploadId },
-        });
-      });
-
-      created++;
-    } catch (err) {
-      logger.warn({ err, name }, "Skipped lead row during upload processing");
+  const leadRows: LeadCSVRow[] = rows.map((raw) => {
+    const mapped: LeadCSVRow = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const canonical = resolveHeaderToField(k);
+      mapped[canonical] = v !== null && v !== undefined ? String(v).trim() : "";
     }
+    if (!mapped.source) {
+      mapped.source = `file-upload:${fileUploadId}`;
+    }
+    return mapped;
+  });
+
+  const normalizedRows = leadRows.map(normalizeRow);
+  const { validRows, failedRows } = await validateRows(organizationId, leadRows, normalizedRows);
+
+  if (failedRows.length > 0) {
+    logger.warn(
+      {
+        fileUploadId,
+        failedCount: failedRows.length,
+        sampleReasons: failedRows.slice(0, 5).map((f) => f.reason),
+      },
+      "Generic file upload: lead rows failed validation or were duplicates"
+    );
   }
 
-  return created;
+  if (validRows.length === 0) {
+    return 0;
+  }
+
+  const context = {
+    jobId: fileUploadId,
+    organizationId,
+    createdById: uploadedById,
+  };
+
+  const createdLeads = await prisma.$transaction(
+    async (tx) => {
+      const leads = await persistLeadBatch(tx, context, validRows);
+      await logLeadImportBatch(tx, context, leads);
+      return leads;
+    },
+    { timeout: 30000 }
+  );
+
+  return createdLeads.length;
 }
 
 async function ingestAnalyticsRows(

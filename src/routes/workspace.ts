@@ -18,7 +18,7 @@ import { workspaceDatabaseService } from "../services/workspace/WorkspaceDatabas
 import { workspaceImportService } from "../services/workspace/WorkspaceImportService";
 import { workspaceSearchService } from "../services/workspace/WorkspaceSearchService";
 import { workspaceAssignmentService } from "../services/workspace/WorkspaceAssignmentService";
-import { assignPageAsTaskSchema } from "../validators/workspaceAssignment.validator";
+import { assignPageAsTaskSchema, reassignTaskSchema, bulkAssignTasksSchema, importTasksFromCsvSchema } from "../validators/workspaceAssignment.validator";
 import { WorkspaceBlockType, DatabasePropertyType, DatabaseViewType } from "@prisma/client";
 
 export const workspaceRouter = Router();
@@ -99,6 +99,15 @@ const importPreviewSchema = z.object({
 const importCommitSchema = z.object({
   schema: z.record(z.nativeEnum(DatabasePropertyType)),
   rows: z.array(z.any()),
+});
+
+const pageImportSchema = z.object({
+  content: z.string().min(1, "Content must not be empty"),
+  format: z.enum(["markdown", "html", "text", "csv"]).default("text"),
+});
+
+const translatePageSchema = z.object({
+  targetLanguage: z.string().min(2, "Target language is required"),
 });
 
 // Day 2 — Page Settings, Analytics, Comments
@@ -350,6 +359,21 @@ workspaceRouter.get("/pages/:id", async (req, res, next) => {
       id,
       req.user!.organizationId!,
     );
+    
+    // Auto-record page view
+    try {
+      if (req.user?.userId) {
+        await prisma.pageAnalyticsEvent.create({
+          data: {
+            pageId: id,
+            userId: req.user.userId,
+            organizationId: req.user.organizationId!,
+            eventType: 'view'
+          }
+        });
+      }
+    } catch(e) { console.error('Analytics view error:', e); }
+
     res.json({ success: true, data: page });
   } catch (err) {
     next(err);
@@ -375,7 +399,8 @@ workspaceRouter.get("/assignable-scopes", requireAuth, async (req, res, next) =>
       throw AppError.unauthorized("Authentication and organization context required");
     }
     const scopes = await workspaceAssignmentService.getAssignableScopes(
-      req.user.organizationId
+      req.user.organizationId,
+      req.user
     );
     res.json({ success: true, data: scopes });
   } catch (err) {
@@ -453,6 +478,99 @@ workspaceRouter.post("/pages/:id/assign-as-task", requireAuth, async (req, res, 
       req.user
     );
 
+    res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/{id}/reassign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Reassign an existing task preserving assignment history
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/tasks/:id/reassign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const taskId = req.params.id;
+    const body = reassignTaskSchema.parse(req.body);
+
+    const result = await workspaceAssignmentService.reassignTask(
+      {
+        ...body,
+        taskId,
+      },
+      req.user
+    );
+
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/bulk-assign:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Bulk assign tasks using unified assignment engine
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/tasks/bulk-assign", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = bulkAssignTasksSchema.parse(req.body);
+    const result = await workspaceAssignmentService.bulkAssignTasks(body, req.user);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/tasks/import-csv:
+ *   post:
+ *     tags:
+ *       - Workspace Tasks
+ *     summary: Import CSV task rows through assignment service enforcing RBAC
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Created
+ */
+workspaceRouter.post("/tasks/import-csv", requireAuth, async (req, res, next) => {
+  try {
+    if (!req.user?.organizationId) {
+      throw AppError.unauthorized("Authentication and organization context required");
+    }
+    const body = importTasksFromCsvSchema.parse(req.body);
+    const result = await workspaceAssignmentService.importTasksFromCsv(body, req.user);
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
@@ -1488,6 +1606,286 @@ workspaceRouter.delete("/databases/rows/:rowId", async (req, res, next) => {
  *       401:
  *         description: Unauthorized
  */
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/preview:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Preview page content import
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/import/preview", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    // Basic permissions check
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.previewPageImport(content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/import/commit:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Commit page content import
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/import/commit", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { content, format } = pageImportSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to edit this page"));
+    }
+
+    const result = await workspaceImportService.commitPageImport(id, user.organizationId, content, format);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/content:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get serialized page content
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/content", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.serializePageContent(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/ai-context:
+ *   get:
+ *     tags:
+ *       - Workspace
+ *     summary: Get AI-ready page context
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.get("/pages/:id/ai-context", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canView = await CentralizedPermissionService.canView({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canView) {
+      return next(AppError.forbidden("You do not have permission to view this page"));
+    }
+
+    const result = await workspacePageService.getAiContext(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/translate:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Translate page content
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/translate", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+    const { targetLanguage } = translatePageSchema.parse(req.body);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to translate this page"));
+    }
+
+    const result = await workspacePageService.translatePage(id, user.organizationId, targetLanguage);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /workspace/pages/{id}/wiki:
+ *   post:
+ *     tags:
+ *       - Workspace
+ *     summary: Convert page to wiki
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+workspaceRouter.post("/pages/:id/wiki", requireAuth, async (req, res, next) => {
+  try {
+    const user = req.user;
+    if (!user || !user.organizationId) {
+      return next(AppError.unauthorized("Authentication and organization context required"));
+    }
+
+    const { id } = pageIdParamSchema.parse(req.params);
+
+    const canEdit = await CentralizedPermissionService.canEdit({
+      userId: user.userId,
+      role: user.role,
+      organizationId: user.organizationId,
+      tokenType: "access",
+      targetId: id
+    });
+    if (!canEdit) {
+      return next(AppError.forbidden("You do not have permission to convert this page to a wiki"));
+    }
+
+    const result = await workspacePageService.turnIntoWiki(id, user.organizationId);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 workspaceRouter.post("/databases/:databaseId/import/preview", async (req, res, next) => {
   try {
     const user = req.user;
@@ -1826,3 +2224,4 @@ workspaceRouter.get("/search", async (req, res, next) => {
     return next(err);
   }
 });
+
