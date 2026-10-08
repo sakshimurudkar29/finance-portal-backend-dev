@@ -256,13 +256,46 @@ export class DealHealthService {
     ]);
 
     return {
-      data: records,
+      data: records.map((r) => this.sanitizeRiskRecord(r)),
       pagination: {
         total,
         page,
         limit,
         totalPages: Math.ceil(total / limit),
       },
+    };
+  }
+
+  /**
+   * Sanitizes deal risk record to ensure evidence has human-readable summary
+   * and removes internal detectorVersion and metadata for customer-facing views.
+   */
+  public static sanitizeRiskRecord(risk: any, includeTechnical = false) {
+    if (!risk) return risk;
+
+    let evidence = risk.evidence;
+    if (evidence && typeof evidence === "object" && !Array.isArray(evidence)) {
+      if (!evidence.summary && risk.reason) {
+        evidence = {
+          summary: risk.reason,
+          ...evidence,
+        };
+      }
+    } else if (!evidence && risk.reason) {
+      evidence = { summary: risk.reason };
+    }
+
+    if (includeTechnical) {
+      return {
+        ...risk,
+        evidence,
+      };
+    }
+
+    const { detectorVersion, metadata, ...customerFacing } = risk;
+    return {
+      ...customerFacing,
+      evidence,
     };
   }
 
@@ -278,7 +311,7 @@ export class DealHealthService {
       throw AppError.notFound(`Deal risk '${riskId}' not found or belongs to another organization`);
     }
 
-    return risk;
+    return this.sanitizeRiskRecord(risk);
   }
 
   /**

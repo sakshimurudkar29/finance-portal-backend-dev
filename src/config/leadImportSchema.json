@@ -1,0 +1,345 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "version": "1.0.0",
+  "title": "LeadImportSchema",
+  "description": "Central configuration for Lead CSV and Excel import field mappings, types, aliases, and validation rules",
+  "fields": [
+    {
+      "field": "name",
+      "label": "Full Name",
+      "type": "string",
+      "required": true,
+      "aliases": [
+        "name",
+        "full name",
+        "fullname",
+        "lead name",
+        "leadname",
+        "contact name",
+        "contactname"
+      ],
+      "description": "Full name of the lead (required)",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 255
+      }
+    },
+    {
+      "field": "email",
+      "label": "Email Address",
+      "type": "email",
+      "required": false,
+      "aliases": [
+        "email",
+        "email address",
+        "emailaddress",
+        "mail",
+        "work email",
+        "workemail",
+        "contact email",
+        "primary email"
+      ],
+      "description": "Email address of the lead",
+      "validation": {
+        "format": "email",
+        "normalize": "lowercase"
+      }
+    },
+    {
+      "field": "phone",
+      "label": "Phone Number",
+      "type": "phone",
+      "required": false,
+      "aliases": [
+        "phone",
+        "phone number",
+        "phonenumber",
+        "mobile",
+        "mobilenumber",
+        "mobile number",
+        "contact number",
+        "contactphone",
+        "cell",
+        "telephone"
+      ],
+      "description": "Contact or mobile phone number",
+      "validation": {
+        "normalize": "phone"
+      }
+    },
+    {
+      "field": "company",
+      "label": "Company Name",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "company",
+        "company name",
+        "companyname",
+        "organization",
+        "organization name",
+        "firm",
+        "account",
+        "account name"
+      ],
+      "description": "Company or organization name"
+    },
+    {
+      "field": "industry",
+      "label": "Industry",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "industry",
+        "vertical",
+        "sector",
+        "business sector",
+        "domain"
+      ],
+      "description": "Industry or vertical sector"
+    },
+    {
+      "field": "companySize",
+      "label": "Company Size",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "company size",
+        "companysize",
+        "size",
+        "employee count",
+        "employees",
+        "headcount"
+      ],
+      "description": "Company size, employee count or bracket"
+    },
+    {
+      "field": "jobTitle",
+      "label": "Job Title",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "job title",
+        "jobtitle",
+        "title",
+        "designation",
+        "role",
+        "position",
+        "occupation"
+      ],
+      "description": "Job title or position of the lead"
+    },
+    {
+      "field": "city",
+      "label": "City",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "city",
+        "town",
+        "location",
+        "locality"
+      ],
+      "description": "City or municipality"
+    },
+    {
+      "field": "state",
+      "label": "State / Province",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "state",
+        "province",
+        "region"
+      ],
+      "description": "State, province, or region"
+    },
+    {
+      "field": "country",
+      "label": "Country",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "country",
+        "nation",
+        "country code"
+      ],
+      "description": "Country name or country code"
+    },
+    {
+      "field": "language",
+      "label": "Language",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "language",
+        "preferred language",
+        "lang"
+      ],
+      "description": "Preferred communication language"
+    },
+    {
+      "field": "pinCode",
+      "label": "Postal Code / PIN Code",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "pin code",
+        "pincode",
+        "postal code",
+        "postalcode",
+        "zip",
+        "zip code",
+        "zipcode"
+      ],
+      "description": "Postal code or PIN code"
+    },
+    {
+      "field": "territory",
+      "label": "Territory",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "territory",
+        "sales territory",
+        "sales region",
+        "zone",
+        "sales zone"
+      ],
+      "description": "Assigned sales territory or region"
+    },
+    {
+      "field": "product",
+      "label": "Product",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "product",
+        "product interest",
+        "service",
+        "interested product",
+        "offering"
+      ],
+      "description": "Product or solution category of interest"
+    },
+    {
+      "field": "budget",
+      "label": "Budget",
+      "type": "number",
+      "required": false,
+      "aliases": [
+        "budget",
+        "budget amount",
+        "deal size",
+        "deal value",
+        "estimated budget",
+        "value"
+      ],
+      "description": "Estimated budget or opportunity value",
+      "validation": {
+        "min": 0
+      }
+    },
+    {
+      "field": "source",
+      "label": "Lead Source",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "source",
+        "lead source",
+        "leadsource",
+        "channel",
+        "acquisition channel",
+        "origin"
+      ],
+      "description": "Lead origin or acquisition channel"
+    },
+    {
+      "field": "status",
+      "label": "Lead Status",
+      "type": "enum",
+      "required": false,
+      "aliases": [
+        "status",
+        "lead status",
+        "leadstatus",
+        "stage"
+      ],
+      "description": "Lifecycle status of the lead",
+      "validation": {
+        "enumValues": [
+          "NEW",
+          "CONTACTED",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION",
+          "WON",
+          "LOST"
+        ],
+        "default": "NEW"
+      }
+    },
+    {
+      "field": "assignedToId",
+      "label": "Assigned User ID",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "assigned to id",
+        "assignedtoid",
+        "assignee id",
+        "assigneeid",
+        "owner id",
+        "ownerid",
+        "assigned to",
+        "assignee"
+      ],
+      "description": "User ID of the assigned team member"
+    },
+    {
+      "field": "externalId",
+      "label": "External ID",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "external id",
+        "externalid",
+        "crm id",
+        "crmid",
+        "foreign id",
+        "third party id"
+      ],
+      "description": "Unique identifier from an external system"
+    },
+    {
+      "field": "tags",
+      "label": "Tags",
+      "type": "array",
+      "required": false,
+      "aliases": [
+        "tags",
+        "tag",
+        "labels",
+        "label",
+        "keywords"
+      ],
+      "description": "Comma-separated list of lead tags"
+    },
+    {
+      "field": "notes",
+      "label": "Notes",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "notes",
+        "note",
+        "comment",
+        "comments",
+        "description",
+        "remarks"
+      ],
+      "description": "Initial note or comment for the lead"
+    }
+  ]
+}

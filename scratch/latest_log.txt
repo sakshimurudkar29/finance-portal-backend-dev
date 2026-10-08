@@ -1,0 +1,250 @@
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:51.878 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:53.879 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:55.881 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:55.966 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+[2026-10-01 18:51:55.966 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:57.884 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:51:59.885 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:00.002 +0530] INFO (9424): Reminder engine tick started
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:01.887 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:03.340 +0530] INFO (9424): Processing due reminders batch
+    count: 0
+[2026-10-01 18:52:03.888 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:05.890 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:05.904 +0530] INFO (9424): Reminder engine tick completed
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:07.892 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:09.893 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:11.896 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:13.897 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:15.898 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:15.969 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+[2026-10-01 18:52:15.969 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:17.901 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:19.903 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:21.904 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:23.906 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:25.908 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:27.910 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:29.910 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:31.912 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:33.915 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:35.917 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:35.972 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+[2026-10-01 18:52:35.972 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:37.918 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:39.920 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:41.923 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:42.937 +0530] ERROR (9424): request completed
+    req: {
+      "id": 23,
+      "method": "GET",
+      "url": "/api/notifications?limit=20",
+      "query": {
+        "limit": "20"
+      },
+      "params": {},
+      "headers": {
+        "host": "localhost:4000",
+        "connection": "keep-alive",
+        "sec-ch-ua-platform": "\"Android\"",
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjbW02MjB2d2kwMDAwa2hrc2pjOGlvdHE5Iiwicm9sZSI6IkFETUlOIiwib3JnYW5pemF0aW9uSWQiOiJjbXRiYXJxZG8wMDAwaXZwMjl0N2tsamhvIiwidG9rZW5UeXBlIjoiYWNjZXNzIiwiaWF0IjoxNzkwODYwNTE2LCJleHAiOjE3OTA4Njc3MTZ9.Jg1E4a6AaJ3dq8I7KaTv_z_kyUiAZ9fYmctIolfzmEs",
+        "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+        "accept": "application/json, text/plain, */*",
+        "sec-ch-ua": "\"Chromium\";v=\"154\", \"Google Chrome\";v=\"154\", \"Not A(Brand\";v=\"99\"",
+        "sec-ch-ua-mobile": "?1",
+        "origin": "http://localhost:3000",
+        "sec-fetch-site": "same-site",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty",
+        "referer": "http://localhost:3000/",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "accept-language": "en-US,en;q=0.9",
+        "if-none-match": "W/\"2d6e-Wfgf1u+vAD/WZ1/vhSmhNjU7rn0\""
+      },
+      "remoteAddress": "::1",
+      "remotePort": 58079
+    }
+    res: {
+      "statusCode": 304,
+      "headers": {
+        "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+        "origin-agent-cluster": "?1",
+        "referrer-policy": "no-referrer",
+        "strict-transport-security": "max-age=15552000; includeSubDomains",
+        "x-content-type-options": "nosniff",
+        "x-dns-prefetch-control": "off",
+        "x-download-options": "noopen",
+        "x-frame-options": "SAMEORIGIN",
+        "x-permitted-cross-domain-policies": "none",
+        "x-xss-protection": "0",
+        "access-control-allow-origin": "http://localhost:3000",
+        "vary": "Origin",
+        "access-control-allow-credentials": "true",
+        "x-request-id": "e9a34cbc-dfdb-4188-b438-ea40e3ab51c5",
+        "etag": "W/\"2d6e-Wfgf1u+vAD/WZ1/vhSmhNjU7rn0\""
+      }
+    }
+    responseTime: 2164
+[2026-10-01 18:52:43.529 +0530] ERROR (9424): request completed
+    req: {
+      "id": 24,
+      "method": "GET",
+      "url": "/api/notifications/unread-count",
+      "query": {},
+      "params": {},
+      "headers": {
+        "host": "localhost:4000",
+        "connection": "keep-alive",
+        "sec-ch-ua-platform": "\"Android\"",
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjbW02MjB2d2kwMDAwa2hrc2pjOGlvdHE5Iiwicm9sZSI6IkFETUlOIiwib3JnYW5pemF0aW9uSWQiOiJjbXRiYXJxZG8wMDAwaXZwMjl0N2tsamhvIiwidG9rZW5UeXBlIjoiYWNjZXNzIiwiaWF0IjoxNzkwODYwNTE2LCJleHAiOjE3OTA4Njc3MTZ9.Jg1E4a6AaJ3dq8I7KaTv_z_kyUiAZ9fYmctIolfzmEs",
+        "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+        "accept": "application/json, text/plain, */*",
+        "sec-ch-ua": "\"Chromium\";v=\"154\", \"Google Chrome\";v=\"154\", \"Not A(Brand\";v=\"99\"",
+        "sec-ch-ua-mobile": "?1",
+        "origin": "http://localhost:3000",
+        "sec-fetch-site": "same-site",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty",
+        "referer": "http://localhost:3000/",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "accept-language": "en-US,en;q=0.9",
+        "if-none-match": "W/\"42-gDFp7i8lHYcUPl7wpv29chu6xkQ\""
+      },
+      "remoteAddress": "::1",
+      "remotePort": 58078
+    }
+    res: {
+      "statusCode": 304,
+      "headers": {
+        "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+        "origin-agent-cluster": "?1",
+        "referrer-policy": "no-referrer",
+        "strict-transport-security": "max-age=15552000; includeSubDomains",
+        "x-content-type-options": "nosniff",
+        "x-dns-prefetch-control": "off",
+        "x-download-options": "noopen",
+        "x-frame-options": "SAMEORIGIN",
+        "x-permitted-cross-domain-policies": "none",
+        "x-xss-protection": "0",
+        "access-control-allow-origin": "http://localhost:3000",
+        "vary": "Origin",
+        "access-control-allow-credentials": "true",
+        "x-request-id": "d411d764-7806-4db5-b9d9-4b58bd402440",
+        "etag": "W/\"42-gDFp7i8lHYcUPl7wpv29chu6xkQ\""
+      }
+    }
+    responseTime: 2753
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:43.926 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:45.141 +0530] ERROR (9424): request completed
+    req: {
+      "id": 25,
+      "method": "GET",
+      "url": "/api/notifications/unread-count",
+      "query": {},
+      "params": {},
+      "headers": {
+        "host": "localhost:4000",
+        "connection": "keep-alive",
+        "sec-ch-ua-platform": "\"Android\"",
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjbW02MjB2d2kwMDAwa2hrc2pjOGlvdHE5Iiwicm9sZSI6IkFETUlOIiwib3JnYW5pemF0aW9uSWQiOiJjbXRiYXJxZG8wMDAwaXZwMjl0N2tsamhvIiwidG9rZW5UeXBlIjoiYWNjZXNzIiwiaWF0IjoxNzkwODYwNTE2LCJleHAiOjE3OTA4Njc3MTZ9.Jg1E4a6AaJ3dq8I7KaTv_z_kyUiAZ9fYmctIolfzmEs",
+        "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+        "accept": "application/json, text/plain, */*",
+        "sec-ch-ua": "\"Chromium\";v=\"154\", \"Google Chrome\";v=\"154\", \"Not A(Brand\";v=\"99\"",
+        "sec-ch-ua-mobile": "?1",
+        "origin": "http://localhost:3000",
+        "sec-fetch-site": "same-site",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty",
+        "referer": "http://localhost:3000/",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "accept-language": "en-US,en;q=0.9",
+        "if-none-match": "W/\"42-gDFp7i8lHYcUPl7wpv29chu6xkQ\""
+      },
+      "remoteAddress": "::1",
+      "remotePort": 58078
+    }
+    res: {
+      "statusCode": 304,
+      "headers": {
+        "content-security-policy": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+        "origin-agent-cluster": "?1",
+        "referrer-policy": "no-referrer",
+        "strict-transport-security": "max-age=15552000; includeSubDomains",
+        "x-content-type-options": "nosniff",
+        "x-dns-prefetch-control": "off",
+        "x-download-options": "noopen",
+        "x-frame-options": "SAMEORIGIN",
+        "x-permitted-cross-domain-policies": "none",
+        "x-xss-protection": "0",
+        "access-control-allow-origin": "http://localhost:3000",
+        "vary": "Origin",
+        "access-control-allow-credentials": "true",
+        "x-request-id": "0d91a8f2-e73b-4934-a330-8404802bf221",
+        "etag": "W/\"42-gDFp7i8lHYcUPl7wpv29chu6xkQ\""
+      }
+    }
+    responseTime: 1607
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:45.929 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:47.930 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:49.932 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:51.933 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:53.937 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:55.940 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:55.974 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+[2026-10-01 18:52:55.974 +0530] ERROR (9424): Sync worker: connection error
+    error: "connect ECONNREFUSED 127.0.0.1:6379"
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:57.942 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:52:59.942 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:53:00.006 +0530] INFO (9424): Reminder engine tick started
+[2026-10-01 18:53:01.463 +0530] INFO (9424): Processing due reminders batch
+    count: 0
+Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
+[2026-10-01 18:53:01.943 +0530] WARN (9424): Redis connection failed, continuing without cache: connect ECONNREFUSED 127.0.0.1:6379
