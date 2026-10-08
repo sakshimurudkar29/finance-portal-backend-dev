@@ -849,3 +849,246 @@ authRouter.patch("/me", requireAuth, avatarUpload.single("avatar"), async (req, 
     return next(err);
   }
 });
+
+const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+const resetPasswordSchema = z.object({
+  email: z.string().email(),
+  otp: z.string().length(6),
+  newPassword: z.string().min(8),
+});
+
+const verifyEmailSchema = z.object({
+  email: z.string().email(),
+  otp: z.string().length(6),
+});
+
+/**
+ * @openapi
+ * /auth/forgot-password:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Request password recovery OTP
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *     responses:
+ *       200:
+ *         description: OTP sent successfully (generic response)
+ *       400:
+ *         description: Validation error
+ *       429:
+ *         description: Too many requests
+ */
+authRouter.post("/forgot-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const { email } = forgotPasswordSchema.parse(req.body);
+    
+    const successMessage = "If an account exists with that email, we have sent a password reset OTP.";
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return res.json({ success: true, message: successMessage });
+    }
+
+    const recentOtp = await prisma.otpToken.findFirst({
+      where: {
+        userId: user.id,
+        type: "PASSWORD_RESET",
+        createdAt: { gte: new Date(Date.now() - 60 * 1000) }
+      }
+    });
+
+    if (recentOtp) {
+      return res.json({ success: true, message: successMessage });
+    }
+
+    const { randomInt } = require("crypto");
+    const otp = randomInt(100000, 1000000).toString();
+    const otpHash = await bcrypt.hash(otp, 10);
+
+    await prisma.otpToken.deleteMany({
+      where: { userId: user.id, type: "PASSWORD_RESET" }
+    });
+
+    await prisma.otpToken.create({
+      data: {
+        userId: user.id,
+        type: "PASSWORD_RESET",
+        tokenHash: otpHash,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      }
+    });
+
+    console.log(`\n\n[DEV-ONLY] OTP for ${email}: ${otp}\n\n`);
+
+    return res.json({ success: true, message: successMessage });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /auth/reset-password:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Reset password using OTP
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, otp, newPassword]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *               newPassword:
+ *                 type: string
+ *                 minLength: 8
+ *     responses:
+ *       200:
+ *         description: Password reset successfully
+ *       400:
+ *         description: Invalid OTP or expired
+ *       404:
+ *         description: User not found
+ */
+authRouter.post("/reset-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const { email, otp, newPassword } = resetPasswordSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid request.", 400));
+    }
+
+    const otpRecord = await prisma.otpToken.findFirst({
+      where: { userId: user.id, type: "PASSWORD_RESET" }
+    });
+
+    if (!otpRecord) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid or expired OTP.", 400));
+    }
+
+    if (otpRecord.expiresAt < new Date()) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "OTP has expired.", 400));
+    }
+
+    if (otpRecord.attempts >= 3) {
+      await prisma.otpToken.delete({ where: { id: otpRecord.id } });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Too many failed attempts. Please request a new OTP.", 400));
+    }
+
+    const isMatch = await bcrypt.compare(otp, otpRecord.tokenHash);
+    if (!isMatch) {
+      await prisma.otpToken.update({
+        where: { id: otpRecord.id },
+        data: { attempts: otpRecord.attempts + 1 }
+      });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid OTP.", 400));
+    }
+
+    const hashedNewPassword = await bcrypt.hash(newPassword, 10);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { password: hashedNewPassword }
+      }),
+      prisma.otpToken.delete({ where: { id: otpRecord.id } }),
+      prisma.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() }
+      })
+    ]);
+
+    return res.json({ success: true, message: "Password has been successfully reset." });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /auth/verify-email:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Verify email using OTP
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, otp]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               otp:
+ *                 type: string
+ *                 example: "123456"
+ *     responses:
+ *       200:
+ *         description: Email verified successfully
+ *       400:
+ *         description: Invalid OTP or expired
+ */
+authRouter.post("/verify-email", authRateLimiter, async (req, res, next) => {
+  try {
+    const { email, otp } = verifyEmailSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid request.", 400));
+    }
+
+    const otpRecord = await prisma.otpToken.findFirst({
+      where: { userId: user.id, type: "EMAIL_VERIFY" }
+    });
+
+    if (!otpRecord) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid or expired OTP.", 400));
+    }
+
+    if (otpRecord.expiresAt < new Date()) {
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "OTP has expired.", 400));
+    }
+
+    if (otpRecord.attempts >= 3) {
+      await prisma.otpToken.delete({ where: { id: otpRecord.id } });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Too many failed attempts. Please request a new OTP.", 400));
+    }
+
+    const isMatch = await bcrypt.compare(otp, otpRecord.tokenHash);
+    if (!isMatch) {
+      await prisma.otpToken.update({
+        where: { id: otpRecord.id },
+        data: { attempts: otpRecord.attempts + 1 }
+      });
+      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid OTP.", 400));
+    }
+
+    await prisma.otpToken.delete({ where: { id: otpRecord.id } });
+    
+    return res.json({ success: true, message: "Email successfully verified." });
+  } catch (err) {
+    return next(err);
+  }
+});

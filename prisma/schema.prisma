@@ -399,6 +399,21 @@ model RefreshToken {
   @@index([expiresAt])
 }
 
+model OtpToken {
+  id             String        @id @default(cuid())
+  userId         String
+  tokenHash      String
+  type           String        @default("PASSWORD_RESET")
+  expiresAt      DateTime
+  attempts       Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+
 model User {
   id           String  @id @default(cuid())
   email        String  @unique
@@ -486,6 +501,7 @@ model User {
   attachmentsCreated    Attachment[]           @relation("AttachmentCreatedBy")
   dealSharedOwners      DealSharedOwner[]
   decidedNbaProposals   DealNbaProposal[]
+  otpTokens             OtpToken[]
 
   @@index([organizationId])
 }
@@ -3618,6 +3634,7 @@ enum ProposalStatus {
   APPROVED
   REJECTED
   APPLIED
+  CANCELLED
 }
 
 model CrmUpdateProposal {
