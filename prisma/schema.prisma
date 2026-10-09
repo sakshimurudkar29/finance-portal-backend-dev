@@ -468,19 +468,18 @@ model RefreshToken {
 }
 
 model OtpToken {
-  id             String        @id @default(cuid())
-  userId         String
-  tokenHash      String
-  type           String        @default("PASSWORD_RESET")
-  expiresAt      DateTime
-  attempts       Int           @default(0)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String
+  type      String   @default("PASSWORD_RESET")
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, type])
 }
-
 
 model User {
   id           String  @id @default(cuid())
@@ -524,6 +523,8 @@ model User {
   memberships                    OrganizationMembership[]
   dashboardLayouts               DashboardLayout[]
   projectMemberships             ProjectMember[]
+  sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
+  receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
     sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
   teamMessageReactions           TeamMessageReaction[]
