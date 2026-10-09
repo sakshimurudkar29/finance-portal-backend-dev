@@ -481,6 +481,7 @@ model OtpToken {
   @@index([userId, type])
 }
 
+
 model User {
   id           String  @id @default(cuid())
   email        String  @unique
@@ -585,6 +586,18 @@ model User {
   dealSharedOwners      DealSharedOwner[]
   decidedNbaProposals   DealNbaProposal[]
   otpTokens             OtpToken[]
+  createdWorkspacePages         WorkspacePage[]        @relation("WorkspacePageCreatedBy")
+  workspaceComments             WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
+  createdAgents                 Agent[]                @relation("CreatedAgents")
+  createdAgentVersions          AgentVersion[]         @relation("CreatedAgentVersions")
+  pageRevisions                 PageRevision[]         @relation("PageRevisionEditedBy")
+  pagePermissions               PagePermission[]       @relation("PagePermissionUser")
+  pageAnalytics                 PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
+  requestedApprovals            AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals              AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions           AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories                 AgentMemory[]          @relation("UserAgentMemories")
+  attachmentsCreated            Attachment[]           @relation("AttachmentCreatedBy")
   reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
 
   @@index([organizationId])

@@ -930,6 +930,7 @@ authRouter.post("/forgot-password", authRateLimiter, async (req, res, next) => {
     });
 
     if (recentOtp) {
+      return res.json({ success: true, message: successMessage });
       return next(new AppError(ErrorCode.RATE_LIMIT_EXCEEDED, "Please wait before requesting another OTP.", 429, { retryAfter: 60 }));
     }
 
