@@ -467,6 +467,21 @@ model RefreshToken {
   @@index([expiresAt])
 }
 
+model OtpToken {
+  id             String        @id @default(cuid())
+  userId         String
+  tokenHash      String
+  type           String        @default("PASSWORD_RESET")
+  expiresAt      DateTime
+  attempts       Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+
 model User {
   id           String  @id @default(cuid())
   email        String  @unique
@@ -556,6 +571,21 @@ model User {
   overriddenLeadQualifications   LeadQualification[]       @relation("LeadQualificationOverrides")
 
   // ── Workspace MVP & Agent Registry ──
+  createdWorkspacePages WorkspacePage[]        @relation("WorkspacePageCreatedBy")
+  workspaceComments     WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
+  createdAgents         Agent[]                @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
+  pageRevisions         PageRevision[]         @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]       @relation("PagePermissionUser")
+  pageAnalytics         PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
+  requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories         AgentMemory[]          @relation("UserAgentMemories")
+  attachmentsCreated    Attachment[]           @relation("AttachmentCreatedBy")
+  dealSharedOwners      DealSharedOwner[]
+  decidedNbaProposals   DealNbaProposal[]
+  otpTokens             OtpToken[]
   createdWorkspacePages         WorkspacePage[]        @relation("WorkspacePageCreatedBy")
   workspaceComments             WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
   createdAgents                 Agent[]                @relation("CreatedAgents")
