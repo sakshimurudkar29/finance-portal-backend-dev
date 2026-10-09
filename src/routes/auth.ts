@@ -129,9 +129,6 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       where: { userId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-      return next(new AppError(ErrorCode.UNAUTHORIZED, "Account is inactive or suspended. Please contact support.", 401));
-    }
-
 
     const response = buildAuthResponse(user);
 

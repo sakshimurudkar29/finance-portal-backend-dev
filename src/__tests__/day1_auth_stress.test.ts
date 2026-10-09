@@ -1,6 +1,3 @@
-declare module '*/shared/jwt' {
-  export function generateAccessToken(user: string, orgId: string, role: string): string;
-}
 import request from 'supertest';
 import { app } from '../app';
 import { prisma } from '../lib/prisma';
@@ -44,7 +41,12 @@ describe('Day 1 Auth API Stress Tests (4x Angles)', () => {
     expect(res.body.user.email).toBe(testEmail);
     expect(res.headers['set-cookie']).toBeDefined();
 
-    testCookies = res.headers['set-cookie'];
+    const setCookieHeader = res.headers['set-cookie'];
+    testCookies = Array.isArray(setCookieHeader)
+      ? setCookieHeader
+      : setCookieHeader
+        ? [setCookieHeader]
+        : [];
 
     // Access protected route
     const meRes = await request(app)
