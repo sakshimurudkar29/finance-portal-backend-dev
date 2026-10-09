@@ -27,6 +27,9 @@ const updatePreferenceSchema = z.object({
  *     summary: Get user's notification preferences matrix and quiet hours
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Notification preferences matrix
  */
 notificationPreferenceRouter.get("/", async (req, res, next) => {
   try {
@@ -71,6 +74,9 @@ notificationPreferenceRouter.get("/", async (req, res, next) => {
  *     summary: Update notification preferences for a category
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Updated notification preference
  */
 notificationPreferenceRouter.put("/", async (req, res, next) => {
   try {

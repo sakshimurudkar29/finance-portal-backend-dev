@@ -383,12 +383,13 @@ export class LeadEnrichmentService {
     const now = new Date();
     const tenYearsExpiry = new Date(now.getTime() + 10 * 365 * 86400000);
 
-    const [updatedField] = await this.db.$transaction([
-      this.db.lead.update({
+    const updatedField = await this.db.$transaction(async (tx) => {
+      await tx.lead.update({
         where: { id: leadId },
         data: { [fieldName]: fieldValue },
-      }),
-      this.db.leadEnrichmentField.upsert({
+      });
+
+      const fieldRecord = await tx.leadEnrichmentField.upsert({
         where: {
           organizationId_leadId_fieldName: {
             organizationId,
@@ -419,8 +420,9 @@ export class LeadEnrichmentService {
           fetchedAt: now,
           expiresAt: tenYearsExpiry,
         },
-      }),
-      this.db.leadActivity.create({
+      });
+
+      const overrideActivity = await tx.leadActivity.create({
         data: {
           leadId,
           type: LeadActivityType.NOTE_ADDED,
@@ -428,8 +430,24 @@ export class LeadEnrichmentService {
           createdById: userId,
           metadata: { fieldName, fieldValue, isUserOverride: true },
         },
-      }),
-    ]);
+      });
+
+      await publishActivitySignal(tx, {
+        organizationId,
+        leadId,
+        sourceId: overrideActivity.id,
+        occurredAt: overrideActivity.createdAt,
+        payload: {
+          activityType: overrideActivity.type,
+          fieldName,
+          isUserOverride: true,
+        },
+      }).catch((sigErr) => {
+        logger.warn({ err: sigErr }, "Non-fatal signal publish error during lead field override");
+      });
+
+      return fieldRecord;
+    });
 
     return {
       fieldName,

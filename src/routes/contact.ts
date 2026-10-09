@@ -259,7 +259,7 @@ contactRouter.post("/import", upload.single("file"), async (req, res, next) => {
  *               city: { type: string, nullable: true, example: Lauriya }
  *               source: { type: string, nullable: true, enum: [Website, Referral, LinkedIn, Cold Outreach, Event, Other], example: Referral }
  *               status: { type: string, enum: [Active, Inactive, Lead, Customer, Partner], default: Lead, example: Lead }
- *               notes: { type: string, nullable: true, example: Potential client, interested in ERP solution. }
+ *               notes: { type: string, nullable: true, example: "Potential client, interested in ERP solution." }
  *     responses:
  *       201:
  *         description: Contact created

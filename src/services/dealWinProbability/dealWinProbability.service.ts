@@ -93,6 +93,28 @@ export class DealWinProbabilityService {
   }
 
   /**
+   * Sanitizes deal win probability response to remove internal model internals
+   * (modelVersion, snapshotId, evidenceTimestamp, raw feature vectors) for customer views.
+   */
+  public static sanitizeWinProbabilityResponse(
+    prediction: any,
+    includeTechnical = false
+  ) {
+    if (includeTechnical) return prediction;
+
+    const {
+      modelVersion,
+      snapshotId,
+      evidenceTimestamp,
+      features,
+      metadata,
+      ...customerFacing
+    } = prediction;
+
+    return customerFacing;
+  }
+
+  /**
    * Retrieve historical prediction snapshots for a deal
    */
   public static async getDealSnapshots(

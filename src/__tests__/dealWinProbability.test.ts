@@ -586,16 +586,24 @@ describe("BE-2 Day 3: Win Probability, Prediction Snapshots & Calibration Test S
       expect(res.status).toBe(401);
     });
 
-    it("should allow regular USER and VIEWER in the organization to read win probability", async () => {
+    it("should allow regular USER and VIEWER in the organization to read win probability without exposing technical model internals (Issue 11)", async () => {
       const userRes = await request(app)
         .get("/api/deals/deal_target_101/win-probability")
         .set("Authorization", `Bearer ${userTokenA}`);
       expect(userRes.status).toBe(200);
+      expect(userRes.body.dealId).toBe("deal_target_101");
+      expect(userRes.body.probability).toBeDefined();
+      // Issue 11: model internals omitted for customer-facing views
+      expect(userRes.body.modelVersion).toBeUndefined();
+      expect(userRes.body.snapshotId).toBeUndefined();
+      expect(userRes.body.evidenceTimestamp).toBeUndefined();
 
       const viewerRes = await request(app)
         .get("/api/deals/deal_target_101/win-probability")
         .set("Authorization", `Bearer ${viewerTokenA}`);
       expect(viewerRes.status).toBe(200);
+      expect(viewerRes.body.probability).toBeDefined();
+      expect(viewerRes.body.modelVersion).toBeUndefined();
     });
   });
 
