@@ -525,8 +525,6 @@ model User {
   projectMemberships             ProjectMember[]
   sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
-    sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
-  receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
   teamMessageReactions           TeamMessageReaction[]
   createdChannels                Channel[]                 @relation("ChannelCreatedBy")
   channelMembers                 ChannelMember[]
@@ -587,21 +585,7 @@ model User {
   dealSharedOwners      DealSharedOwner[]
   decidedNbaProposals   DealNbaProposal[]
   otpTokens             OtpToken[]
-  createdWorkspacePages         WorkspacePage[]        @relation("WorkspacePageCreatedBy")
-  workspaceComments             WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
-  createdAgents                 Agent[]                @relation("CreatedAgents")
-  createdAgentVersions          AgentVersion[]         @relation("CreatedAgentVersions")
-  pageRevisions                 PageRevision[]         @relation("PageRevisionEditedBy")
-  pagePermissions               PagePermission[]       @relation("PagePermissionUser")
-  pageAnalytics                 PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
-  requestedApprovals            AgentApprovalRequest[] @relation("RequestedApprovals")
-  decidedApprovals              AgentApprovalRequest[] @relation("DecidedApprovals")
-  initiatedExecutions           AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
-  agentMemories                 AgentMemory[]          @relation("UserAgentMemories")
-  attachmentsCreated            Attachment[]           @relation("AttachmentCreatedBy")
   reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
-  dealSharedOwners              DealSharedOwner[]
-  decidedNbaProposals           DealNbaProposal[]
 
   @@index([organizationId])
 }
