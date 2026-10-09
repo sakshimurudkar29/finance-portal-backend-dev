@@ -46,8 +46,9 @@ describe("Auth Day 1 - Security and Session Foundation", () => {
       expect(res.body.user.password).toBeUndefined();
 
       // Check cookies
-      const cookies = res.headers["set-cookie"];
-      expect(cookies).toBeDefined();
+      const rawCookies = res.headers["set-cookie"];
+      expect(rawCookies).toBeDefined();
+      const cookies = Array.isArray(rawCookies) ? rawCookies : [rawCookies || ""];
       const hasAccessTokenCookie = cookies.some((c: string) => c.includes("accessToken="));
       const hasHttpOnly = cookies.some((c: string) => c.includes("HttpOnly"));
       expect(hasAccessTokenCookie).toBe(true);
@@ -58,14 +59,14 @@ describe("Auth Day 1 - Security and Session Foundation", () => {
         .get("/auth/me")
         .set("Authorization", `Bearer ${res.body.token}`);
       expect(meResHeader.status).toBe(200);
-      expect(meResHeader.body.email).toBe(testEmail);
+      expect(meResHeader.body.data.email).toBe(testEmail);
 
       // Access protected route using the token via Cookie
       const meResCookie = await request(app)
         .get("/auth/me")
         .set("Cookie", [`accessToken=${res.body.token}`]);
       expect(meResCookie.status).toBe(200);
-      expect(meResCookie.body.email).toBe(testEmail);
+      expect(meResCookie.body.data.email).toBe(testEmail);
     });
   });
 
@@ -110,8 +111,9 @@ describe("Auth Day 1 - Security and Session Foundation", () => {
         .send({ refreshToken });
         
       expect(logoutRes.status).toBe(200);
-      const cookies = logoutRes.headers["set-cookie"];
-      expect(cookies).toBeDefined();
+      const rawCookies = logoutRes.headers["set-cookie"];
+      expect(rawCookies).toBeDefined();
+      const cookies = Array.isArray(rawCookies) ? rawCookies : [rawCookies || ""];
       const clearsAccessToken = cookies.some((c: string) => c.includes("accessToken=;") || c.includes("accessToken=;") || c.includes("Max-Age=0") || c.includes("Expires="));
       expect(clearsAccessToken).toBe(true);
     });
