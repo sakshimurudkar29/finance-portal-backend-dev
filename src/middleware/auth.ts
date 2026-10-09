@@ -69,16 +69,36 @@ export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const list: Record<string, string> = {};
+  if (!cookieHeader) return list;
+  cookieHeader.split(`;`).forEach(function(cookie) {
+    let [ name, ...rest] = cookie.split(`=`);
+    name = name?.trim();
+    if (!name) return;
+    const value = rest.join(`=`).trim();
+    if (!value) return;
+    list[name] = decodeURIComponent(value);
+  });
+  return list;
+}
 
-  if (!authHeader?.startsWith("Bearer ")) {
-    return next(
-      new AppError(ErrorCode.UNAUTHORIZED, "Missing or malformed authorization header.", 401),
-    );
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
+  let token: string | undefined;
+
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) {
+    token = authHeader.substring("Bearer ".length);
+  } else {
+    const cookies = parseCookies(req.headers.cookie);
+    token = cookies.accessToken;
   }
 
-  const token = authHeader.substring("Bearer ".length);
+  if (!token) {
+    return next(
+      new AppError(ErrorCode.UNAUTHORIZED, "Missing authentication token.", 401),
+    );
+  }
 
   try {
     const payload = verifyAccessToken(token);

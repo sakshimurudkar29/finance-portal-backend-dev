@@ -107,14 +107,19 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
       where: { email },
       include: { role: true, organization: true },
     });
-    if (!user) {
+
+    // Mitigate timing attacks by always performing a bcrypt comparison
+    const hashToCompare = user ? user.password : "$2a$10$iVpp59LYOSyTVpvehkqQSuCjMXAg5xJYZXpYBHL65PZVSJZgWQgA2";
+    const isPasswordValid = await bcrypt.compare(password, hashToCompare);
+
+    if (!user || !isPasswordValid) {
       return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
     }
 
-    const ok = await bcrypt.compare(password, user.password);
-    if (!ok) {
-      return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.", 401));
+    if (!user.isActive || user.isSuspended) {
+      return next(new AppError(ErrorCode.UNAUTHORIZED, "Account is inactive or suspended. Please contact support.", 401));
     }
+
 
     const response = buildAuthResponse(user);
 
@@ -125,6 +130,20 @@ authRouter.post("/login", authRateLimiter, async (req, res, next) => {
         tokenHash: response.refreshTokenHash,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
+    });
+
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     return res.json({
@@ -237,6 +256,20 @@ authRouter.post("/register", async (req, res, next) => {
       },
     });
 
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
     return res.status(201).json({
       token: response.token,
       refreshToken: response.refreshToken,
@@ -316,6 +349,20 @@ authRouter.post("/refresh", authRateLimiter, async (req, res, next) => {
       }),
     ]);
 
+    res.cookie("accessToken", response.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 2 * 60 * 60 * 1000,
+    });
+    res.cookie("refreshToken", response.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/auth/refresh",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
     return res.json({
       token: response.token,
       refreshToken: response.refreshToken,
@@ -360,6 +407,8 @@ authRouter.post("/logout", authRateLimiter, async (req, res, next) => {
       },
     });
 
+    res.clearCookie("accessToken");
+    res.clearCookie("refreshToken", { path: "/auth/refresh" });
     return res.json({ success: true });
   } catch (err) {
     return next(err);
