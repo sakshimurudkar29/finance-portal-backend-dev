@@ -314,8 +314,6 @@ companyRouter.post("/create", async (req, res, next) => {
  *     parameters:
  *       - in: query
  *         name: page
- *       - in: query
- *         name: page
  *         schema:
  *           type: integer
  *           minimum: 1

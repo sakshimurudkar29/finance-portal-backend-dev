@@ -209,7 +209,7 @@ describe("Lead Qualification Engine Unit Tests", () => {
   });
 
   it("should allow manual qualification override and preserve audit reason and user ID", async () => {
-    mockDb.lead.findFirst.mockResolvedValueOnce({
+    mockDb.lead.findFirst.mockResolvedValue({
       ...sampleLead,
       qualifications: [{ score: 75, fitScore: 70, intentScore: 60, engagementScore: 60, intentLevel: "HIGH" }],
     });
@@ -228,6 +228,7 @@ describe("Lead Qualification Engine Unit Tests", () => {
     expect(result.isManualOverride).toBe(true);
     expect(result.overriddenById).toBe("usr_executive");
     expect(result.overrideReason).toContain("corporate gala");
+    expect(mockDb.leadSignalEvent.upsert).toHaveBeenCalled();
   });
 
   it("should preserve manual override on subsequent automatic qualification runs", async () => {

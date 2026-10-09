@@ -81,7 +81,13 @@ dealForecastRouter.get(
         asOfDate,
       });
 
-      return res.status(200).json(result);
+      const includeTechnical = req.query.includeTechnical === "true";
+      const customerFacingResult = DealForecastService.sanitizeOrganizationForecast(
+        result,
+        includeTechnical
+      );
+
+      return res.status(200).json(customerFacingResult);
     } catch (err) {
       return next(err);
     }

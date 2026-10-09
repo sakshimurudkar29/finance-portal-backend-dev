@@ -674,6 +674,9 @@ describe("BE-2 Day 2: Deal Health Score & Automatic Risk Detection Test Suite", 
       expect(res.body.data.length).toBeGreaterThan(0);
       const risk = res.body.data[0];
       expect(risk.evidence).toBeDefined();
+      // Issue 10: ensure human-readable summary is provided and internal detectorVersion is omitted
+      expect(risk.evidence.summary).toBeDefined();
+      expect(risk.detectorVersion).toBeUndefined();
       expect(risk.evidenceTimestamp).toBeDefined();
       expect(risk.severity).toBeDefined();
       expect(risk.reason).toBeDefined();

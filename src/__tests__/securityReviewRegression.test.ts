@@ -404,13 +404,17 @@ describe("Security Review & Reliability Hardening Suite", () => {
 
   describe("4. Bounded Pagination & Resource Limits", () => {
     it("should bound TaskService.listTasks to max 100 limit", async () => {
+      let capturedArgs: any;
+
       mockPrisma.task.findMany.mockImplementation(async (args: any) => {
-        return { args };
+        capturedArgs = args;
+        return [];
       });
 
-      const res = (await TaskService.listTasks(orgA, { limit: 500, page: 2 } as any)) as any;
-      expect(res.args.take).toBe(100);
-      expect(res.args.skip).toBe(100); // (2 - 1) * 100
+      await TaskService.listTasks(orgA, { limit: 500, page: 2 } as any);
+
+      expect(capturedArgs.take).toBe(100);
+      expect(capturedArgs.skip).toBe(100); // (2 - 1) * 100
     });
 
     it("should bound GET /projects to max 100 limit", async () => {

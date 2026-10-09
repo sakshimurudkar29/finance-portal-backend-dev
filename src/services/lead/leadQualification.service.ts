@@ -438,7 +438,7 @@ export class LeadQualificationService {
         },
       });
 
-      await tx.leadActivity.create({
+      const qualActivity = await tx.leadActivity.create({
         data: {
           leadId,
           type: LeadActivityType.STATUS_CHANGED,
@@ -451,6 +451,22 @@ export class LeadQualificationService {
             isManualOverride: true,
           },
         },
+      });
+
+      // Publish Outbox Signal
+      await publishActivitySignal(tx, {
+        organizationId,
+        leadId,
+        sourceId: qualActivity.id,
+        occurredAt: qualActivity.createdAt,
+        payload: {
+          activityType: qualActivity.type,
+          qualificationStatus: input.status,
+          isManualOverride: true,
+          overrideReason: input.reason,
+        },
+      }).catch((sigErr) => {
+        logger.warn({ err: sigErr }, "Non-fatal signal publish error during lead qualification override");
       });
 
       return created;

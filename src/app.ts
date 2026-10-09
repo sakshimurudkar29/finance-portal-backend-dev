@@ -62,6 +62,11 @@ import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
+import { salesActivityRouter } from "./routes/salesActivity";
+import { salesMeetingRouter } from "./routes/salesMeeting";
+import { salesProposalRouter } from "./routes/salesProposal";
+import { salesOutreachRouter } from "./routes/salesOutreach";
+import { salesSequenceRouter } from "./routes/salesSequence";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
@@ -113,6 +118,7 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
+import { salesExecutionRouter } from "./routes/salesExecution";
 
 const app = express();
 const selfOrigins = new Set([
@@ -345,6 +351,20 @@ app.use(
   requirePermission("dashboard.view"),
   dashboardRouter
 );
+app.use(
+  "/api/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
+app.use(
+  "/api/v1/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
@@ -522,7 +542,14 @@ app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplat
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
-app.use("/api/communications", requireAuth, communicationRouter);
+app.use("/api/sales", salesExecutionRouter);
+app.use("/sales", salesExecutionRouter);
+app.use("/api/sales/activities", requireAuth, requireOrganization, salesActivityRouter);
+app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRouter);
+app.use("/api/sales/proposals", requireAuth, requireOrganization, salesProposalRouter);
+app.use("/api/sales/outreach", requireAuth, requireOrganization, salesOutreachRouter);
+app.use("/api/sales/sequences", requireAuth, requireOrganization, salesSequenceRouter);
+app.use("/api/communications", requireAuth, requireOrganization, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
