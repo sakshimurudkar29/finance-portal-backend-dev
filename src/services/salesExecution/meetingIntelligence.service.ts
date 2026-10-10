@@ -12,6 +12,7 @@ import {
   MeetingIntelligenceDto,
 } from "./contracts/types";
 import { MeetingIntelligenceStatus } from "@prisma/client";
+import { whatsAppAiContextService } from "../ai/whatsAppAiContext.service";
 
 export class MeetingIntelligenceService {
   /**
@@ -42,18 +43,34 @@ export class MeetingIntelligenceService {
     }
 
     // Retrieve recent timeline activities for context
-    const recentActivities = await prisma.activity.findMany({
-      where: {
-        organizationId,
-        OR: [
-          ...(meeting.dealId ? [{ entityType: "DEAL" as const, entityId: meeting.dealId }] : []),
-          ...(meeting.contactId ? [{ entityType: "CONTACT" as const, entityId: meeting.contactId }] : []),
-          ...(meeting.leadId ? [{ entityType: "LEAD" as const, entityId: meeting.leadId }] : []),
-        ],
+    const entityOrConditions = [
+      ...(meeting.dealId ? [{ entityType: "DEAL" as const, entityId: meeting.dealId }] : []),
+      ...(meeting.contactId ? [{ entityType: "CONTACT" as const, entityId: meeting.contactId }] : []),
+      ...(meeting.leadId ? [{ entityType: "LEAD" as const, entityId: meeting.leadId }] : []),
+    ];
+
+    const recentActivities =
+      entityOrConditions.length > 0
+        ? await prisma.activity.findMany({
+            where: {
+              organizationId,
+              OR: entityOrConditions,
+            },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          })
+        : [];
+
+    const whatsAppContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      {
+        dealId: meeting.dealId,
+        contactId: meeting.contactId,
+        leadId: meeting.leadId,
+        phoneNumber: meeting.contact?.phone || meeting.lead?.phone,
       },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    });
+      { maxTotalMessages: 25, maxTotalChars: 4000 }
+    );
 
     const crmContext = {
       meetingTitle: meeting.title,
@@ -87,6 +104,16 @@ export class MeetingIntelligenceService {
         message: a.message,
         createdAt: a.createdAt,
       })),
+      whatsAppContext: whatsAppContext.hasConversations
+        ? {
+            conversationCount: whatsAppContext.conversationCount,
+            totalMessages: whatsAppContext.totalMessagesRetrieved,
+            inboundCount: whatsAppContext.inboundCount,
+            outboundCount: whatsAppContext.outboundCount,
+            lastInteractionAt: whatsAppContext.lastInteractionAt,
+            recentTranscript: whatsAppContext.formattedTranscript,
+          }
+        : null,
       customInstructions: options?.customInstructions,
     };
 
@@ -136,23 +163,36 @@ Output strictly valid JSON with no extra commentary or markdown.`;
         "AI meeting prep call failed or returned invalid format; applying deterministic fallback"
       );
 
+      const fallbackTalkingPoints = [
+        `Review recent engagements and project milestones`,
+        `Clarify decision timelines and stakeholder requirements`,
+        `Discuss next steps and potential implementation blockers`,
+      ];
+
+      if (whatsAppContext.hasConversations) {
+        fallbackTalkingPoints.push(
+          `Address recent WhatsApp conversation topics (${whatsAppContext.totalMessagesRetrieved} message(s) exchanged)`
+        );
+      }
+
+      const combinedRecentSignals = [
+        ...recentActivities.map((a) => `${a.type}: ${a.message}`),
+        ...whatsAppContext.signalHighlights,
+      ].slice(0, 10);
+
       // Safe deterministic fallback to protect CRM data
       prepBrief = {
         executiveBrief: `Preparation for ${meeting.title} with ${
           meeting.contact?.name || meeting.lead?.name || "the prospect"
         }. Goal: advance active pipeline opportunity.`,
-        talkingPoints: [
-          `Review recent engagements and project milestones`,
-          `Clarify decision timelines and stakeholder requirements`,
-          `Discuss next steps and potential implementation blockers`,
-        ],
+        talkingPoints: fallbackTalkingPoints,
         expectedObjections: [
           {
             objection: "Timeline delays or procurement bandwidth constraints",
             recommendedResponse: "Offer modular delivery milestones and assist with procurement security documentation",
           },
         ],
-        recentSignals: recentActivities.map((a) => `${a.type}: ${a.message}`),
+        recentSignals: combinedRecentSignals,
         riskSummary: meeting.deal?.risks?.length
           ? `Active deal risks: ${meeting.deal.risks.map((r) => r.riskType).join(", ")}`
           : "No critical blockers flagged in CRM.",

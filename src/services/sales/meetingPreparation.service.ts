@@ -4,6 +4,7 @@ import {
   MeetingPrepRequest,
   MeetingPrepResponse,
 } from "../../contracts/meetingIntelligence.contract";
+import { whatsAppAiContextService } from "../ai/whatsAppAiContext.service";
 
 export interface GenerateMeetingPrepOptions extends MeetingPrepRequest {
   organizationId: string;
@@ -136,7 +137,7 @@ export class MeetingPreparationService {
       };
     }
 
-    // 5. Gather Recent Activities (captured activities, emails, calls, meetings)
+    // 5. Gather Recent Activities (captured activities, emails, calls, meetings, and WhatsApp)
     const recentActivitiesRaw = await tx.capturedActivity.findMany({
       where: {
         organizationId,
@@ -151,6 +152,12 @@ export class MeetingPreparationService {
       take: 10,
     });
 
+    const capturedExternalIds = new Set(
+      recentActivitiesRaw
+        .map((a: any) => a.externalId || a.sourceMetadata?.metaMessageId)
+        .filter(Boolean)
+    );
+
     const recentActivities = recentActivitiesRaw.map((a: any) => ({
       id: a.id,
       channel: a.channel,
@@ -158,6 +165,44 @@ export class MeetingPreparationService {
       subject: a.subject,
       occurredAt: a.occurredAt,
     }));
+
+    const whatsAppContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      {
+        customerId,
+        dealId,
+        contactId,
+        leadId,
+        phoneNumber: contactRecord?.phone || customerRecord?.phone || leadRecord?.phone,
+      },
+      { tx, maxTotalMessages: 20, maxTotalChars: 4000 }
+    );
+
+    if (whatsAppContext.hasConversations) {
+      for (const conv of whatsAppContext.conversations) {
+        for (const msg of conv.recentMessages) {
+          if (msg.metaId && capturedExternalIds.has(msg.metaId)) {
+            continue;
+          }
+          if (recentActivities.some((a: any) => a.id === msg.id)) {
+            continue;
+          }
+          recentActivities.push({
+            id: msg.id,
+            channel: "WHATSAPP",
+            activityType: msg.direction === "INBOUND" ? "WHATSAPP.RECEIVED" : "WHATSAPP.SENT",
+            subject: `WhatsApp ${msg.direction.toLowerCase()}: ${msg.text.slice(0, 80)}`,
+            occurredAt: new Date(msg.createdAt),
+          });
+        }
+      }
+      recentActivities.sort(
+        (a: any, b: any) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+      );
+      if (recentActivities.length > 10) {
+        recentActivities.length = 10;
+      }
+    }
 
     // 6. Gather Prior Commitments & Action Items from past Meeting Intelligence
     const priorIntelligences = await tx.meetingIntelligence.findMany({
@@ -271,6 +316,12 @@ export class MeetingPreparationService {
     }
     if (previousCommitments.length > 0) {
       talkingPoints.push(`Review status of previous commitments (${previousCommitments[0].description}).`);
+    }
+    if (whatsAppContext.hasConversations) {
+      const latestHighlight = whatsAppContext.signalHighlights[0] || "recent messages";
+      talkingPoints.push(
+        `Address recent WhatsApp conversation (${whatsAppContext.totalMessagesRetrieved} message(s); latest: ${latestHighlight}).`
+      );
     }
     if (companyRecord) {
       talkingPoints.push(`Align on organization goals for ${companyRecord.name}.`);

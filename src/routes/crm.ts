@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getLeadScores } from "../services/leadScore.service";
 import { getActiveProvider } from "../services/aiProviderService";
 import { communicationIntelligenceService } from "../services/ai/communicationIntelligence.service";
+import { whatsAppAiContextService } from "../services/ai/whatsAppAiContext.service";
 import { apiRateLimiter } from "../middleware/rateLimit";
 import { getActivityTimeline } from "../services/activityTimeline.service";
 import { sanitizeActivityMessage } from "../services/timeline.mapper";
@@ -726,6 +727,12 @@ crmRouter.post("/leads/:id/ai-summary", async (req, res, next) => {
 
     if (!lead) return res.status(404).json({ message: "Lead not found" });
 
+    const waContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      { leadId: lead.id, phoneNumber: lead.phone },
+      { maxTotalMessages: 15, maxTotalChars: 2500 }
+    );
+
     const ai = getActiveProvider();
     const aiSummary = await ai.chat(
       [{
@@ -738,6 +745,7 @@ Source: ${lead.source ?? "N/A"}
 Emails: ${lead.emails.length}
 Meetings: ${lead.meetings.length}
 Recent activities: ${lead.activities.map((a) => a.message).join(", ") || "None"}
+WhatsApp messages (${waContext.totalMessagesRetrieved}): ${waContext.formattedTranscript}
 
 Write a 3-4 sentence summary of this lead's engagement and potential.`,
       }],
@@ -794,6 +802,12 @@ crmRouter.post("/leads/:id/next-action", async (req, res, next) => {
 
     if (!lead) return res.status(404).json({ message: "Lead not found" });
 
+    const waContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      { leadId: lead.id, phoneNumber: lead.phone },
+      { maxTotalMessages: 10, maxTotalChars: 2000 }
+    );
+
     const ai = getActiveProvider();
     const nextAction = await ai.chat(
       [{
@@ -804,6 +818,7 @@ Status: ${lead.status}
 Emails sent: ${lead.emails.length}
 Meetings held: ${lead.meetings.length}
 Last activity: ${lead.activities[0]?.message ?? "None"}
+Recent WhatsApp messages: ${waContext.formattedTranscript}
 
 Give one specific, actionable recommendation with a reason why.`,
       }],
@@ -864,6 +879,12 @@ crmRouter.post("/deals/:id/ai-summary", async (req, res, next) => {
 
     if (!deal) return res.status(404).json({ message: "Deal not found" });
 
+    const waContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      { dealId: deal.id, contactId: deal.contactId, leadId: deal.leadId },
+      { maxTotalMessages: 15, maxTotalChars: 2500 }
+    );
+
     const ai = getActiveProvider();
     const aiSummary = await ai.chat(
       [{
@@ -875,6 +896,7 @@ Amount: $${deal.amount} ${deal.currency}
 Contact: ${deal.contact?.name ?? "N/A"}
 Recent notes: ${deal.dealNotes.map((n) => n.note).join(", ") || "None"}
 Recent activities: ${deal.activities.map((a) => a.message).join(", ") || "None"}
+WhatsApp messages (${waContext.totalMessagesRetrieved}): ${waContext.formattedTranscript}
 
 Write a 3-4 sentence summary of this deal's current state and likelihood to close.`,
       }],
@@ -935,6 +957,12 @@ crmRouter.post("/deals/:id/next-action", async (req, res, next) => {
 
     if (!deal) return res.status(404).json({ message: "Deal not found" });
 
+    const waContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      { dealId: deal.id, contactId: deal.contactId, leadId: deal.leadId },
+      { maxTotalMessages: 10, maxTotalChars: 2000 }
+    );
+
     const ai = getActiveProvider();
     const nextAction = await ai.chat(
       [{
@@ -946,6 +974,7 @@ Amount: $${deal.amount} ${deal.currency}
 Contact: ${deal.contact?.name ?? "N/A"}
 Last note: ${deal.dealNotes[0]?.note ?? "None"}
 Last activity: ${deal.activities[0]?.message ?? "None"}
+Recent WhatsApp messages: ${waContext.formattedTranscript}
 
 Give one specific, actionable recommendation with a reason why.`,
       }],
@@ -1175,9 +1204,24 @@ crmRouter.get("/communication-intelligence/:leadId", async (req, res, next) => {
 
     const meetingNotes = lead.meetings.map(m => `[${m.startTime.toISOString()}] Title: ${m.title}`).join("\n");
 
-    const whatsappSignals = lead.whatsappConversations.flatMap(c =>
-      c.messages.map(m => `[${m.createdAt.toISOString()}] ${m.direction}: ${m.message}`)
-    ).join("\n");
+    const waContext = await whatsAppAiContextService.getWhatsAppContextForEntity(
+      organizationId,
+      { leadId: lead.id, phoneNumber: lead.phone },
+      { daysWindow: 60, maxTotalMessages: 30, maxTotalChars: 5000 }
+    );
+
+    const fallbackWhatsappSignals = lead.whatsappConversations
+      .flatMap((c) =>
+        c.messages.map(
+          (m) =>
+            `[${m.createdAt.toISOString()}] ${m.direction}: ${whatsAppAiContextService.formatMessageText(m, 500)}`
+        )
+      )
+      .join("\n");
+
+    const whatsappSignals = waContext.hasConversations
+      ? waContext.formattedTranscript
+      : fallbackWhatsappSignals;
 
     const callTranscripts = calls.map(c => `[${c.createdAt.toISOString()}] Duration: ${c.duration}s, Outcome: ${c.outcome}, Notes: ${c.notes || c.transcriptText || "None"}`).join("\n");
 

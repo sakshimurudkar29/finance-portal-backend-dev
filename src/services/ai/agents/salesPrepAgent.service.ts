@@ -169,9 +169,25 @@ export class SalesPrepAgentService {
     try {
       const c360 = await this.customer360Service.buildCustomer360Context({
         customerId: resolvedCustomerId || 'ctx-fallback',
+        organizationId: orgId || undefined,
+        dealId,
+        leadId,
         includeTimeline: true,
         includeGraph: true,
       });
+
+      const waCtx = c360.boundedContext?.whatsappContext;
+      if (waCtx?.hasConversations) {
+        historyCount += waCtx.totalMessages;
+        evidence.push({
+          id: `ev-whatsapp-${resolvedCustomerId || dealId || leadId || 'ctx'}`,
+          type: 'ACTIVITY',
+          source: 'CRM:WhatsApp',
+          title: `WhatsApp Conversations (${waCtx.conversationCount})`,
+          summary: `${waCtx.totalMessages} WhatsApp messages (${waCtx.inboundCount} inbound, ${waCtx.outboundCount} outbound).`,
+          timestamp: waCtx.lastInteractionAt || new Date().toISOString(),
+        });
+      }
 
       aiPrepData = await meetingPrepGenerationService.generateMeetingPrep(c360, {
         date: meetingMetadata.date || new Date().toISOString(),
