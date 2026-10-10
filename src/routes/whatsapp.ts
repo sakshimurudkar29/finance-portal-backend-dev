@@ -13,6 +13,7 @@ import { whatsappLeadExtractionService } from "../services/ai/whatsappLeadExtrac
 import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
+import { activityCaptureService } from "../services/activityCapture/activityCapture.service";
 
 export const whatsappRouter = express.Router();
 
@@ -219,11 +220,13 @@ whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
       });
     }
 
-    await prisma.whatsAppMessage.create({
+    const outboundMessageText = message ?? (mediaCaption || `[${mediaType || "MEDIA"}]`);
+
+    const createdOutboundMessage = await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
         direction: "OUTBOUND",
-        message: message ?? (mediaCaption || `[${mediaType}]`),
+        message: outboundMessageText,
         metaId: metaMessageId,
         mediaType: mediaType as any,
         mediaUrl,
@@ -231,10 +234,38 @@ whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
       },
     });
 
+    try {
+      await activityCaptureService.captureActivity({
+        organizationId,
+        createdById: req.user?.userId,
+        channel: "WHATSAPP",
+        source: "META_WHATSAPP",
+        externalId: metaMessageId || createdOutboundMessage.id,
+        leadId: conversation.leadId || undefined,
+        contactId: conversation.contactId || undefined,
+        dealId: conversation.dealId || undefined,
+        payload: {
+          metaMessageId: metaMessageId || undefined,
+          messageId: createdOutboundMessage.id,
+          from: process.env.WHATSAPP_PHONE_NUMBER_ID || "WHATSAPP_BUSINESS",
+          to,
+          direction: "OUTBOUND",
+          text: outboundMessageText,
+          mediaUrl: mediaUrl || null,
+          occurredAt: createdOutboundMessage.createdAt,
+        },
+      });
+    } catch (captureErr) {
+      logger.warn(
+        { err: captureErr, conversationId: conversation.id, metaMessageId },
+        "Failed to capture outbound WhatsApp message in ActivityCapture pipeline"
+      );
+    }
+
     getIO().to(`org:${organizationId}`).emit("whatsapp:message", {
       conversationId: conversation.id,
       direction: "OUTBOUND",
-      message: message ?? (mediaCaption || `[${mediaType}]`),
+      message: outboundMessageText,
       mediaType,
       mediaUrl,
       mediaCaption,
@@ -356,14 +387,43 @@ whatsappRouter.post("/send-template", requireAuth, async (req, res, next) => {
       });
     }
 
-    await prisma.whatsAppMessage.create({
+    const templateMessageText = `Template: ${input.templateName}`;
+
+    const createdTemplateMessage = await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
         direction: "OUTBOUND",
-        message: `Template: ${input.templateName}`,
+        message: templateMessageText,
         metaId: metaMessageId,
       },
     });
+
+    try {
+      await activityCaptureService.captureActivity({
+        organizationId: user.organizationId,
+        createdById: user.userId,
+        channel: "WHATSAPP",
+        source: "META_WHATSAPP",
+        externalId: metaMessageId || createdTemplateMessage.id,
+        leadId: conversation.leadId || undefined,
+        contactId: conversation.contactId || undefined,
+        dealId: conversation.dealId || undefined,
+        payload: {
+          metaMessageId: metaMessageId || undefined,
+          messageId: createdTemplateMessage.id,
+          from: process.env.WHATSAPP_PHONE_NUMBER_ID || "WHATSAPP_BUSINESS",
+          to: input.to,
+          direction: "OUTBOUND",
+          text: templateMessageText,
+          occurredAt: createdTemplateMessage.createdAt,
+        },
+      });
+    } catch (captureErr) {
+      logger.warn(
+        { err: captureErr, conversationId: conversation.id, metaMessageId },
+        "Failed to capture outbound WhatsApp template in ActivityCapture pipeline"
+      );
+    }
 
     return res.status(200).json({
       success: true,
@@ -661,6 +721,37 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
         mediaMimeType,
       },
     });
+
+    try {
+      const normalizedInboundText =
+        (message && message.trim()) ||
+        (mediaType ? `[${mediaType}]` : "[WhatsApp message]");
+
+      await activityCaptureService.captureActivity({
+        organizationId,
+        channel: "WHATSAPP",
+        source: "META_WHATSAPP",
+        externalId: metaId,
+        leadId: leadId || conversation.leadId || undefined,
+        contactId: existingContact?.id || conversation.contactId || undefined,
+        dealId: activeDeal?.id || conversation.dealId || undefined,
+        payload: {
+          metaMessageId: metaId,
+          messageId: createdMessage.id,
+          from: phoneNumber,
+          to: metaPhoneNumberId,
+          direction: "INBOUND",
+          text: normalizedInboundText,
+          mediaUrl: resolvedMediaUrl || null,
+          occurredAt: createdMessage.createdAt,
+        },
+      });
+    } catch (captureErr) {
+      logger.warn(
+        { err: captureErr, conversationId: conversation.id, metaId },
+        "Failed to capture inbound WhatsApp webhook message in ActivityCapture pipeline"
+      );
+    }
 
     // === EMIT SOCKET EVENT ===
     getIO().to(`org:${organizationId}`).emit("whatsapp:message", {
