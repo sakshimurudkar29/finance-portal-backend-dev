@@ -48,8 +48,9 @@ export class DealHealthScoreEngineService {
     const totalEngagement = recentActivities + recentNotes + recentMeetings + recentEmails;
 
     let engagementScore = 0;
-    if (totalEngagement >= 5) engagementScore = 20;
-    else if (totalEngagement >= 3) engagementScore = 15;
+    // 
+    if (totalEngagement >= 3) engagementScore = 20;
+   else if (totalEngagement >= 2) engagementScore = 15;
     else if (totalEngagement >= 1) engagementScore = 8;
     else engagementScore = 0;
 

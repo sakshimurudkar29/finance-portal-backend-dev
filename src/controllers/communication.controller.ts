@@ -28,6 +28,7 @@ import {
   createMessageLinkSchema,
   messageLinkListQuerySchema,
   messageLinkParamsSchema,
+  updateConversationMemberSchema,
 } from "../validators/communication.validator";
 
 const currentUser = (req: Request) => req.user!;
@@ -76,6 +77,15 @@ export async function deleteChannel(req: Request, res: Response, next: NextFunct
   }
 }
 
+export async function restoreChannel(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = channelIdParamsSchema.parse(req.params);
+    return res.json(await channelService.restoreChannel(currentUser(req), id));
+  } catch (error) {
+    return next(error);
+  }
+}
+
 export async function listMembers(req: Request, res: Response, next: NextFunction) {
   try {
     const { id } = channelIdParamsSchema.parse(req.params);
@@ -97,8 +107,8 @@ export async function addMember(req: Request, res: Response, next: NextFunction)
 export async function updateMember(req: Request, res: Response, next: NextFunction) {
   try {
     const { id, userId } = memberParamsSchema.parse(req.params);
-    const { role } = updateChannelMemberSchema.parse(req.body);
-    return res.json(await channelService.updateMember(currentUser(req), id, userId, role));
+    const input = updateChannelMemberSchema.parse(req.body);
+    return res.json(await channelService.updateMember(currentUser(req), id, userId, input.role));
   } catch (error) {
     return next(error);
   }
@@ -174,7 +184,7 @@ export async function addConversationMember(req: Request, res: Response, next: N
 export async function updateConversationMember(req: Request, res: Response, next: NextFunction) {
   try {
     const { id, userId } = memberParamsSchema.parse(req.params);
-    const { role } = updateChannelMemberSchema.parse(req.body);
+    const { role } = updateConversationMemberSchema.parse(req.body);
     return res.json(await conversationService.updateMember(currentUser(req), id, userId, role));
   } catch (error) {
     return next(error);

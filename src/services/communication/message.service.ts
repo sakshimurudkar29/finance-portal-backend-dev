@@ -1,4 +1,4 @@
-import { MessageLinkTargetType, MessageType, Prisma, ProjectMemberRole } from "@prisma/client";
+import { MessageLinkTargetType, MessageType, MessageVisibility, Prisma, ProjectMemberRole } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { logger } from "../../shared/logger";
 import { AppError, ErrorCode } from "../../shared/error";
@@ -8,6 +8,7 @@ import { ProjectContainerService } from "../projectContainer.service";
 import { TaskService } from "../task.service";
 import { getLeadById } from "../lead.service";
 import { CentralizedPermissionService } from "../permission/centralizedPermission.service";
+import { AuditEventService } from "../auditEvent.service";
 import {
   messageSendSchema,
   messageUpdateSchema,
@@ -56,6 +57,7 @@ const communicationMessageResourceSelect = {
   channelId: true,
   conversationId: true,
   deletedAt: true,
+  visibility: true,
 } satisfies Prisma.MessageSelect;
 
 
@@ -70,6 +72,7 @@ export class MessageService {
       attachments?: string[];
       parentMessageId?: string;
       mentions?: { userIds: string[]; types: Array<"CHANNEL" | "HERE"> };
+      visibility?: "INTERNAL" | "CLIENT_VISIBLE";
     }
   ): Promise<unknown>;
   public async sendMessage(params: {
@@ -98,6 +101,7 @@ export class MessageService {
       attachments?: string[];
       parentMessageId?: string;
       mentions?: { userIds: string[]; types: Array<"CHANNEL" | "HERE"> };
+      visibility?: "INTERNAL" | "CLIENT_VISIBLE";
     }
   ) {
     if ("userId" in first) {
@@ -116,6 +120,7 @@ export class MessageService {
       attachments?: string[];
       parentMessageId?: string;
       mentions?: { userIds: string[]; types: Array<"CHANNEL" | "HERE"> };
+      visibility?: "INTERNAL" | "CLIENT_VISIBLE";
     }
   ) {
     const organizationId = await communicationAuth.assertOrganization(user);
@@ -123,7 +128,17 @@ export class MessageService {
       throw AppError.badRequest("Exactly one of channelId or conversationId is required.");
     }
     if (input.channelId) {
-      await communicationAuth.assertChannelAccess(user, input.channelId, { requireWritable: true });
+      const channel = await communicationAuth.assertChannelAccess(user, input.channelId, { requireWritable: true });
+      const membership = await prisma.channelMember.findFirst({
+        where: { channelId: channel.id, organizationId, userId: user.userId },
+        select: {
+          id: true,
+          role: true,
+        },
+      });
+      if (input.visibility === "CLIENT_VISIBLE" && channel.audience !== "CLIENT_SHARED") {
+        throw AppError.badRequest("Client-visible messages require a client-shared channel.");
+      }
     } else {
       await communicationAuth.assertConversationMember(user, input.conversationId!);
     }
@@ -152,15 +167,16 @@ export class MessageService {
         parentMessageId: parent?.id,
         content: input.content,
         type: (input.type ?? "TEXT") as MessageType,
+        visibility: (input.visibility ?? "INTERNAL") as MessageVisibility,
         attachments: input.attachments?.length
           ? {
-              create: input.attachments.map((fileId) => ({
-                organizationId,
-                fileId,
-                uploadedById: user.userId,
-              })),
-            }
-            : undefined,
+            create: input.attachments.map((fileId) => ({
+              organizationId,
+              fileId,
+              uploadedById: user.userId,
+            })),
+          }
+          : undefined,
         mentions: mentions.length ? { create: mentions } : undefined,
       },
       include: communicationMessageInclude,
@@ -207,6 +223,7 @@ export class MessageService {
           { createdAt: { lt: cursorMessage.createdAt } },
           { createdAt: cursorMessage.createdAt, id: { lt: cursorMessage.id } },
         ],
+        organizationId,
       };
     }
 
@@ -242,17 +259,17 @@ export class MessageService {
       : input.conversationId
         ? { conversationId: input.conversationId }
         : {
-            OR: [
-              { channel: { organizationId, archivedAt: null, visibility: "PUBLIC" } },
-              { channel: { organizationId, archivedAt: null, members: { some: { organizationId, userId: user.userId } } } },
-              { conversation: { organizationId, members: { some: { organizationId, userId: user.userId } } } },
-            ],
-          };
+          OR: [
+            { channel: { organizationId, archivedAt: null, visibility: "PUBLIC" } },
+            { channel: { organizationId, archivedAt: null, members: { some: { organizationId, userId: user.userId } } } },
+            { conversation: { organizationId, members: { some: { organizationId, userId: user.userId } } } },
+          ],
+        };
     const cursor = input.cursor
       ? await prisma.message.findFirst({
-          where: { id: input.cursor, organizationId, deletedAt: null, ...searchScope },
-          select: { id: true, createdAt: true },
-        })
+        where: { id: input.cursor, organizationId, deletedAt: null, ...searchScope },
+        select: { id: true, createdAt: true },
+      })
       : null;
     if (input.cursor && !cursor) throw AppError.notFound("Message cursor not found.");
 
@@ -309,13 +326,13 @@ export class MessageService {
     const updated = await prisma.$transaction(async (tx) => {
       await tx.messageMention.deleteMany({ where: { messageId: message.id, organizationId } });
       return tx.message.update({
-      where: { id: message.id },
-      data: {
-        content,
-        editedAt: new Date(),
-        mentions: mentions.length ? { create: mentions } : undefined,
-      },
-      include: communicationMessageInclude,
+        where: { id: message.id },
+        data: {
+          content,
+          editedAt: new Date(),
+          mentions: mentions.length ? { create: mentions } : undefined,
+        },
+        include: communicationMessageInclude,
       });
     });
     return this.toCommunicationMessage(updated);
@@ -370,9 +387,9 @@ export class MessageService {
     if (userIds.length) {
       const channel = channelId
         ? await prisma.channel.findFirst({
-            where: { id: channelId, organizationId },
-            select: { visibility: true },
-          })
+          where: { id: channelId, organizationId },
+          select: { visibility: true },
+        })
         : null;
       const mentionAccessWhere = channelId
         ? channel?.visibility === "PRIVATE"
@@ -507,202 +524,202 @@ export class MessageService {
   }
 
   private async resolveMessageLinkTarget(
-      user: CommunicationUser,
-      targetType: MessageLinkTargetType,
-      targetId: string
-    ): Promise<{ id: string; title: string }> {
-      const organizationId = await communicationAuth.assertOrganization(user);
-      try {
-        switch (targetType) {
-          case MessageLinkTargetType.TASK: {
-            const task = await prisma.task.findFirst({
-              where: { id: targetId, organizationId },
-              select: { id: true, title: true, organizationId: true, projectId: true },
-            });
-            if (!task) throw AppError.notFound("Linked target not found.");
-            const canView = await CentralizedPermissionService.canViewTask(
-              {
-                userId: user.userId,
-                role: user.role ?? "",
-                organizationId,
-                tokenType: "access",
-              },
-              task
-            );
-            if (!canView) throw AppError.notFound("Linked target not found.");
-            return { id: task.id, title: task.title };
-          }
-          case MessageLinkTargetType.LEAD: {
-            const lead = await getLeadById(organizationId, user.userId, user.role ?? "", targetId);
-            if (!lead) throw AppError.notFound("Linked target not found.");
-            return { id: lead.id, title: lead.name };
-          }
-          case MessageLinkTargetType.DEAL: {
-            const deal = await prisma.deal.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
-            if (!deal) throw AppError.notFound("Linked target not found.");
-            return { id: deal.id, title: deal.name };
-          }
-          case MessageLinkTargetType.CONTACT: {
-            const contact = await prisma.contact.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
-            if (!contact) throw AppError.notFound("Linked target not found.");
-            return { id: contact.id, title: contact.name };
-          }
-          case MessageLinkTargetType.COMPANY: {
-            const company = await prisma.company.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
-            if (!company) throw AppError.notFound("Linked target not found.");
-            return { id: company.id, title: company.name };
-          }
-          case MessageLinkTargetType.MEETING: {
-            const meeting = await prisma.meeting.findFirst({ where: { id: targetId, organizationId }, select: { id: true, title: true } });
-            if (!meeting) throw AppError.notFound("Linked target not found.");
-            return { id: meeting.id, title: meeting.title };
-          }
-          case MessageLinkTargetType.PROJECT: {
-            const project = await ProjectContainerService.validateProjectAccess(
-              organizationId, targetId, user.userId, user.role, ProjectMemberRole.VIEWER
-            );
-            return { id: project.id, title: project.name };
-          }
-          case MessageLinkTargetType.DOCUMENT: {
-            const file = await prisma.fileUpload.findFirst({
-              where: { id: targetId, organizationId },
-              select: { id: true, fileName: true, uploadedById: true, projectId: true },
-            });
-            if (!file) throw AppError.notFound("Linked target not found.");
-            if (file.uploadedById !== user.userId && file.projectId) {
-              await ProjectContainerService.validateProjectAccess(
-                organizationId, file.projectId, user.userId, user.role, ProjectMemberRole.VIEWER
-              );
-            } else if (file.uploadedById !== user.userId) {
-              throw AppError.notFound("Linked target not found.");
-            }
-            return { id: file.id, title: file.fileName };
-          }
+    user: CommunicationUser,
+    targetType: MessageLinkTargetType,
+    targetId: string
+  ): Promise<{ id: string; title: string }> {
+    const organizationId = await communicationAuth.assertOrganization(user);
+    try {
+      switch (targetType) {
+        case MessageLinkTargetType.TASK: {
+          const task = await prisma.task.findFirst({
+            where: { id: targetId, organizationId },
+            select: { id: true, title: true, organizationId: true, projectId: true },
+          });
+          if (!task) throw AppError.notFound("Linked target not found.");
+          const canView = await CentralizedPermissionService.canViewTask(
+            {
+              userId: user.userId,
+              role: user.role ?? "",
+              organizationId,
+              tokenType: "access",
+            },
+            task
+          );
+          if (!canView) throw AppError.notFound("Linked target not found.");
+          return { id: task.id, title: task.title };
         }
-      } catch (error) {
-        if (error instanceof AppError) {
-          throw AppError.notFound("Linked target not found.");
+        case MessageLinkTargetType.LEAD: {
+          const lead = await getLeadById(organizationId, user.userId, user.role ?? "", targetId);
+          if (!lead) throw AppError.notFound("Linked target not found.");
+          return { id: lead.id, title: lead.name };
         }
-        throw error;
+        case MessageLinkTargetType.DEAL: {
+          const deal = await prisma.deal.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
+          if (!deal) throw AppError.notFound("Linked target not found.");
+          return { id: deal.id, title: deal.name };
+        }
+        case MessageLinkTargetType.CONTACT: {
+          const contact = await prisma.contact.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
+          if (!contact) throw AppError.notFound("Linked target not found.");
+          return { id: contact.id, title: contact.name };
+        }
+        case MessageLinkTargetType.COMPANY: {
+          const company = await prisma.company.findFirst({ where: { id: targetId, organizationId }, select: { id: true, name: true } });
+          if (!company) throw AppError.notFound("Linked target not found.");
+          return { id: company.id, title: company.name };
+        }
+        case MessageLinkTargetType.MEETING: {
+          const meeting = await prisma.meeting.findFirst({ where: { id: targetId, organizationId }, select: { id: true, title: true } });
+          if (!meeting) throw AppError.notFound("Linked target not found.");
+          return { id: meeting.id, title: meeting.title };
+        }
+        case MessageLinkTargetType.PROJECT: {
+          const project = await ProjectContainerService.validateProjectAccess(
+            organizationId, targetId, user.userId, user.role, ProjectMemberRole.VIEWER
+          );
+          return { id: project.id, title: project.name };
+        }
+        case MessageLinkTargetType.DOCUMENT: {
+          const file = await prisma.fileUpload.findFirst({
+            where: { id: targetId, organizationId },
+            select: { id: true, fileName: true, uploadedById: true, projectId: true },
+          });
+          if (!file) throw AppError.notFound("Linked target not found.");
+          if (file.uploadedById !== user.userId && file.projectId) {
+            await ProjectContainerService.validateProjectAccess(
+              organizationId, file.projectId, user.userId, user.role, ProjectMemberRole.VIEWER
+            );
+          } else if (file.uploadedById !== user.userId) {
+            throw AppError.notFound("Linked target not found.");
+          }
+          return { id: file.id, title: file.fileName };
+        }
       }
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw AppError.notFound("Linked target not found.");
+      }
+      throw error;
     }
+  }
 
   public async createMessageLink(
-      user: CommunicationUser,
-      messageId: string,
-      input: { targetType: MessageLinkTargetType; targetId: string }
-    ) {
-      const message = await this.assertMessageAccess(user, messageId);
-      if (message.channelId) {
-        await communicationAuth.assertChannelAccess(user, message.channelId, { requireWritable: true });
-      }
-      await this.resolveMessageLinkTarget(user, input.targetType, input.targetId);
-      const existing = await prisma.messageLink.findUnique({
-        where: { messageId_targetType_targetId: { messageId, targetType: input.targetType, targetId: input.targetId } },
-        select: { id: true },
-      });
-      if (!existing) {
-        const linkCount = await prisma.messageLink.count({
-          where: { organizationId: message.organizationId, messageId },
-        });
-        if (linkCount >= 20) {
-          throw AppError.conflict("A message may have at most 20 links.");
-        }
-      }
-      return prisma.messageLink.upsert({
-        where: { messageId_targetType_targetId: { messageId, targetType: input.targetType, targetId: input.targetId } },
-        create: {
-          organizationId: message.organizationId,
-          messageId,
-          targetType: input.targetType,
-          targetId: input.targetId,
-          createdById: user.userId,
-        },
-        update: {},
-        select: { id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true },
-      });
+    user: CommunicationUser,
+    messageId: string,
+    input: { targetType: MessageLinkTargetType; targetId: string }
+  ) {
+    const message = await this.assertMessageAccess(user, messageId);
+    if (message.channelId) {
+      await communicationAuth.assertChannelAccess(user, message.channelId, { requireWritable: true });
     }
+    await this.resolveMessageLinkTarget(user, input.targetType, input.targetId);
+    const existing = await prisma.messageLink.findUnique({
+      where: { messageId_targetType_targetId: { messageId, targetType: input.targetType, targetId: input.targetId } },
+      select: { id: true },
+    });
+    if (!existing) {
+      const linkCount = await prisma.messageLink.count({
+        where: { organizationId: message.organizationId, messageId },
+      });
+      if (linkCount >= 20) {
+        throw AppError.conflict("A message may have at most 20 links.");
+      }
+    }
+    return prisma.messageLink.upsert({
+      where: { messageId_targetType_targetId: { messageId, targetType: input.targetType, targetId: input.targetId } },
+      create: {
+        organizationId: message.organizationId,
+        messageId,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        createdById: user.userId,
+      },
+      update: {},
+      select: { id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true },
+    });
+  }
 
-    public async listMessageLinks(user: CommunicationUser, messageId: string) {
-      await this.assertMessageAccess(user, messageId);
-      const links = await prisma.messageLink.findMany({
-        where: { organizationId: user.organizationId!, messageId },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true },
-      });
-      const visible = [];
-      for (const link of links) {
-        try {
-          const target = await this.resolveMessageLinkTarget(user, link.targetType, link.targetId);
-          visible.push({ ...link, target });
-        } catch (error) {
-          if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
-        }
+  public async listMessageLinks(user: CommunicationUser, messageId: string) {
+    await this.assertMessageAccess(user, messageId);
+    const links = await prisma.messageLink.findMany({
+      where: { organizationId: user.organizationId!, messageId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true },
+    });
+    const visible = [];
+    for (const link of links) {
+      try {
+        const target = await this.resolveMessageLinkTarget(user, link.targetType, link.targetId);
+        visible.push({ ...link, target });
+      } catch (error) {
+        if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
       }
-      return visible;
     }
+    return visible;
+  }
 
-    public async deleteMessageLink(user: CommunicationUser, messageId: string, linkId: string) {
-      const message = await this.assertMessageAccess(user, messageId);
-      const link = await prisma.messageLink.findFirst({
-        where: { id: linkId, messageId, organizationId: message.organizationId },
-        select: { id: true, createdById: true },
-      });
-      if (!link) throw AppError.notFound("Message link not found.");
-      if (link.createdById !== user.userId) {
-        if (!message.channelId) throw AppError.forbidden("You do not have permission to delete this link.");
-        await communicationAuth.assertChannelAdmin(user, message.channelId);
-      }
-      await prisma.messageLink.delete({ where: { id: link.id } });
-      return { id: link.id, deleted: true };
+  public async deleteMessageLink(user: CommunicationUser, messageId: string, linkId: string) {
+    const message = await this.assertMessageAccess(user, messageId);
+    const link = await prisma.messageLink.findFirst({
+      where: { id: linkId, messageId, organizationId: message.organizationId },
+      select: { id: true, createdById: true },
+    });
+    if (!link) throw AppError.notFound("Message link not found.");
+    if (link.createdById !== user.userId) {
+      if (!message.channelId) throw AppError.forbidden("You do not have permission to delete this link.");
+      await communicationAuth.assertChannelAdmin(user, message.channelId);
     }
+    await prisma.messageLink.delete({ where: { id: link.id } });
+    return { id: link.id, deleted: true };
+  }
 
-    public async listTargetMessageLinks(
-      user: CommunicationUser,
-      input: { targetType?: MessageLinkTargetType; targetId?: string; limit: number; cursor?: string }
-    ) {
-      const organizationId = await communicationAuth.assertOrganization(user);
-      const cursor = input.cursor
-        ? await prisma.messageLink.findFirst({
-            where: { id: input.cursor, organizationId },
-            select: { id: true, createdAt: true },
-          })
-        : null;
-      if (input.cursor && !cursor) throw AppError.notFound("Link cursor not found.");
-      const links = await prisma.messageLink.findMany({
-        where: {
-          organizationId,
-          ...(input.targetType ? { targetType: input.targetType, targetId: input.targetId } : {}),
-          message: {
-            deletedAt: null,
-            OR: [
-              { channel: { organizationId, archivedAt: null, visibility: "PUBLIC" } },
-              { channel: { organizationId, archivedAt: null, members: { some: { organizationId, userId: user.userId } } } },
-              { conversation: { organizationId, members: { some: { organizationId, userId: user.userId } } } },
-            ],
-          },
-          ...(cursor
-            ? { AND: [{ OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] }] }
-            : {}),
+  public async listTargetMessageLinks(
+    user: CommunicationUser,
+    input: { targetType?: MessageLinkTargetType; targetId?: string; limit: number; cursor?: string }
+  ) {
+    const organizationId = await communicationAuth.assertOrganization(user);
+    const cursor = input.cursor
+      ? await prisma.messageLink.findFirst({
+        where: { id: input.cursor, organizationId },
+        select: { id: true, createdAt: true },
+      })
+      : null;
+    if (input.cursor && !cursor) throw AppError.notFound("Link cursor not found.");
+    const links = await prisma.messageLink.findMany({
+      where: {
+        organizationId,
+        ...(input.targetType ? { targetType: input.targetType, targetId: input.targetId } : {}),
+        message: {
+          deletedAt: null,
+          OR: [
+            { channel: { organizationId, archivedAt: null, visibility: "PUBLIC" } },
+            { channel: { organizationId, archivedAt: null, members: { some: { organizationId, userId: user.userId } } } },
+            { conversation: { organizationId, members: { some: { organizationId, userId: user.userId } } } },
+          ],
         },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: input.limit,
-        select: {
-          id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true,
-          message: { select: { channelId: true, conversationId: true, content: true, createdAt: true } },
-        },
-      });
-      const visible = [];
-      for (const link of links) {
-        try {
-          const target = await this.resolveMessageLinkTarget(user, link.targetType, link.targetId);
-          visible.push({ ...link, target });
-        } catch (error) {
-          if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
-        }
+        ...(cursor
+          ? { AND: [{ OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] }] }
+          : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: input.limit,
+      select: {
+        id: true, messageId: true, targetType: true, targetId: true, createdById: true, createdAt: true,
+        message: { select: { channelId: true, conversationId: true, content: true, createdAt: true } },
+      },
+    });
+    const visible = [];
+    for (const link of links) {
+      try {
+        const target = await this.resolveMessageLinkTarget(user, link.targetType, link.targetId);
+        visible.push({ ...link, target });
+      } catch (error) {
+        if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
       }
-      return { data: visible, nextCursor: links.length === input.limit ? links[links.length - 1].id : null };
     }
+    return { data: visible, nextCursor: links.length === input.limit ? links[links.length - 1].id : null };
+  }
   public async markRead(
     user: CommunicationUser,
     resource: { channelId?: string; conversationId?: string },
@@ -932,11 +949,19 @@ export class MessageService {
         throw AppError.notFound("Message not found.");
       }
       await communicationAuth.assertCanModifyMessage(first, message, "delete");
-      return prisma.message.update({
+      const deleted = await prisma.message.update({
         where: { id: message.id },
-        data: { deletedAt: new Date() },
+        data: { deletedAt: new Date(), deletedById: first.userId },
         include: communicationMessageInclude,
       });
+      await AuditEventService.record({
+        organizationId,
+        actorId: first.userId,
+        action: "COMMUNICATION_MESSAGE_DELETED",
+        entityType: "MESSAGE",
+        entityId: message.id,
+      });
+      return deleted;
     }
     return this.deleteLegacyMessage(first as {
       organizationId: string;
@@ -962,20 +987,21 @@ export class MessageService {
     const normalized = channelNameOrId.trim().toLowerCase();
     const dbChannel = prisma.channel
       ? await prisma.channel.findFirst({
-          where: {
-            OR: [
-              { id: channelNameOrId.trim() },
-              { name: { equals: normalized, mode: "insensitive" } },
-              { slug: { equals: normalized, mode: "insensitive" } },
-            ],
-          },
-          select: {
-            id: true,
-            organizationId: true,
-            visibility: true,
-            archivedAt: true,
-          },
-        })
+        where: {
+          OR: [
+            { id: channelNameOrId.trim() },
+            { name: { equals: normalized, mode: "insensitive" } },
+            { slug: { equals: normalized, mode: "insensitive" } },
+          ],
+          organizationId,
+        },
+        select: {
+          id: true,
+          organizationId: true,
+          visibility: true,
+          archivedAt: true,
+        },
+      })
       : null;
 
     if (dbChannel) {
@@ -990,12 +1016,12 @@ export class MessageService {
       if (dbChannel.visibility === "PRIVATE") {
         const isMember = prisma.channelMember
           ? await prisma.channelMember.findFirst({
-              where: {
-                channelId: dbChannel.id,
-                organizationId,
-                userId,
-              },
-            })
+            where: {
+              channelId: dbChannel.id,
+              organizationId,
+              userId,
+            },
+          })
           : null;
         if (!isMember) {
           throw new AppError(
@@ -1200,19 +1226,19 @@ export class MessageService {
       clientMessageId,
       sender: created.sender
         ? {
-            id: created.sender.id,
-            name: created.sender.name,
-            email: created.sender.email,
-            avatarUrl: created.sender.avatarUrl,
-          }
+          id: created.sender.id,
+          name: created.sender.name,
+          email: created.sender.email,
+          avatarUrl: created.sender.avatarUrl,
+        }
         : undefined,
       receiver: created.receiver
         ? {
-            id: created.receiver.id,
-            name: created.receiver.name,
-            email: created.receiver.email,
-            avatarUrl: created.receiver.avatarUrl,
-          }
+          id: created.receiver.id,
+          name: created.receiver.name,
+          email: created.receiver.email,
+          avatarUrl: created.receiver.avatarUrl,
+        }
         : null,
       reactions: [],
       readBy: [],
@@ -1433,19 +1459,19 @@ export class MessageService {
       clientMessageId,
       sender: reply.sender
         ? {
-            id: reply.sender.id,
-            name: reply.sender.name,
-            email: reply.sender.email,
-            avatarUrl: reply.sender.avatarUrl,
-          }
+          id: reply.sender.id,
+          name: reply.sender.name,
+          email: reply.sender.email,
+          avatarUrl: reply.sender.avatarUrl,
+        }
         : undefined,
       receiver: reply.receiver
         ? {
-            id: reply.receiver.id,
-            name: reply.receiver.name,
-            email: reply.receiver.email,
-            avatarUrl: reply.receiver.avatarUrl,
-          }
+          id: reply.receiver.id,
+          name: reply.receiver.name,
+          email: reply.receiver.email,
+          avatarUrl: reply.receiver.avatarUrl,
+        }
         : null,
       reactions: [],
       readBy: [],
@@ -1541,19 +1567,19 @@ export class MessageService {
         updatedAt: r.updatedAt,
         sender: r.sender
           ? {
-              id: r.sender.id,
-              name: r.sender.name,
-              email: r.sender.email,
-              avatarUrl: r.sender.avatarUrl,
-            }
+            id: r.sender.id,
+            name: r.sender.name,
+            email: r.sender.email,
+            avatarUrl: r.sender.avatarUrl,
+          }
           : undefined,
         receiver: r.receiver
           ? {
-              id: r.receiver.id,
-              name: r.receiver.name,
-              email: r.receiver.email,
-              avatarUrl: r.receiver.avatarUrl,
-            }
+            id: r.receiver.id,
+            name: r.receiver.name,
+            email: r.receiver.email,
+            avatarUrl: r.receiver.avatarUrl,
+          }
           : null,
         reactions: Array.from(reactionMap.values()),
         readBy: (r.reads || []).map((rd: any) => rd.userId),
@@ -1997,19 +2023,19 @@ export class MessageService {
         updatedAt: m.updatedAt,
         sender: m.sender
           ? {
-              id: m.sender.id,
-              name: m.sender.name,
-              email: m.sender.email,
-              avatarUrl: m.sender.avatarUrl,
-            }
+            id: m.sender.id,
+            name: m.sender.name,
+            email: m.sender.email,
+            avatarUrl: m.sender.avatarUrl,
+          }
           : undefined,
         receiver: m.receiver
           ? {
-              id: m.receiver.id,
-              name: m.receiver.name,
-              email: m.receiver.email,
-              avatarUrl: m.receiver.avatarUrl,
-            }
+            id: m.receiver.id,
+            name: m.receiver.name,
+            email: m.receiver.email,
+            avatarUrl: m.receiver.avatarUrl,
+          }
           : null,
         reactions: Array.from(reactionMap.values()),
         readBy: (m.reads || []).map((rd: any) => rd.userId),
@@ -2116,19 +2142,19 @@ export class MessageService {
       updatedAt: updated.updatedAt,
       sender: updated.sender
         ? {
-            id: updated.sender.id,
-            name: updated.sender.name,
-            email: updated.sender.email,
-            avatarUrl: updated.sender.avatarUrl,
-          }
+          id: updated.sender.id,
+          name: updated.sender.name,
+          email: updated.sender.email,
+          avatarUrl: updated.sender.avatarUrl,
+        }
         : undefined,
       receiver: updated.receiver
         ? {
-            id: updated.receiver.id,
-            name: updated.receiver.name,
-            email: updated.receiver.email,
-            avatarUrl: updated.receiver.avatarUrl,
-          }
+          id: updated.receiver.id,
+          name: updated.receiver.name,
+          email: updated.receiver.email,
+          avatarUrl: updated.receiver.avatarUrl,
+        }
         : null,
     };
   }

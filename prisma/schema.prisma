@@ -103,6 +103,21 @@ enum CommunicationChannelVisibility {
   PRIVATE
 }
 
+enum MessageVisibility {
+  INTERNAL
+  CLIENT_VISIBLE
+}
+
+enum ChannelAudience {
+  INTERNAL
+  CLIENT_SHARED
+}
+
+enum MemberRestriction {
+  NONE
+  READ_ONLY
+}
+
 enum CommunicationMemberRole {
   OWNER
   ADMIN
@@ -528,10 +543,12 @@ model User {
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
   teamMessageReactions           TeamMessageReaction[]
   createdChannels                Channel[]                 @relation("ChannelCreatedBy")
+  archivedChannels Channel[] @relation("ChannelArchivedBy")
   channelMembers                 ChannelMember[]
   createdConversations           Conversation[]            @relation("ConversationCreatedBy")
   conversationMembers            ConversationMember[]
   sentMessages                   Message[]                 @relation("MessageSender")
+  deletedMessages Message[] @relation("MessageDeletedBy")
   messageReactions               MessageReaction[]
   messageMentions                MessageMention[]
   createdMessageLinks            MessageLink[]              @relation("MessageLinkCreatedBy")
@@ -1978,8 +1995,10 @@ model Client {
 
   contacts  Contact[]
   projects  Project[]
-  invoices  Invoice[]
+  invoices  Invoice[] 
   documents FileUpload[]
+
+  sharedChannels Channel[] @relation("ClientSharedChannels")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2482,6 +2501,17 @@ model Channel {
   messages       Message[]
   readStates     MessageReadState[]
   pinnedMessages PinnedMessage[]
+  audience           ChannelAudience @default(INTERNAL)
+  clientId           String?
+  archivedById       String?
+  isReadOnly         Boolean         @default(false)
+  ownerTransferredAt DateTime?
+
+  client     Client? @relation("ClientSharedChannels", fields: [clientId], references: [id], onDelete: SetNull)
+  archivedBy User?   @relation("ChannelArchivedBy", fields: [archivedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, audience])
+  @@index([clientId])
 
   @@unique([organizationId, slug])
   @@index([organizationId, visibility])
@@ -2497,6 +2527,13 @@ model ChannelMember {
   role           CommunicationMemberRole @default(MEMBER)
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
+  
+  mutedAt         DateTime?
+  restriction     MemberRestriction @default(NONE)
+  restrictedUntil DateTime?
+
+  @@index([organizationId, restriction])
+  @@index([organizationId, mutedAt, restrictedUntil])
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   channel      Channel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -2572,6 +2609,15 @@ model Message {
   attachments    MessageAttachment[]
   pinnedMessages PinnedMessage[]
   savedMessages  SavedMessage[]
+
+  visibility  MessageVisibility @default(INTERNAL)
+  deletedById String?
+  purgedAt    DateTime?
+
+  deletedBy User? @relation("MessageDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, visibility])
+  @@index([organizationId, deletedAt, purgedAt])
 
   @@index([organizationId, channelId, createdAt, id])
   @@index([organizationId, conversationId, createdAt, id])
