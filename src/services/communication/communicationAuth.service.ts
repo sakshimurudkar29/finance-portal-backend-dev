@@ -56,6 +56,10 @@ class CommunicationAuthService {
       throw AppError.forbidden("Channel is archived.");
     }
 
+    if (options.requireWritable && channel.isReadOnly) {
+      throw AppError.forbidden("Channel is read-only.");
+    }
+
     return channel;
   }
 

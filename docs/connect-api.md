@@ -21,6 +21,42 @@ Validation errors are returned by the application's standard error handler.
 Errors include the standard application error payload (`code`, `message`, and
 optional `details`).
 
+## Client-visible communication
+
+Channels may use `audience: "INTERNAL"` (default) or
+`audience: "CLIENT_SHARED"`. A shared channel must reference a client in the
+same organization with `clientId`. This audience is separate from the
+channel `visibility` field, which controls internal access (`PUBLIC` or
+`PRIVATE`).
+
+Messages may use `visibility: "INTERNAL"` (default) or
+`visibility: "CLIENT_VISIBLE"`. Client-visible messages are accepted only in
+`CLIENT_SHARED` channels. Clients can read shared channels and visible,
+non-deleted messages through:
+
+- `GET /portal/communications/channels`
+- `GET /portal/communications/channels/:channelId/messages`
+
+Internal users need `communication.access` or `messages.access` to access the
+communication routes. Archived or read-only channels reject new messages.
+Muted members cannot post, and `READ_ONLY` members cannot post until their
+restriction expires or is removed. Deleted messages remain soft-deleted and
+are excluded from client reads; the scheduled retention job permanently
+purges their attachments and replaces their content after the configured
+retention period.
+
+## ZII
+
+- `POST /api/zii/sessions/:sessionId/summary` summarizes an authenticated
+  user's organization-scoped chat session.
+- `POST /api/zii/actions` executes an organization-scoped structured action.
+
+Structured actions are permission-gated by action (`tasks.create`,
+`deals.update`/`crm.update`, `meetings.access`, `projects.create`,
+`documents.update`, and `communication.access`/`messages.access`). Entity
+lookups include the authenticated organization and audit events are written
+for successful actions.
+
 ## Channels
 
 ### `POST /channels`

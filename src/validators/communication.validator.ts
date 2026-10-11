@@ -13,6 +13,8 @@ export const createChannelSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).nullable().optional(),
   visibility: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"),
+  audience: z.enum(["INTERNAL", "CLIENT_SHARED"]).default("INTERNAL"),
+  clientId: z.string().min(1).nullable().optional(),
 });
 
 export const updateChannelSchema = z
@@ -20,6 +22,9 @@ export const updateChannelSchema = z
     name: z.string().trim().min(1).max(100).optional(),
     description: z.string().trim().max(500).nullable().optional(),
     visibility: z.enum(["PUBLIC", "PRIVATE"]).optional(),
+    audience: z.enum(["INTERNAL", "CLIENT_SHARED"]).optional(),
+    clientId: z.string().min(1).nullable().optional(),
+    isReadOnly: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one channel field is required.",
@@ -37,6 +42,12 @@ export const addChannelMemberSchema = z.object({
 });
 
 export const updateChannelMemberSchema = z.object({
+  role: z.enum(["OWNER", "ADMIN", "MEMBER"]).optional(),
+}).refine((value) => value.role !== undefined, {
+  message: "At least one member field is required.",
+});
+
+export const updateConversationMemberSchema = z.object({
   role: z.enum(["OWNER", "ADMIN", "MEMBER"]),
 });
 
@@ -75,6 +86,7 @@ export const sendMessageSchema = z
     parentMessageId: z.string().min(1).optional(),
     content: z.string().trim().min(1).max(10000),
     type: z.literal("TEXT").default("TEXT"),
+    visibility: z.enum(["INTERNAL", "CLIENT_VISIBLE"]).default("INTERNAL"),
     attachments: z.array(z.string().min(1)).max(20).default([]),
     mentions: structuredMentionsSchema.default({ userIds: [], types: [] }),
   })

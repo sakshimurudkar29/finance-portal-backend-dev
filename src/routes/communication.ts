@@ -7,6 +7,7 @@ import {
   addMember,
   createChannel,
   deleteChannel,
+  restoreChannel,
   getChannel,
   listChannels,
   listMembers,
@@ -53,6 +54,7 @@ communicationRouter.get("/channels", listChannels);
 communicationRouter.get("/channels/:id", getChannel);
 communicationRouter.patch("/channels/:id", updateChannel);
 communicationRouter.delete("/channels/:id", deleteChannel);
+communicationRouter.post("/channels/:id/restore", restoreChannel);
 communicationRouter.post("/channels/:id/members", addMember);
 communicationRouter.get("/channels/:id/members", listMembers);
 communicationRouter.patch("/channels/:id/members/:userId", updateMember);
