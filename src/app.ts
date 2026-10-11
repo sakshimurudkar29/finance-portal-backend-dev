@@ -401,8 +401,10 @@ app.use("/deals", requireAuth, requireOrganization, dealForecastRouter);
 app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
+app.use("/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
+app.use("/api/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
 app.use("/rbac", requireAuth, requireOrganization, rbacRouter );
 app.use("/roles", requireAuth, requireOrganization, roleRouter);
@@ -573,11 +575,16 @@ app.use("/", timelineRouter);
 // Unified Workspace MVP
 app.use("/workspace", requireAuth, requireOrganization, workspaceRouter);
 
+// Expose CRM AI summary, next-action, and communication-intelligence routes at /api and /
+app.use("/api", crmRouter);
+app.use("/", crmRouter);
+
 app.use(errorHandler);
 
 import { createServer } from "http";
 import { initSocket } from "./lib/socket";
 import { registerDomainEventBridge } from "./services/notification/domainEventBridge.service";
+import { ensureSchemaReconciled } from "./lib/schemaReconciler";
 
 const httpServer = createServer(app);
 initSocket(httpServer);
@@ -586,9 +593,13 @@ registerDomainEventBridge();
 const port = config.port;
 
 if (process.env.NODE_ENV !== "test") {
-  httpServer.listen(port, () => {
-    logger.info({ port, env: config.env }, "Zyoris backend listening");
-  });
+  ensureSchemaReconciled()
+    .catch((err) => logger.warn({ err }, "Schema reconciliation check failed"))
+    .finally(() => {
+      httpServer.listen(port, () => {
+        logger.info({ port, env: config.env }, "Zyoris backend listening");
+      });
+    });
 }
 
 if (process.env.NODE_ENV !== "test") {

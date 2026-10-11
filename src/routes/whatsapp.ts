@@ -1463,7 +1463,16 @@ whatsappRouter.post(
               createdAt: "asc",
             },
           },
-          lead: true,
+          lead: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              phone: true,
+              email: true,
+              company: true,
+            },
+          },
           contact: true,
         },
       });
@@ -1768,7 +1777,16 @@ whatsappRouter.post(
               createdAt: "asc",
             },
           },
-          lead: true,
+          lead: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              phone: true,
+              email: true,
+              company: true,
+            },
+          },
         },
       });
 

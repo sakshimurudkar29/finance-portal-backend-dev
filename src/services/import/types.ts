@@ -172,6 +172,8 @@ export interface LeadImportStatusResponse {
 
   errorCsvPath: string | null;
 
+  errorMessage?: string | null;
+
   startedAt: Date | null;
 
   completedAt: Date | null;

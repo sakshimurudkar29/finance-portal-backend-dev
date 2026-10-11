@@ -1011,11 +1011,9 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
       });
     }
 
-    const leads = await prisma.lead.findMany({
+    const paginationArgs = {
       where,
-
       take: cursor ? limit + 1 : limit,
-
       ...(cursor
         ? {
             cursor: {
@@ -1028,27 +1026,70 @@ leadsRouter.get("/get-leads", async (req, res, next) => {
             skip: (page - 1) * limit,
           }
         : {}),
-
       orderBy: [
         {
-          createdAt: "desc",
+          createdAt: "desc" as const,
         },
         {
-          id: "desc",
+          id: "desc" as const,
         },
       ],
+    };
 
-      include: {
-        tags: true,
-        assignedTo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+    let leads: any[];
+    try {
+      leads = await prisma.lead.findMany({
+        ...paginationArgs,
+        include: {
+          tags: true,
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (findErr: any) {
+      if (findErr?.code === "P2022" || String(findErr?.message || "").includes("does not exist")) {
+        leads = await prisma.lead.findMany({
+          ...paginationArgs,
+          select: {
+            id: true,
+            externalId: true,
+            organizationId: true,
+            name: true,
+            phone: true,
+            email: true,
+            company: true,
+            city: true,
+            state: true,
+            country: true,
+            language: true,
+            pinCode: true,
+            territory: true,
+            product: true,
+            budget: true,
+            source: true,
+            status: true,
+            assignedToId: true,
+            createdAt: true,
+            updatedAt: true,
+            tags: true,
+            assignedTo: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+        });
+      } else {
+        throw findErr;
+      }
+    }
 
     let nextCursor: string | null = null;
 

@@ -1,5 +1,6 @@
 import { prisma as defaultPrisma } from "../../lib/prisma";
 import { AppError } from "../../shared/error";
+import { logger } from "../../shared/logger";
 import {
   MeetingPrepRequest,
   MeetingPrepResponse,
@@ -65,7 +66,7 @@ export class MeetingPreparationService {
           leadId = maybeLead.id;
           leadRecord = maybeLead;
           meetingTitle = `Sales Strategy: ${maybeLead.name || maybeLead.company || "Prospective Client"}`;
-        } else {
+        } else if (tx.deal?.findFirst) {
           const maybeDeal = await tx.deal.findFirst({
             where: { id: meetingId, organizationId },
           });
@@ -75,17 +76,21 @@ export class MeetingPreparationService {
             meetingTitle = `Deal Review: ${maybeDeal.name}`;
           }
         }
+
+        if (!leadRecord && !dealRecord && !dealId && !customerId && !contactId) {
+          throw AppError.notFound(`Meeting '${meetingId}' not found.`);
+        }
       }
     }
 
-    if (leadId && !leadRecord) {
+    if (leadId && !leadRecord && tx.lead?.findFirst) {
       leadRecord = await tx.lead.findFirst({
         where: { id: leadId, organizationId },
       });
     }
 
     // 2. Hydrate from Deal if dealId provided
-    if (dealId) {
+    if (dealId && !dealRecord && tx.deal?.findFirst) {
       dealRecord = await tx.deal.findFirst({
         where: { id: dealId, organizationId },
         include: {
@@ -104,7 +109,7 @@ export class MeetingPreparationService {
     // 3. Hydrate Customer & Company
     let customerRecord: any = null;
     let companyRecord: any = dealRecord?.company || null;
-    if (customerId) {
+    if (customerId && tx.customer?.findFirst) {
       customerRecord = await tx.customer.findFirst({
         where: { id: customerId, organizationId },
         include: { company: true, contact: true },
@@ -119,7 +124,7 @@ export class MeetingPreparationService {
 
     // 4. Hydrate Contact
     let contactRecord: any = dealRecord?.contact || customerRecord?.contact || null;
-    if (contactId && !contactRecord) {
+    if (contactId && !contactRecord && tx.contact?.findFirst) {
       contactRecord = await tx.contact.findFirst({
         where: { id: contactId, organizationId },
         include: { company: true },
@@ -138,19 +143,28 @@ export class MeetingPreparationService {
     }
 
     // 5. Gather Recent Activities (captured activities, emails, calls, meetings, and WhatsApp)
-    const recentActivitiesRaw = await tx.capturedActivity.findMany({
-      where: {
-        organizationId,
-        OR: [
-          ...(customerId ? [{ customerId }] : []),
-          ...(dealId ? [{ dealId }] : []),
-          ...(contactId ? [{ contactId }] : []),
-          ...(leadId ? [{ leadId }] : []),
-        ],
-      },
-      orderBy: { occurredAt: "desc" },
-      take: 10,
-    });
+    const activityOr = [
+      ...(customerId ? [{ customerId }] : []),
+      ...(dealId ? [{ dealId }] : []),
+      ...(contactId ? [{ contactId }] : []),
+      ...(leadId ? [{ leadId }] : []),
+    ];
+
+    let recentActivitiesRaw: any[] = [];
+    if (activityOr.length > 0 && tx.capturedActivity?.findMany) {
+      try {
+        recentActivitiesRaw = await tx.capturedActivity.findMany({
+          where: {
+            organizationId,
+            OR: activityOr,
+          },
+          orderBy: { occurredAt: "desc" },
+          take: 10,
+        });
+      } catch (err) {
+        logger.warn({ err, organizationId }, "Failed to query capturedActivity during meeting prep");
+      }
+    }
 
     const capturedExternalIds = new Set(
       recentActivitiesRaw
@@ -205,19 +219,29 @@ export class MeetingPreparationService {
     }
 
     // 6. Gather Prior Commitments & Action Items from past Meeting Intelligence
-    const priorIntelligences = await tx.meetingIntelligence.findMany({
-      where: {
-        organizationId,
-        status: "COMPLETED",
-        OR: [
-          ...(customerId ? [{ customerId }] : []),
-          ...(dealId ? [{ dealId }] : []),
-          ...(contactId ? [{ contactId }] : []),
-        ],
-      },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    });
+    const intelOr = [
+      ...(meetingId ? [{ meetingId }] : []),
+      ...(customerId ? [{ customerId }] : []),
+      ...(dealId ? [{ dealId }] : []),
+      ...(contactId ? [{ contactId }] : []),
+    ];
+
+    let priorIntelligences: any[] = [];
+    if (intelOr.length > 0 && tx.meetingIntelligence?.findMany) {
+      try {
+        priorIntelligences = await tx.meetingIntelligence.findMany({
+          where: {
+            organizationId,
+            status: "COMPLETED",
+            OR: intelOr,
+          },
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        });
+      } catch (err) {
+        logger.warn({ err, organizationId }, "Failed to query meetingIntelligence during meeting prep");
+      }
+    }
 
     const previousCommitments: Array<{ description: string; status: string; date?: string }> = [];
     const openActionItems: Array<{ task: string; assignee?: string; dueDate?: string }> = [];
