@@ -256,11 +256,17 @@ function getFallbackReply(messages: ChatMessage[]): string {
 
 // ─── Factory ────────
 export function getActiveProvider(): AIProvider {
-  const provider = (process.env.AI_PROVIDER ?? "openai").toLowerCase();
-  if (provider === "claude") return new ClaudeProvider();
-  if (provider === "gemini") return new GeminiProvider();
-  if (provider === "groq") return new GroqProvider();
-  if (provider === "ollama") return new OllamaProvider();
+  const configured = process.env.AI_PROVIDER?.toLowerCase();
+  if (configured === "claude") return new ClaudeProvider();
+  if (configured === "gemini") return new GeminiProvider();
+  if (configured === "groq") return new GroqProvider();
+  if (configured === "ollama") return new OllamaProvider();
+  if (configured === "openai") return new OpenAIProvider();
+
+  if (process.env.OPENAI_API_KEY) return new OpenAIProvider();
+  if (process.env.GROQ_API_KEY) return new GroqProvider();
+  if (process.env.GEMINI_API_KEY) return new GeminiProvider();
+  if (process.env.ANTHROPIC_API_KEY) return new ClaudeProvider();
   return new OpenAIProvider();
 }
 

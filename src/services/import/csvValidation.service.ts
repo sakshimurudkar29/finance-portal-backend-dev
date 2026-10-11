@@ -32,16 +32,22 @@ export async function parseImportFile(
   rows: LeadCSVRow[];
   normalizedRows: NormalizedLeadRow[];
 }> {
-  const extension = file.originalname.split(".").pop()?.toLowerCase();
+  const extension = file.originalname.split(".").pop()?.toLowerCase() || "";
+  const mime = (file.mimetype || "").toLowerCase();
   let rows: LeadCSVRow[] = [];
 
-  if (["csv", "xlsx", "xls"].includes(extension || "")) {
+  if (["csv", "xlsx", "xls"].includes(extension)) {
     rows = await parseSpreadsheet(
       file.buffer,
       file.originalname,
       file.mimetype
     );
-  } else if (["pdf", "ppt", "pptx", "png", "jpg", "jpeg"].includes(extension || "")) {
+  } else if (
+    ["pdf", "docx", "txt", "ppt", "pptx", "png", "jpg", "jpeg"].includes(
+      extension
+    ) ||
+    mime === "application/pdf"
+  ) {
     rows = await extractLeadsFromUnstructuredFile(file);
   } else {
     throw AppError.badRequest("Unsupported file type.");

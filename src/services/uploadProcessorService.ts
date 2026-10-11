@@ -45,14 +45,29 @@ function detectFileType(headers: string[]): DetectedType {
 }
 
 
+import { extractLeadsFromUnstructuredFile } from "./import/aiExtraction.service";
+
 export async function parseFileToRows(
   buffer: Buffer,
   mimeType: string,
   fileName: string,
 ): Promise<RawRow[]> {
+  const lowerName = fileName.toLowerCase();
+  const isPdf =
+    mimeType === "application/pdf" || lowerName.endsWith(".pdf");
+
+  if (isPdf) {
+    const rows = await extractLeadsFromUnstructuredFile({
+      buffer,
+      originalname: fileName,
+      mimetype: mimeType || "application/pdf",
+    } as Express.Multer.File);
+    return rows as unknown as RawRow[];
+  }
+
   const isDocx =
     mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    fileName.toLowerCase().endsWith(".docx");
+    lowerName.endsWith(".docx");
 
   if (isDocx) {
     return parseDocxToRows(buffer);

@@ -308,18 +308,82 @@ Return ONLY valid JSON without markdown wrapping.`;
     id: string,
     tx: any = defaultPrisma
   ): Promise<TranscriptIntelligenceResponse> {
-    const record = await tx.meetingIntelligence.findFirst({
-      where: {
-        organizationId,
-        OR: [{ id }, { meetingId: id }],
-      },
-    });
-
-    if (!record) {
-      throw AppError.notFound(`Meeting intelligence '${id}' not found.`);
+    if (!organizationId) {
+      throw AppError.badRequest("Organization ID is required.");
     }
 
-    return this.formatResponse(record);
+    let record: any = null;
+    if (tx.meetingIntelligence?.findFirst) {
+      try {
+        record = await tx.meetingIntelligence.findFirst({
+          where: {
+            organizationId,
+            OR: [{ id }, { meetingId: id }],
+          },
+        });
+      } catch (err) {
+        logger.warn({ err, organizationId, id }, "Failed to query meetingIntelligence by id");
+      }
+    }
+
+    if (record) {
+      return this.formatResponse(record);
+    }
+
+    if (tx.meeting?.findFirst) {
+      const meeting = await tx.meeting.findFirst({
+        where: { id, organizationId },
+      });
+
+      if (meeting) {
+        if (meeting.transcript && String(meeting.transcript).trim().length >= 10) {
+          const extracted = this.deterministicFallbackExtraction(String(meeting.transcript));
+          return {
+            id: `mi_${meeting.id}`,
+            meetingId: meeting.id,
+            activityId: null,
+            dealId: meeting.dealId ?? null,
+            customerId: null,
+            status: "COMPLETED",
+            summary: meeting.aiSummary || extracted.summary,
+            actionItems: extracted.actionItems,
+            commitments: extracted.commitments,
+            objections: extracted.objections,
+            requirements: extracted.requirements,
+            importantTopics: extracted.importantTopics,
+            risks: extracted.risks,
+            participants: extracted.participants,
+            modelMetadata: { fallbackUsed: true, source: "meeting_transcript" },
+            errorMessage: null,
+            processedAt: meeting.updatedAt ?? meeting.createdAt ?? new Date(),
+          };
+        }
+
+        return {
+          id: `mi_${meeting.id}`,
+          meetingId: meeting.id,
+          activityId: null,
+          dealId: meeting.dealId ?? null,
+          customerId: null,
+          status: "PENDING",
+          summary:
+            meeting.aiSummary ||
+            `Meeting "${meeting.title}" is scheduled; transcript intelligence will be generated once a transcript is provided.`,
+          actionItems: [],
+          commitments: [],
+          objections: [],
+          requirements: [],
+          importantTopics: [meeting.title].filter(Boolean),
+          risks: [],
+          participants: [],
+          modelMetadata: { fallbackUsed: true, source: "meeting_metadata" },
+          errorMessage: null,
+          processedAt: null,
+        };
+      }
+    }
+
+    throw AppError.notFound(`Meeting intelligence '${id}' not found.`);
   }
 
   private formatResponse(record: any): TranscriptIntelligenceResponse {
