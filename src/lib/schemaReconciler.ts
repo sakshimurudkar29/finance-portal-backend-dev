@@ -7,6 +7,19 @@ const RECONCILIATION_STATEMENTS: string[] = [
   `ALTER TABLE "Lead" ADD COLUMN IF NOT EXISTS "jobTitle" TEXT;`,
   `ALTER TABLE "Lead" ADD COLUMN IF NOT EXISTS "leadScore" DOUBLE PRECISION;`,
   `ALTER TABLE "Lead" ADD COLUMN IF NOT EXISTS "customFields" JSONB;`,
+  `ALTER TYPE "LeadSignalSource" ADD VALUE IF NOT EXISTS 'WHATSAPP';`,
+  `ALTER TYPE "LeadSignalSource" ADD VALUE IF NOT EXISTS 'CALL';`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "icpCriteria" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "engagementWeights" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "cadenceLambdas" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "cadenceThresholds" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "riskRules" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "priorityThresholds" JSONB;`,
+  `ALTER TABLE "OrgScoringConfig" ADD COLUMN IF NOT EXISTS "aiConfidenceThreshold" DOUBLE PRECISION DEFAULT 0.7;`,
+  `ALTER TABLE "LeadScoreSnapshot" ADD COLUMN IF NOT EXISTS "rawScore" DOUBLE PRECISION;`,
+  `ALTER TABLE "LeadScoreSnapshot" ADD COLUMN IF NOT EXISTS "calibratedScore" DOUBLE PRECISION;`,
+  `ALTER TABLE "LeadScoreSnapshot" ADD COLUMN IF NOT EXISTS "calibrationMetadata" JSONB;`,
+  `ALTER TABLE "LeadScoreSnapshot" ADD COLUMN IF NOT EXISTS "maxScore" DOUBLE PRECISION;`,
   `DO $$ BEGIN
     CREATE TYPE "MeetingIntelligenceStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED');
   EXCEPTION
@@ -63,6 +76,30 @@ const RECONCILIATION_STATEMENTS: string[] = [
       END IF;
     END IF;
   END $$;`,
+  // Temporarily disabled: WhatsAppWebSession schema reconciliation statements
+  // `CREATE TABLE IF NOT EXISTS "WhatsAppWebSession" (
+  //   "id" TEXT NOT NULL,
+  //   "organizationId" TEXT NOT NULL,
+  //   "status" TEXT NOT NULL DEFAULT 'DISCONNECTED',
+  //   "phoneNumber" TEXT,
+  //   "displayName" TEXT,
+  //   "deviceJid" TEXT,
+  //   "qrCode" TEXT,
+  //   "qrExpiresAt" TIMESTAMP(3),
+  //   "encryptedCredentials" TEXT,
+  //   "reconnectAttempts" INTEGER NOT NULL DEFAULT 0,
+  //   "lastConnectedAt" TIMESTAMP(3),
+  //   "lastDisconnectedAt" TIMESTAMP(3),
+  //   "lastSyncedAt" TIMESTAMP(3),
+  //   "lastError" TEXT,
+  //   "metadata" JSONB,
+  //   "createdById" TEXT,
+  //   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  //   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  //   CONSTRAINT "WhatsAppWebSession_pkey" PRIMARY KEY ("id")
+  // );`,
+  // `CREATE UNIQUE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_key" ON "WhatsAppWebSession"("organizationId");`,
+  // `CREATE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_status_idx" ON "WhatsAppWebSession"("organizationId", "status");`,
 ];
 
 let reconciliationPromise: Promise<void> | null = null;

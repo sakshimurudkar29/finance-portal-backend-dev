@@ -5489,3 +5489,29 @@ model ActivityManualReview {
   @@index([organizationId, activityId])
   @@index([reviewedById])
 }
+
+// Temporarily disabled: WhatsAppWebSession model for WhatsApp Web companion sessions
+// model WhatsAppWebSession {
+//   id                   String       @id @default(cuid())
+//   organizationId       String       @unique
+//   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+//   status               String       @default("DISCONNECTED")
+//   phoneNumber          String?
+//   displayName          String?
+//   deviceJid            String?
+//   qrCode               String?
+//   qrExpiresAt          DateTime?
+//   encryptedCredentials String?
+//   reconnectAttempts    Int          @default(0)
+//   lastConnectedAt      DateTime?
+//   lastDisconnectedAt   DateTime?
+//   lastSyncedAt         DateTime?
+//   lastError            String?
+//   metadata             Json?
+//   createdById          String?
+//   createdAt            DateTime     @default(now())
+//   updatedAt            DateTime     @updatedAt
+//
+//   @@index([organizationId, status])
+// }
+

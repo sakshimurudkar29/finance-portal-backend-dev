@@ -369,6 +369,7 @@ app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
+app.use("/api/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
@@ -540,7 +541,9 @@ app.use('/email', emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
 app.use("/whatsapp", whatsappRouter);
+// app.use("/api/whatsapp", whatsappRouter);
 app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplateRouter);
+// app.use("/api/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplateRouter);
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
