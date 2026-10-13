@@ -14,6 +14,15 @@ import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
 import { activityCaptureService } from "../services/activityCapture/activityCapture.service";
+// Temporarily disabled recent WhatsApp integration service imports:
+// import {
+//   extractExternalMessageId,
+//   metaWhatsAppService,
+//   OFFICIAL_META_WHATSAPP_CAPABILITIES,
+//   OFFICIAL_META_WHATSAPP_LIMITATIONS,
+//   resolveWhatsAppConversationSource,
+//   resolveWhatsAppMessageSource,
+// } from "../services/whatsapp/metaWhatsApp.service";
 
 export const whatsappRouter = express.Router();
 
@@ -89,6 +98,40 @@ const conversationIdSchema = z.object({
   id: z.string().min(1),
 });
 
+// Temporarily disabled recent Meta Embedded Signup & Coexistence schemas:
+// const coexistenceSyncSchema = z.object({
+//   syncType: z.enum(["history", "smb_app_state_sync"]).default("history"),
+//   phoneNumberId: z.string().min(1).optional(),
+// });
+//
+// const embeddedSignupSessionSchema = z
+//   .object({
+//     enableCoexistence: z.boolean().optional().default(true),
+//     redirectUri: z.string().url().optional(),
+//   })
+//   .optional()
+//   .default({ enableCoexistence: true });
+//
+// const embeddedSignupCallbackSchema = z.object({
+//   code: z.string().trim().min(1),
+//   state: z.string().trim().min(1).optional(),
+//   wabaId: z.string().trim().min(1).optional(),
+//   phoneNumberId: z.string().trim().min(1).optional(),
+//   businessId: z.string().trim().min(1).optional(),
+//   finishType: z.string().trim().min(1).optional(),
+//   isCoexistence: z.boolean().optional(),
+//   redirectUri: z.string().url().optional(),
+//   syncHistory: z.boolean().optional().default(true),
+//   syncContacts: z.boolean().optional().default(true),
+// });
+//
+// const disconnectSchema = z
+//   .object({
+//     unsubscribeWebhooks: z.boolean().optional().default(false),
+//   })
+//   .optional()
+//   .default({ unsubscribeWebhooks: false });
+
 // NOTE: No requireAuth on this route — Meta calls it directly for webhook verification.
 whatsappRouter.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
@@ -104,6 +147,239 @@ whatsappRouter.get('/webhook', (req, res) => {
 
   return res.sendStatus(403);
 });
+
+// Temporarily disabled recent Meta Embedded Signup, Coexistence & Connection routes:
+// /**
+//  * @openapi
+//  * /whatsapp/embedded-signup/config:
+//  *   get:
+//  *     tags: [WhatsApp]
+//  *     summary: Get non-sensitive Meta Embedded Signup & Coexistence configuration for the organization
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: Embedded Signup configuration and capability matrix
+//  */
+// whatsappRouter.get(
+//   "/embedded-signup/config",
+//   requireAuth,
+//   async (req, res, next) => {
+//     try {
+//       const organizationId = req.user?.organizationId;
+//       if (!organizationId) {
+//         return res.status(400).json({
+//           success: false,
+//           message: "Organization ID missing",
+//         });
+//       }
+//
+//       const config = metaWhatsAppService.getEmbeddedSignupConfig(organizationId);
+//       return res.status(200).json({
+//         success: true,
+//         data: config,
+//       });
+//     } catch (err) {
+//       return next(err);
+//     }
+//   }
+// );
+//
+// /**
+//  * @openapi
+//  * /whatsapp/embedded-signup/session:
+//  *   post:
+//  *     tags: [WhatsApp]
+//  *     summary: Initiate an organization-scoped Meta Embedded Signup session (with WhatsApp Business App Coexistence QR support)
+//  *     security:
+//  *       - bearerAuth: []
+//  *     requestBody:
+//  *       required: false
+//  *       content:
+//  *         application/json:
+//  *           schema:
+//  *             type: object
+//  *             properties:
+//  *               enableCoexistence:
+//  *                 type: boolean
+//  *                 default: true
+//  *               redirectUri:
+//  *                 type: string
+//  *     responses:
+//  *       200:
+//  *         description: Signed Embedded Signup session state and FB.login launch parameters
+//  */
+// whatsappRouter.post(
+//   "/embedded-signup/session",
+//   requireAuth,
+//   async (req, res, next) => {
+//     try {
+//       const organizationId = req.user?.organizationId;
+//       if (!organizationId) {
+//         return res.status(400).json({
+//           success: false,
+//           message: "Organization ID missing",
+//         });
+//       }
+//
+//       const input = embeddedSignupSessionSchema.parse(req.body ?? {});
+//       const session = await metaWhatsAppService.createEmbeddedSignupSession(
+//         organizationId,
+//         req.user?.userId,
+//         {
+//           enableCoexistence: input.enableCoexistence,
+//           redirectUri: input.redirectUri,
+//         }
+//       );
+//
+//       return res.status(200).json({
+//         success: true,
+//         data: session,
+//       });
+//     } catch (err) {
+//       return next(err);
+//     }
+//   }
+// );
+//
+// /**
+//  * @openapi
+//  * /whatsapp/embedded-signup/callback:
+//  *   post:
+//  *     tags: [WhatsApp]
+//  *     summary: Complete Meta Embedded Signup, exchange OAuth code, encrypt credentials in vault, subscribe webhooks, and trigger Coexistence sync
+//  *     security:
+//  *       - bearerAuth: []
+//  *     requestBody:
+//  *       required: true
+//  *       content:
+//  *         application/json:
+//  *           schema:
+//  *             type: object
+//  *             required: [code]
+//  *             properties:
+//  *               code:
+//  *                 type: string
+//  *               state:
+//  *                 type: string
+//  *               wabaId:
+//  *                 type: string
+//  *               phoneNumberId:
+//  *                 type: string
+//  *               businessId:
+//  *                 type: string
+//  *               finishType:
+//  *                 type: string
+//  *               isCoexistence:
+//  *                 type: boolean
+//  *               syncHistory:
+//  *                 type: boolean
+//  *               syncContacts:
+//  *                 type: boolean
+//  *     responses:
+//  *       200:
+//  *         description: Embedded Signup completed and organization connected
+//  */
+// whatsappRouter.post(
+//   "/embedded-signup/callback",
+//   requireAuth,
+//   async (req, res, next) => {
+//     try {
+//       const organizationId = req.user?.organizationId;
+//       if (!organizationId) {
+//         return res.status(400).json({
+//           success: false,
+//           message: "Organization ID missing",
+//         });
+//       }
+//
+//       const input = embeddedSignupCallbackSchema.parse(req.body);
+//       const result = await metaWhatsAppService.completeEmbeddedSignup(
+//         organizationId,
+//         input,
+//         req.user?.userId
+//       );
+//
+//       return res.status(200).json({
+//         success: true,
+//         data: result,
+//       });
+//     } catch (err) {
+//       return next(err);
+//     }
+//   }
+// );
+//
+// /**
+//  * @openapi
+//  * /whatsapp/connection:
+//  *   get:
+//  *     tags: [WhatsApp]
+//  *     summary: Get sanitized organization-level WhatsApp connection status and capabilities
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: Connection status
+//  */
+// whatsappRouter.get("/connection", requireAuth, async (req, res, next) => {
+//   try {
+//     const organizationId = req.user?.organizationId;
+//     if (!organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const status = await metaWhatsAppService.getConnectionStatus(organizationId);
+//     return res.status(200).json({
+//       success: true,
+//       data: status,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
+//
+// /**
+//  * @openapi
+//  * /whatsapp/disconnect:
+//  *   post:
+//  *     tags: [WhatsApp]
+//  *     summary: Disconnect the organization's WhatsApp integration and deactivate stored vault credentials
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: Organization WhatsApp connection disconnected
+//  */
+// whatsappRouter.post("/disconnect", requireAuth, async (req, res, next) => {
+//   try {
+//     const organizationId = req.user?.organizationId;
+//     if (!organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const input = disconnectSchema.parse(req.body ?? {});
+//     const result = await metaWhatsAppService.disconnectOrganizationWhatsApp(
+//       organizationId,
+//       {
+//         unsubscribeWebhooks: input.unsubscribeWebhooks,
+//       }
+//     );
+//
+//     return res.status(200).json({
+//       success: true,
+//       data: result,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
 
 /**
  * @openapi
@@ -191,6 +467,25 @@ whatsappRouter.post("/send", requireAuth, async (req, res, next) => {
         message: "Organization ID missing",
       });
     }
+
+// Temporarily disabled recent metaWhatsAppService.sendOutboundMessage delegation:
+//     const result = await metaWhatsAppService.sendOutboundMessage(
+//       organizationId,
+//       {
+//         to,
+//         message,
+//         mediaType,
+//         mediaUrl,
+//         mediaCaption,
+//       },
+//       { userId: req.user?.userId }
+//     );
+//
+//     return res.status(200).json({
+//       success: true,
+//       metaMessageId: result.metaMessageId,
+//     });
+//   } catch (err) {
 
     let conversation =
       await prisma.whatsAppConversation.findFirst({
@@ -337,6 +632,23 @@ whatsappRouter.post("/send-template", requireAuth, async (req, res, next) => {
     }
 
     const input = sendTemplateSchema.parse(req.body);
+
+// Temporarily disabled recent metaWhatsAppService.sendOutboundTemplate delegation:
+//     const result = await metaWhatsAppService.sendOutboundTemplate(
+//       user.organizationId,
+//       {
+//         to: input.to,
+//         templateName: input.templateName,
+//         language: input.language,
+//         parameters: input.parameters,
+//       },
+//       { userId: user.userId }
+//     );
+//
+//     return res.status(200).json({
+//       success: true,
+//       metaMessageId: result.metaMessageId,
+//     });
 
     const response = await axios.post(
       `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
@@ -888,6 +1200,19 @@ whatsappRouter.get("/conversations", requireAuth, async (req, res, next) => {
         },
       });
 
+// Temporarily disabled recent WhatsApp conversation source enrichment:
+//     });
+//
+//     const enrichedConversations = conversations.map((conv) => ({
+//       ...conv,
+//       source: resolveWhatsAppConversationSource(conv),
+//       messages: Array.isArray(conv.messages)
+//         ? conv.messages.map((m) => ({
+//             ...m,
+//             source: resolveWhatsAppMessageSource(m),
+//             externalMessageId: extractExternalMessageId(m.metaId),
+//           }))
+//         : [],
     return res.status(200).json(conversations);
   } catch (err) {
     next(err);
@@ -986,6 +1311,24 @@ whatsappRouter.get(
         });
       }
 
+// Temporarily disabled recent WhatsApp message source enrichment:
+//         ...conversation,
+//         source: resolveWhatsAppConversationSource({
+//           ...conversation,
+//           messages: Array.isArray(conversation.messages)
+//             ? [...conversation.messages].reverse()
+//             : [],
+//         }),
+//         messages: Array.isArray(conversation.messages)
+//           ? conversation.messages.map((m) => ({
+//               ...m,
+//               source: resolveWhatsAppMessageSource(m),
+//               externalMessageId: extractExternalMessageId(m.metaId),
+//             }))
+//           : [],
+//       };
+//
+//       return res.status(200).json(enrichedConversation);
       return res.status(200).json(conversation);
     } catch (err) {
       next(err);
@@ -1866,6 +2209,7 @@ Phone: ${conversation.phoneNumber}`
  */
 whatsappRouter.get("/status", requireAuth, async (req, res, next) => {
   try {
+    // const resolved = await metaWhatsAppService.resolveOrganizationCredentials(req.user?.organizationId);
     const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
 
@@ -1909,6 +2253,198 @@ whatsappRouter.get("/status", requireAuth, async (req, res, next) => {
   }
 });
 
+// Temporarily disabled recent WhatsApp diagnostics, account, phone-numbers, webhook subscription & Coexistence sync routes:
+// /**
+//  * @openapi
+//  * /whatsapp/diagnostics:
+//  *   get:
+//  *     tags: [WhatsApp]
+//  *     summary: Run non-sensitive connection, webhook, template, and database diagnostics for Meta WhatsApp Cloud API
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: Diagnostic report
+//  */
+// whatsappRouter.get("/diagnostics", requireAuth, async (req, res, next) => {
+//   try {
+//     const organizationId = req.user?.organizationId;
+//     if (!organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const report = await metaWhatsAppService.runDiagnostics(organizationId);
+//     return res.status(200).json({
+//       success: true,
+//       data: report,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
+//
+// /**
+//  * @openapi
+//  * /whatsapp/account:
+//  *   get:
+//  *     tags: [WhatsApp]
+//  *     summary: Retrieve WhatsApp Business Account (WABA) overview, phone numbers, and subscribed webhook apps
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: WABA and phone number details
+//  */
+// whatsappRouter.get("/account", requireAuth, async (req, res, next) => {
+//   try {
+//     if (!req.user?.organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const overview = await metaWhatsAppService.getAccountOverview(
+//       req.user.organizationId
+//     );
+//     return res.status(200).json({
+//       success: true,
+//       data: overview,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
+//
+// /**
+//  * @openapi
+//  * /whatsapp/phone-numbers:
+//  *   get:
+//  *     tags: [WhatsApp]
+//  *     summary: List WhatsApp phone numbers from Meta Graph API
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: List of WhatsApp phone numbers
+//  */
+// whatsappRouter.get("/phone-numbers", requireAuth, async (req, res, next) => {
+//   try {
+//     if (!req.user?.organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const phoneNumbers = await metaWhatsAppService.listPhoneNumbers(
+//       undefined,
+//       req.user.organizationId
+//     );
+//     return res.status(200).json({
+//       success: true,
+//       data: phoneNumbers,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
+//
+// /**
+//  * @openapi
+//  * /whatsapp/account/subscribe-webhook:
+//  *   post:
+//  *     tags: [WhatsApp]
+//  *     summary: Subscribe the Meta App to receive webhooks for the configured WhatsApp Business Account (WABA)
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: App subscribed to WABA webhooks
+//  */
+// whatsappRouter.post(
+//   "/account/subscribe-webhook",
+//   requireAuth,
+//   async (req, res, next) => {
+//     try {
+//       if (!req.user?.organizationId) {
+//         return res.status(400).json({
+//           success: false,
+//           message: "Organization ID missing",
+//         });
+//       }
+//
+//       const wabaId =
+//         typeof req.body?.businessAccountId === "string"
+//           ? req.body.businessAccountId.trim()
+//           : undefined;
+//       const result = await metaWhatsAppService.subscribeAppToWaba(
+//         wabaId,
+//         req.user.organizationId
+//       );
+//       return res.status(200).json({
+//         success: true,
+//         data: result,
+//       });
+//     } catch (err) {
+//       return next(err);
+//     }
+//   }
+// );
+//
+// /**
+//  * @openapi
+//  * /whatsapp/coexistence/sync:
+//  *   post:
+//  *     tags: [WhatsApp]
+//  *     summary: Trigger official Meta WhatsApp Business App Coexistence history or contact state synchronization (smb_app_data)
+//  *     security:
+//  *       - bearerAuth: []
+//  *     requestBody:
+//  *       required: false
+//  *       content:
+//  *         application/json:
+//  *           schema:
+//  *             type: object
+//  *             properties:
+//  *               syncType:
+//  *                 type: string
+//  *                 enum: [history, smb_app_state_sync]
+//  *               phoneNumberId:
+//  *                 type: string
+//  *     responses:
+//  *       200:
+//  *         description: Coexistence sync initiated on Meta Graph API
+//  */
+// whatsappRouter.post("/coexistence/sync", requireAuth, async (req, res, next) => {
+//   try {
+//     if (!req.user?.organizationId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Organization ID missing",
+//       });
+//     }
+//
+//     const input = coexistenceSyncSchema.parse(req.body ?? {});
+//     const result = await metaWhatsAppService.requestCoexistenceSync(
+//       input.syncType,
+//       input.phoneNumberId,
+//       undefined,
+//       req.user.organizationId
+//     );
+//
+//     return res.status(200).json({
+//       success: true,
+//       data: result,
+//     });
+//   } catch (err) {
+//     return next(err);
+//   }
+// });
+
 /**
  * @openapi
  * /whatsapp/profile:
@@ -1925,6 +2461,7 @@ whatsappRouter.get("/status", requireAuth, async (req, res, next) => {
  */
 whatsappRouter.get("/profile", requireAuth, async (req, res, next) => {
   try {
+    // const resolved = await metaWhatsAppService.resolveOrganizationCredentials(req.user?.organizationId);
     const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
 
@@ -1989,6 +2526,7 @@ whatsappRouter.get("/profile", requireAuth, async (req, res, next) => {
  */
 whatsappRouter.patch("/profile", requireAuth, async (req, res, next) => {
   try {
+    // const resolved = await metaWhatsAppService.resolveOrganizationCredentials(req.user?.organizationId);
     const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
 
@@ -2047,6 +2585,7 @@ whatsappRouter.post(
   mediaUpload.single("file"),
   async (req, res, next) => {
     try {
+      // const resolved = await metaWhatsAppService.resolveOrganizationCredentials(req.user?.organizationId);
       const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
       const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
 
@@ -2115,6 +2654,7 @@ whatsappRouter.post(
  */
 whatsappRouter.get("/media/:mediaId", requireAuth, async (req, res, next) => {
   try {
+    // const resolved = await metaWhatsAppService.resolveOrganizationCredentials(req.user?.organizationId);
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
 
     if (!accessToken) {
@@ -2149,3 +2689,119 @@ whatsappRouter.get("/media/:mediaId", requireAuth, async (req, res, next) => {
   }
 });
 
+// Temporarily disabled recent POST /whatsapp/conversations/:id/extract-lead route:
+// /**
+//  * @openapi
+//  * /whatsapp/conversations/{id}/extract-lead:
+//  *   post:
+//  *     tags: [WhatsApp AI]
+//  *     summary: Extract and link CRM Lead details from a WhatsApp conversation using AI
+//  *     security:
+//  *       - bearerAuth: []
+//  *     responses:
+//  *       200:
+//  *         description: Lead extracted and linked
+//  */
+// whatsappRouter.post(
+//   "/conversations/:id/extract-lead",
+//   requireAuth,
+//   async (req, res, next) => {
+//     try {
+//       const { id } = conversationIdSchema.parse(req.params);
+//       const organizationId = req.user?.organizationId;
+//       if (!organizationId) {
+//         return next(AppError.badRequest("Organization ID missing"));
+//       }
+//
+//       const conversation = await prisma.whatsAppConversation.findFirst({
+//         where: {
+//           id,
+//           organizationId,
+//         },
+//         include: {
+//           messages: {
+//             orderBy: { createdAt: "asc" },
+//           },
+//           lead: true,
+//         },
+//       });
+//
+//       if (!conversation) {
+//         return res.status(404).json({
+//           success: false,
+//           message: "Conversation not found",
+//         });
+//       }
+//
+//       if (!conversation.messages.length) {
+//         return res.status(400).json({
+//           success: false,
+//           message: "Conversation has no messages",
+//         });
+//       }
+//
+//       const inboundMessages = conversation.messages
+//         .filter((m) => m.direction === "INBOUND" && m.message)
+//         .map((m) => m.message)
+//         .join("\n");
+//
+//       const transcriptText =
+//         inboundMessages ||
+//         conversation.messages.map((m) => m.message).join("\n");
+//
+//       const extraction =
+//         await whatsappLeadExtractionService.extractLeadFromMessage(
+//           transcriptText.slice(-8000),
+//           conversation.phoneNumber
+//         );
+//
+//       let lead = conversation.lead;
+//       if (!lead) {
+//         lead = await prisma.lead.findFirst({
+//           where: {
+//             organizationId,
+//             phone: conversation.phoneNumber,
+//           },
+//         });
+//       }
+//
+//       if (!lead && extraction?.isPotentialLead) {
+//         lead = await prisma.lead.create({
+//           data: {
+//             organizationId,
+//             name:
+//               extraction.extractedData.name ||
+//               conversation.customerName ||
+//               conversation.phoneNumber,
+//             phone: conversation.phoneNumber,
+//             email: null,
+//             company: null,
+//             source: "WHATSAPP",
+//             status: "NEW",
+//             city: extraction.extractedData.city || null,
+//             budget: extraction.extractedData.budget || null,
+//           },
+//         });
+//       }
+//
+//       if (lead && conversation.leadId !== lead.id) {
+//         await prisma.whatsAppConversation.update({
+//           where: { id: conversation.id },
+//           data: { leadId: lead.id },
+//         });
+//       }
+//
+//       return res.status(200).json({
+//         success: true,
+//         data: {
+//           conversationId: conversation.id,
+//           source: resolveWhatsAppConversationSource(conversation),
+//           leadId: lead?.id ?? null,
+//           extraction,
+//         },
+//       });
+//     } catch (err) {
+//       return next(err);
+//     }
+//   }
+// );

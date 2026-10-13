@@ -29,6 +29,7 @@ export interface WhatsAppMessageSignal {
   text: string;
   mediaType: string | null;
   metaId: string | null;
+  // source?: "META_CLOUD_API" | "WHATSAPP_WEB";
   createdAt: string;
 }
 
@@ -40,6 +41,7 @@ export interface WhatsAppConversationBrief {
   contactId: string | null;
   dealId: string | null;
   labels: string[];
+  // source?: "META_CLOUD_API" | "WHATSAPP_WEB";
   messageCount: number;
   lastMessageAt: string | null;
   lastDirection: "INBOUND" | "OUTBOUND" | null;

@@ -1,0 +1,36 @@
+-- Temporarily disabled: WhatsAppWebSession migration for WhatsApp Web companion sessions
+-- CREATE TABLE IF NOT EXISTS "WhatsAppWebSession" (
+--     "id" TEXT NOT NULL,
+--     "organizationId" TEXT NOT NULL,
+--     "status" TEXT NOT NULL DEFAULT 'DISCONNECTED',
+--     "phoneNumber" TEXT,
+--     "displayName" TEXT,
+--     "deviceJid" TEXT,
+--     "qrCode" TEXT,
+--     "qrExpiresAt" TIMESTAMP(3),
+--     "encryptedCredentials" TEXT,
+--     "reconnectAttempts" INTEGER NOT NULL DEFAULT 0,
+--     "lastConnectedAt" TIMESTAMP(3),
+--     "lastDisconnectedAt" TIMESTAMP(3),
+--     "lastSyncedAt" TIMESTAMP(3),
+--     "lastError" TEXT,
+--     "metadata" JSONB,
+--     "createdById" TEXT,
+--     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+--     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+--
+--     CONSTRAINT "WhatsAppWebSession_pkey" PRIMARY KEY ("id")
+-- );
+--
+-- CREATE UNIQUE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_key" ON "WhatsAppWebSession"("organizationId");
+-- CREATE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_status_idx" ON "WhatsAppWebSession"("organizationId", "status");
+--
+-- DO $$ BEGIN
+--   ALTER TABLE "WhatsAppWebSession"
+--     ADD CONSTRAINT "WhatsAppWebSession_organizationId_fkey"
+--     FOREIGN KEY ("organizationId") REFERENCES "Organization"("id")
+--     ON DELETE CASCADE ON UPDATE CASCADE;
+-- EXCEPTION
+--   WHEN duplicate_object THEN null;
+-- END $$;
+SELECT 1;
