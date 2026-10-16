@@ -514,6 +514,7 @@ model User {
   isActive                       Boolean                   @default(true)
   isSuspended                    Boolean                   @default(false)
   isOffline                      Boolean                   @default(false)
+  isEmailVerified                Boolean                   @default(false)
   createdAt                      DateTime                  @default(now())
   updatedAt                      DateTime                  @updatedAt
   roleId                         String
