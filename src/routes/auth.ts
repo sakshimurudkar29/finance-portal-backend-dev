@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomInt } from "crypto";
 import * as bcrypt from "bcryptjs";
 import multer from "multer";
 import { z } from "zod";
@@ -880,6 +881,10 @@ const verifyEmailSchema = z.object({
   otp: z.string().length(6),
 });
 
+const resendVerificationSchema = z.object({
+  email: z.string().email(),
+});
+
 /**
  * @openapi
  * /auth/forgot-password:
@@ -1100,10 +1105,98 @@ authRouter.post("/verify-email", authRateLimiter, async (req, res, next) => {
       return next(new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid OTP.", 400));
     }
 
-    await prisma.otpToken.delete({ where: { id: otpRecord.id } });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { isEmailVerified: true },
+      }),
+      prisma.otpToken.delete({ where: { id: otpRecord.id } }),
+    ]);
     
     return res.json({ success: true, message: "Email successfully verified." });
   } catch (err) {
     return next(err);
   }
 });
+
+/**
+ * @openapi
+ * /auth/resend-verification:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Resend email verification OTP
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *     responses:
+ *       200:
+ *         description: Verification OTP sent successfully
+ *       400:
+ *         description: User does not exist, email already verified, or validation error
+ *       429:
+ *         description: Rate limit exceeded or cooldown active
+ */
+authRouter.post("/resend-verification", authRateLimiter, async (req, res, next) => {
+  try {
+    const { email } = resendVerificationSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return next(new AppError(ErrorCode.BAD_REQUEST, "User does not exist.", 400));
+    }
+
+    if (user.isEmailVerified) {
+      return next(new AppError(ErrorCode.BAD_REQUEST, "Email is already verified.", 400));
+    }
+
+    const recentOtp = await prisma.otpToken.findFirst({
+      where: {
+        userId: user.id,
+        type: "EMAIL_VERIFY",
+        createdAt: { gte: new Date(Date.now() - 60 * 1000) },
+      },
+    });
+
+    if (recentOtp) {
+      return next(
+        new AppError(
+          ErrorCode.RATE_LIMIT_EXCEEDED,
+          "Please wait before requesting another OTP.",
+          429,
+          { retryAfter: 60 }
+        )
+      );
+    }
+
+    const otp = randomInt(100000, 1000000).toString();
+    const otpHash = await bcrypt.hash(otp, 10);
+
+    await prisma.otpToken.deleteMany({
+      where: { userId: user.id, type: "EMAIL_VERIFY" },
+    });
+
+    await prisma.otpToken.create({
+      data: {
+        userId: user.id,
+        type: "EMAIL_VERIFY",
+        tokenHash: otpHash,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      },
+    });
+
+    console.log(`\n\n[DEV-ONLY] OTP for ${email}: ${otp}\n\n`);
+
+    return res.json({ success: true, message: "Verification OTP sent successfully." });
+  } catch (err) {
+    return next(err);
+  }
+});
+
