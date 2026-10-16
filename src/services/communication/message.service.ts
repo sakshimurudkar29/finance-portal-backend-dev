@@ -31,6 +31,8 @@ import {
 
 
 const communicationMessageInclude = {
+  channel: { select: { id: true, name: true } },
+  conversation: { select: { members: { select: { userId: true } } } },
   sender: { select: { id: true, name: true, email: true, avatarUrl: true } },
   attachments: {
     include: {
@@ -289,7 +291,7 @@ export class MessageService {
       include: {
         ...communicationMessageInclude,
         channel: { select: { id: true, name: true } },
-        conversation: { select: { id: true, name: true } },
+        conversation: { select: { id: true, name: true, members: { select: { userId: true } } } },
       },
     });
 
@@ -348,6 +350,8 @@ export class MessageService {
     }
     return {
       ...message,
+      channel: (message as any).channel?.name ?? null,
+      memberUserIds: (message as any).conversation?.members?.map((m: any) => m.userId) ?? [],
       reactions: Array.from(reactionGroups.values()),
       replyCount: message._count.replies,
       lastReplyAt: message.replies[0]?.createdAt ?? null,

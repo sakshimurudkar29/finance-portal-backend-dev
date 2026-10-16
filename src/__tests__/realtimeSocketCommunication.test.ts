@@ -745,6 +745,73 @@ describe("Real-Time Socket.IO Communication & Authorization Foundation", () => {
       expect(mockIo._emitted[directConvRoom][0].payload).toEqual(msg);
     });
 
+    it("broadcastMessageNew sends message:new to canonical conversation room and member user rooms for Connect conversations", () => {
+      const msg = {
+        id: "msg_connect_conv_1",
+        organizationId: orgA,
+        senderId: userA1.id,
+        conversationId: "conv_alpha_789",
+        memberUserIds: [userA1.id, userA2.id],
+        content: "Modern Connect real-time message",
+        type: "TEXT" as const,
+        createdAt: new Date(),
+      };
+
+      broadcastMessageNew(mockIo, msg);
+
+      const convRoom = getConversationRoom(orgA, "conv_alpha_789");
+      const user1Room = getUserRoom(userA1.id);
+      const user2Room = getUserRoom(userA2.id);
+
+      expect(mockIo.to).toHaveBeenCalledWith([convRoom, user1Room, user2Room]);
+      expect(mockIo._emitted[convRoom][0].payload).toEqual(msg);
+      expect(mockIo._emitted[user1Room][0].payload).toEqual(msg);
+      expect(mockIo._emitted[user2Room][0].payload).toEqual(msg);
+    });
+
+    it("broadcastMessageNew sends message:new to channel rooms for Connect channel messages", () => {
+      const msg = {
+        id: "msg_connect_ch_1",
+        organizationId: orgA,
+        senderId: userA1.id,
+        channelId: "channel_cuid_123",
+        channel: "product-roadmap",
+        content: "Roadmap update",
+        type: "TEXT" as const,
+        createdAt: new Date(),
+      };
+
+      broadcastMessageNew(mockIo, msg);
+
+      const idRoom = getChannelRoom(orgA, "channel_cuid_123");
+      const nameRoom = getChannelRoom(orgA, "product-roadmap");
+
+      expect(mockIo.to).toHaveBeenCalledWith([idRoom, nameRoom]);
+      expect(mockIo._emitted[idRoom][0].payload).toEqual(msg);
+      expect(mockIo._emitted[nameRoom][0].payload).toEqual(msg);
+    });
+
+    it("broadcastMessageNew strictly isolates messages to the message organization", () => {
+      const msg = {
+        id: "msg_connect_iso_1",
+        organizationId: orgA,
+        senderId: userA1.id,
+        conversationId: "conv_alpha_iso",
+        memberUserIds: [userA1.id],
+        content: "Strictly isolated",
+        type: "TEXT" as const,
+        createdAt: new Date(),
+      };
+
+      broadcastMessageNew(mockIo, msg);
+
+      const orgARoom = getConversationRoom(orgA, "conv_alpha_iso");
+      const orgBRoom = getConversationRoom(orgB, "conv_alpha_iso");
+
+      expect(mockIo._emitted[orgARoom]).toBeDefined();
+      expect(mockIo._emitted[orgBRoom]).toBeUndefined();
+    });
+
     it("broadcastMessageUpdate sends message:update event to channel room", () => {
       const updated = {
         id: "msg_ch_1",

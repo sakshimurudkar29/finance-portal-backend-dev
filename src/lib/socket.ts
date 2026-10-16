@@ -949,10 +949,35 @@ export function getIO(): SocketIOServer {
  * Broadcasts a new message only to authorized recipients (channel room or direct user/conversation rooms).
  */
 export function broadcastMessageNew(serverIO: SocketIOServer, message: MessageNewPayload): void {
+  // 1. Connect Conversation Message (group or direct team conversation)
+  if (message.conversationId) {
+    const convRoom = getConversationRoom(message.organizationId, message.conversationId);
+    const targetRooms = [convRoom];
+    if (message.memberUserIds && Array.isArray(message.memberUserIds)) {
+      for (const uid of message.memberUserIds) {
+        if (uid) targetRooms.push(getUserRoom(uid));
+      }
+    }
+    serverIO.to(targetRooms.length === 1 ? targetRooms[0] : targetRooms).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, message);
+    return;
+  }
+
+  // 2. Connect Channel Message (by channelId and optional channel name)
+  if (message.channelId) {
+    const channelRooms = [getChannelRoom(message.organizationId, message.channelId)];
+    if (message.channel && typeof message.channel === "string") {
+      channelRooms.push(getChannelRoom(message.organizationId, message.channel));
+    }
+    serverIO.to(channelRooms.length === 1 ? channelRooms[0] : channelRooms).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, message);
+    return;
+  }
+
+  // 3. Legacy Channel Message
   if (message.type === "CHANNEL" && message.channel) {
     const channelRoom = getChannelRoom(message.organizationId, message.channel);
     serverIO.to(channelRoom).emit(REALTIME_SOCKET_EVENTS.MESSAGE_NEW, message);
   } else if (message.type === "DIRECT" && message.receiverId) {
+    // 4. Legacy Direct Message
     const directRoom = getDirectConversationRoom(
       message.organizationId,
       message.senderId,
