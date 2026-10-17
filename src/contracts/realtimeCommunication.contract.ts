@@ -328,8 +328,11 @@ export interface MessageNewPayload {
   senderId: string;
   receiverId?: string | null;
   channel?: string | null;
+  channelId?: string | null;
+  conversationId?: string | null;
+  memberUserIds?: string[];
   content: string;
-  type: "DIRECT" | "CHANNEL";
+  type: "DIRECT" | "CHANNEL" | "TEXT" | "SYSTEM" | string;
   parentMessageId?: string | null;
   isEdited?: boolean;
   mentionedUserIds?: string[];

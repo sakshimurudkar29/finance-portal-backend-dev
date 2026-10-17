@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import { channelService } from "../services/communication/channel.service";
 import { conversationService } from "../services/communication/conversation.service";
 import { messageService } from "../services/communication/message.service";
+import { getIO, broadcastMessageNew } from "../lib/socket";
 import {
   addChannelMemberSchema,
   channelIdParamsSchema,
@@ -202,7 +203,14 @@ export async function removeConversationMember(req: Request, res: Response, next
 
 export async function sendCommunicationMessage(req: Request, res: Response, next: NextFunction) {
   try {
-    return res.status(201).json(await messageService.sendMessage(currentUser(req), sendMessageSchema.parse(req.body)));
+    const message = await messageService.sendMessage(currentUser(req), sendMessageSchema.parse(req.body));
+    try {
+      const io = getIO();
+      broadcastMessageNew(io, message as any);
+    } catch {
+      // Socket.io might not be initialized in isolated test environments
+    }
+    return res.status(201).json(message);
   } catch (error) {
     return next(error);
   }
@@ -212,7 +220,14 @@ export async function sendCommunicationReply(req: Request, res: Response, next: 
   try {
     const { messageId } = messageIdParamsSchema.parse(req.params);
     const input = replyMessageSchema.parse(req.body);
-    return res.status(201).json(await messageService.sendReply(currentUser(req), messageId, input));
+    const reply = await messageService.sendReply(currentUser(req), messageId, input);
+    try {
+      const io = getIO();
+      broadcastMessageNew(io, reply as any);
+    } catch {
+      // Socket.io might not be initialized in isolated test environments
+    }
+    return res.status(201).json(reply);
   } catch (error) {
     return next(error);
   }
