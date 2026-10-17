@@ -8,11 +8,14 @@ import { Customer360Context } from "../../services/ai/customer360Context.service
 
 export const customer360AiRouter = Router();
 
-// Validation Schemas
 const buildContextSchema = z.object({
   customerId: z.string().min(1),
+  leadId: z.string().optional(),
+  contactId: z.string().optional(),
+  dealId: z.string().optional(),
   includeTimeline: z.boolean().optional(),
-  includeGraph: z.boolean().optional()
+  includeGraph: z.boolean().optional(),
+  includeWhatsApp: z.boolean().optional(),
 });
 
 const generateInsightsSchema = z.object({
@@ -22,8 +25,9 @@ const generateInsightsSchema = z.object({
   boundedContext: z.object({
     profile: z.any(),
     recentTimeline: z.array(z.any()),
-    graphRelationships: z.array(z.any())
-  })
+    graphRelationships: z.array(z.any()),
+    whatsappContext: z.any().optional(),
+  }),
 });
 
 const meetingPrepSchema = z.object({
@@ -65,7 +69,10 @@ customer360AiRouter.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const payload = buildContextSchema.parse(req.body);
-      const context = await customer360ContextService.buildCustomer360Context(payload);
+      const context = await customer360ContextService.buildCustomer360Context({
+        ...payload,
+        organizationId: req.user?.organizationId,
+      });
       res.status(200).json(context);
     } catch (error) {
       logger.error({ err: error }, "Failed to build customer360 context");
@@ -133,14 +140,13 @@ customer360AiRouter.post(
     try {
       const { customerId, meetingMetadata } = meetingPrepSchema.parse(req.body);
       
-      // Build context first
       const context = await customer360ContextService.buildCustomer360Context({
         customerId,
+        organizationId: req.user?.organizationId,
         includeTimeline: true,
         includeGraph: true
       });
 
-      // Generate meeting prep using context
       const meetingPrep = await meetingPrepGenerationService.generateMeetingPrep(
         context.boundedContext,
         meetingMetadata

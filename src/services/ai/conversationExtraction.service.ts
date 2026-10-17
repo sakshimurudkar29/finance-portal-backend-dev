@@ -67,8 +67,8 @@ Ensure your response is ONLY valid JSON. Do not include \`\`\`json or any other 
       const validatedData = conversationExtractionSchema.parse(parsedJson);
       
       return validatedData;
-    } catch (error) {
-      console.error("Failed to parse or validate Conversation Extraction JSON:", error);
+    } catch (error: any) {
+      console.error("Failed to parse or validate Conversation Extraction JSON:", error instanceof Error ? error.message : String(error));
       console.error("Raw Output:", rawResponse);
       throw new Error("Invalid output format from LLM for Conversation Extraction.");
     }

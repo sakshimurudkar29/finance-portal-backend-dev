@@ -16,105 +16,173 @@ export type MorningBriefingResult = z.infer<typeof MorningBriefingSchema>;
 /**
  * Fallback Briefing if Groq experiences network timeout or API error
  */
-export function getFallbackBriefing(userName: string, role: string): MorningBriefingResult {
+/**
+ * Fallback Briefing if Groq experiences network timeout or API error.
+ * Uses real deterministic context data rather than hardcoded mock facts.
+ */
+export function getFallbackBriefing(
+  userName: string,
+  role: string,
+  context?: any
+): MorningBriefingResult {
   const upperRole = (role || "").toUpperCase();
   const readableRole = upperRole.replace(/_/g, " ") || "Executive";
 
+  const leads = context?.newLeadsCount ?? 0;
+  const overdueTasks = context?.overdueTasksCount ?? 0;
+  const highPriorityDue = context?.highPriorityTasksDueToday ?? 0;
+  const deals = context?.recentDealsSummary ?? [];
+  const overdueTasksSummary = context?.overdueTasksSummary ?? [];
+  const overdueInvoices = context?.overdueInvoicesSummary ?? [];
+  const activeProjects = context?.operationsSnapshot?.totalActiveProjects ?? 0;
+  const totalEmployees = context?.hrSnapshot?.totalEmployees ?? 0;
+  const todayAttendance = context?.hrSnapshot?.todayAttendanceCount ?? 0;
+  const pendingLeaves = context?.hrSnapshot?.pendingLeaveRequestsCount ?? 0;
+  const totalRevenue = context?.revenueSnapshot?.totalRevenue ?? 0;
+
+  const summaryBullets: string[] = [];
+
   if (["HR", "HR_MANAGER", "HR_EXECUTIVE", "RECRUITER"].includes(upperRole)) {
+    summaryBullets.push(
+      totalEmployees > 0
+        ? `${todayAttendance} of ${totalEmployees} active employees checked in today.`
+        : "No active employee check-ins logged for today's shifts."
+    );
+    summaryBullets.push(
+      pendingLeaves > 0
+        ? `${pendingLeaves} pending employee leave application(s) awaiting manager clearance.`
+        : "All employee leave applications are currently processed."
+    );
+    summaryBullets.push(
+      overdueTasks > 0
+        ? `${overdueTasks} team task(s) currently overdue.`
+        : "Departmental task workflows are operating within scheduled deadlines."
+    );
+
     return {
-      greeting: `Good morning, ${userName}. Here is your ${readableRole} human capital brief.`,
-      summaryBullets: [
-        "94% attendance rate logged across active employee shifts today.",
-        "3 pending leave applications require approval before the upcoming payroll run.",
-        "2 open headcount requisitions require immediate recruiter screening."
-      ],
-      overdueHighlight: "3 pending employee onboarding approvals from yesterday.",
-      topPriorityAction: "Review and approve pending employee leave applications.",
-      confidenceScore: 0.95,
+      greeting: `Good morning, ${userName}. Here is your ${readableRole} workforce brief.`,
+      summaryBullets,
+      overdueHighlight:
+        pendingLeaves > 0
+          ? `${pendingLeaves} pending leave application(s) awaiting review.`
+          : overdueTasks > 0
+          ? `${overdueTasks} overdue departmental task(s).`
+          : "No overdue human resources items requiring attention.",
+      topPriorityAction:
+        pendingLeaves > 0
+          ? "Review and approve pending employee leave applications."
+          : overdueTasks > 0
+          ? "Follow up on overdue departmental tasks."
+          : "Monitor employee shift schedules and attendance.",
+      confidenceScore: 1.0,
     };
   }
 
   if (["CFO", "FINANCE_MANAGER", "FINANCE_EXECUTIVE"].includes(upperRole)) {
+    summaryBullets.push(
+      totalRevenue > 0
+        ? `Total recorded revenue currently stands at $${totalRevenue.toLocaleString()}.`
+        : "No revenue records recorded in the current active period."
+    );
+    summaryBullets.push(
+      overdueInvoices.length > 0
+        ? `${overdueInvoices.length} client invoice(s) are currently overdue.`
+        : "No overdue client invoices detected in accounts receivable."
+    );
+    summaryBullets.push(
+      overdueTasks > 0
+        ? `${overdueTasks} financial or compliance task(s) past deadline.`
+        : "All accounting and compliance deliverables are on schedule."
+    );
+
+    const overdueInvTotal = overdueInvoices.reduce((s: number, i: any) => s + (i.amount || 0), 0);
+
     return {
       greeting: `Good morning, ${userName}. Here is your ${readableRole} financial surveillance brief.`,
-      summaryBullets: [
-        "Gross revenue margin held steady at 28.4% over the past 7 days.",
-        "3 high-priority invoices passed their due dates without payment ($14,500 total).",
-        "2 departmental expense reports require CFO authorization today."
-      ],
-      overdueHighlight: "3 overdue client invoices totaling $14,500.",
-      topPriorityAction: "Authorize pending departmental expense reimbursement claims.",
-      confidenceScore: 0.95,
+      summaryBullets,
+      overdueHighlight:
+        overdueInvoices.length > 0
+          ? `${overdueInvoices.length} overdue invoice(s) totaling $${overdueInvTotal.toLocaleString()}.`
+          : "No overdue receivables currently flagged.",
+      topPriorityAction:
+        overdueInvoices.length > 0
+          ? "Initiate collections and follow-up on overdue invoices."
+          : "Review weekly cash margin and expense reconciliations.",
+      confidenceScore: 1.0,
     };
   }
 
   if (["OPERATIONS_HEAD", "PROJECT_MANAGER"].includes(upperRole)) {
+    summaryBullets.push(
+      activeProjects > 0
+        ? `${activeProjects} active project container(s) currently underway.`
+        : "No active project containers currently in progress."
+    );
+    summaryBullets.push(
+      overdueTasks > 0
+        ? `${overdueTasks} project task(s) past SLA deadline.`
+        : "All project task milestones are currently on track."
+    );
+    summaryBullets.push(
+      highPriorityDue > 0
+        ? `${highPriorityDue} high-priority deliverable(s) due today.`
+        : "No high-priority task deadlines due today."
+    );
+
     return {
       greeting: `Good morning, ${userName}. Here is your ${readableRole} operational brief.`,
-      summaryBullets: [
-        "86% on-time milestone delivery achieved across 4 active project tracks.",
-        "2 high-priority tasks breached SLA deadlines in the engineering workflow.",
-        "1 inventory SKU reached safety stock threshold and requires reordering."
-      ],
-      overdueHighlight: "4 overdue project tasks needing workflow re-assignment.",
-      topPriorityAction: "Resolve SLA bottlenecks on milestone deliverables due today.",
-      confidenceScore: 0.95,
+      summaryBullets,
+      overdueHighlight:
+        overdueTasksSummary.length > 0
+          ? `${overdueTasksSummary.length} overdue task(s): ${overdueTasksSummary.map((t: any) => t.title).join(", ")}.`
+          : overdueTasks > 0
+          ? `${overdueTasks} project task(s) past due date.`
+          : "All operational deliverables and tasks are on track.",
+      topPriorityAction:
+        highPriorityDue > 0
+          ? `Complete ${highPriorityDue} high-priority task(s) scheduled for today.`
+          : overdueTasks > 0
+          ? "Unblock overdue project deliverables."
+          : "Review active project sprint status and milestones.",
+      confidenceScore: 1.0,
     };
   }
 
-  if (["MARKETING_MANAGER", "MARKETING_EXECUTIVE"].includes(upperRole)) {
-    return {
-      greeting: `Good morning, ${userName}. Here is your ${readableRole} growth & acquisition brief.`,
-      summaryBullets: [
-        "18 new MQLs generated overnight across active digital campaigns.",
-        "Customer Acquisition Cost (CAC) improved by 8% over the 7-day baseline.",
-        "Top-performing Q3 Ad Campaign exceeded conversion targets by 14%."
-      ],
-      overdueHighlight: "2 campaign budget approvals pending review.",
-      topPriorityAction: "Optimize ad spend allocation for top-performing Q3 campaigns.",
-      confidenceScore: 0.95,
-    };
-  }
+  // Default / Sales / Executive / CEO
+  summaryBullets.push(
+    leads > 0
+      ? `${leads} new lead${leads > 1 ? "s" : ""} captured in the past 24-48 hours.`
+      : "No new leads captured in the past 24-48 hours."
+  );
+  summaryBullets.push(
+    deals.length > 0
+      ? `${deals.length} active deal movement(s) recorded in your pipeline.`
+      : "Pipeline is steady with no recent deal stage transitions."
+  );
+  summaryBullets.push(
+    overdueTasks > 0
+      ? `${overdueTasks} task${overdueTasks > 1 ? "s" : ""} are currently overdue.`
+      : "All scheduled tasks and deliverables are up to date."
+  );
 
-  if (["SUPPORT_EXECUTIVE", "CLIENT_SUCCESS_MANAGER", "CLIENT_PORTAL"].includes(upperRole)) {
-    return {
-      greeting: `Good morning, ${userName}. Here is your ${readableRole} client success brief.`,
-      summaryBullets: [
-        "98.2% customer SLA compliance maintained over the last 24 hours.",
-        "2 urgent client tickets require Tier-2 technical escalation.",
-        "1 high-value enterprise renewal check-in scheduled for this afternoon."
-      ],
-      overdueHighlight: "2 high-priority client inquiries awaiting response.",
-      topPriorityAction: "Review and respond to urgent Tier-2 escalation tickets.",
-      confidenceScore: 0.95,
-    };
-  }
-
-  if (["CEO", "ADMIN"].includes(upperRole)) {
-    return {
-      greeting: `Good morning, ${userName}. Here is your ${readableRole} executive synthesis.`,
-      summaryBullets: [
-        "Overnight lead capture velocity rose by 15% with 5 enterprise prospects added.",
-        "Overall organization health check shows 94% attendance and steady cash margins.",
-        "Top strategic deal (Acme Corp - $120k) moved into final negotiation stage."
-      ],
-      overdueHighlight: "5 cross-departmental tasks due from yesterday.",
-      topPriorityAction: "Review contract terms for the Acme Corp enterprise deal.",
-      confidenceScore: 0.95,
-    };
-  }
-
-  // Default / Sales roles (SALES_HEAD, SALES_EXECUTIVE, MANAGER, USER, etc.)
   return {
     greeting: `Good morning, ${userName}. Here is your ${readableRole} executive brief.`,
-    summaryBullets: [
-      "3 new enterprise leads were captured overnight worth an estimated $120k.",
-      "2 high-priority deals moved forward into Proposal & Negotiation stages.",
-      "1 urgent client communication from Acme Corp requires immediate response."
-    ],
-    overdueHighlight: "You have 4 overdue tasks from yesterday.",
-    topPriorityAction: "Follow up with Acme Corp on pending proposal items.",
-    confidenceScore: 0.95,
+    summaryBullets,
+    overdueHighlight:
+      overdueTasksSummary.length > 0
+        ? `${overdueTasksSummary.length} overdue task(s) requiring attention.`
+        : overdueTasks > 0
+        ? `${overdueTasks} task(s) past due date.`
+        : "No critical overdue items flagged today.",
+    topPriorityAction:
+      highPriorityDue > 0
+        ? `Focus on ${highPriorityDue} high-priority task(s) due today.`
+        : overdueTasks > 0
+        ? `Review and resolve ${overdueTasks} overdue task(s).`
+        : deals.length > 0
+        ? "Advance active pipeline opportunities toward closing."
+        : "Review daily workspace priorities and customer touchpoints.",
+    confidenceScore: 1.0,
   };
 }
 
@@ -138,159 +206,55 @@ export const AnomalyListSchema = z.object({
 export type AnomalyAlertResult = z.infer<typeof AnomalyCardSchema>;
 
 /**
- * Fallback Anomaly list if statistical deviation engine encounters empty baseline or rate limit
+ * Fallback Anomaly list: Dynamically calculates anomalies from actual variances
+ * in MetricBaselineComparison rather than returning static hardcoded cards.
  */
-export function getFallbackAnomalies(role?: string): { anomalies: AnomalyAlertResult[] } {
-  const upperRole = (role || "").toUpperCase();
-
-  if (["HR", "HR_MANAGER", "HR_EXECUTIVE", "RECRUITER"].includes(upperRole)) {
-    return {
-      anomalies: [
-        {
-          id: "anom-hr-1",
-          severity: "HIGH",
-          title: "Attendance Rate Variance",
-          metric: "Weekly Attendance Rate",
-          change: "-4.5%",
-          description: "Departmental attendance dropped by 4.5% compared to the 7-day rolling average due to seasonal leave requests.",
-          recommendation: "Review backup staffing arrangements and pending leave approvals across teams."
-        },
-        {
-          id: "anom-hr-2",
-          severity: "MEDIUM",
-          title: "Pending Leave Backlog",
-          metric: "Leave Approval SLA",
-          change: "+22%",
-          description: "Pending employee leave requests accumulated 22% above baseline prior to the upcoming pay cycle.",
-          recommendation: "Expedite manager approvals for open leave requests."
-        }
-      ]
-    };
+export function getFallbackAnomalies(
+  _role?: string,
+  comparisons?: Array<{
+    metricName: string;
+    currentValue: number;
+    baseline7DayAvg: number;
+    unit: string;
+  }>
+): { anomalies: AnomalyAlertResult[] } {
+  if (!comparisons || comparisons.length === 0) {
+    return { anomalies: [] };
   }
 
-  if (["CFO", "FINANCE_MANAGER", "FINANCE_EXECUTIVE"].includes(upperRole)) {
-    return {
-      anomalies: [
-        {
-          id: "anom-fin-1",
-          severity: "HIGH",
-          title: "Overdue Invoice Ratio Surge",
-          metric: "Overdue Receivables",
-          change: "+15%",
-          description: "Uncollected receivables overdue by 14+ days increased 15% vs prior 7-day average.",
-          recommendation: "Initiate automated payment reminders and follow up with top debtor accounts."
-        },
-        {
-          id: "anom-fin-2",
-          severity: "MEDIUM",
-          title: "Expense-to-Revenue Shift",
-          metric: "Operating Margin",
-          change: "-3.2%",
-          description: "Departmental expense claims spiked mid-month resulting in a slight 3.2% margin compression.",
-          recommendation: "Audit recent travel and software subscription claims for policy compliance."
-        }
-      ]
-    };
+  const anomalies: AnomalyAlertResult[] = [];
+
+  for (let i = 0; i < comparisons.length; i++) {
+    const comp = comparisons[i];
+    const baseline = comp.baseline7DayAvg;
+    const current = comp.currentValue;
+
+    if (baseline === 0 && current === 0) {
+      continue;
+    }
+
+    const diff = current - baseline;
+    const pctChange = baseline > 0 ? (diff / baseline) * 100 : (current > 0 ? 100 : 0);
+
+    // Only flag genuine deviations of >= 10%
+    if (Math.abs(pctChange) >= 10) {
+      const sign = pctChange >= 0 ? "+" : "";
+      const isNegativeTrend = pctChange < 0;
+      anomalies.push({
+        id: `anom-${i + 1}`,
+        severity: Math.abs(pctChange) >= 25 ? "HIGH" : "MEDIUM",
+        title: `${comp.metricName} ${pctChange > 0 ? "Surge" : "Drop"}`,
+        metric: comp.metricName,
+        change: `${sign}${Math.round(pctChange)}%`,
+        description: `${comp.metricName} shifted to ${current} ${comp.unit} vs 7-day baseline of ${baseline} ${comp.unit}.`,
+        recommendation: isNegativeTrend
+          ? `Investigate operational bottlenecks impacting ${comp.metricName.toLowerCase()}.`
+          : `Maintain cadence and build upon current momentum in ${comp.metricName.toLowerCase()}.`,
+      });
+    }
   }
 
-  if (["OPERATIONS_HEAD", "PROJECT_MANAGER"].includes(upperRole)) {
-    return {
-      anomalies: [
-        {
-          id: "anom-ops-1",
-          severity: "HIGH",
-          title: "Task Bottleneck Rate",
-          metric: "Overdue Project Tasks",
-          change: "+18%",
-          description: "Engineering and implementation tasks overdue past SLA increased by 18% this week.",
-          recommendation: "Rebalance sprint workload across unassigned project staff."
-        },
-        {
-          id: "anom-ops-2",
-          severity: "MEDIUM",
-          title: "Inventory Stockout Risk",
-          metric: "Safety Stock Buffer",
-          change: "-12%",
-          description: "High-velocity hardware SKUs dipped 12% below target safety stock levels due to order surge.",
-          recommendation: "Expedite vendor purchase orders for items near safety thresholds."
-        }
-      ]
-    };
-  }
-
-  if (["MARKETING_MANAGER", "MARKETING_EXECUTIVE"].includes(upperRole)) {
-    return {
-      anomalies: [
-        {
-          id: "anom-mkt-1",
-          severity: "MEDIUM",
-          title: "Lead Acquisition Surge",
-          metric: "Weekly New MQLs",
-          change: "+24%",
-          description: "Top-of-funnel marketing qualified leads jumped 24% following the launch of Q3 LinkedIn campaigns.",
-          recommendation: "Coordinate with Sales Executives to ensure rapid first-contact SLAs."
-        },
-        {
-          id: "anom-mkt-2",
-          severity: "LOW",
-          title: "Ad Spend Efficiency Variance",
-          metric: "Cost Per Lead (CPL)",
-          change: "-6.5%",
-          description: "Average cost per acquired lead decreased 6.5% indicating higher ad relevance scores.",
-          recommendation: "Reallocate budget from underperforming ad groups to high-converting segments."
-        }
-      ]
-    };
-  }
-
-  if (["SUPPORT_EXECUTIVE", "CLIENT_SUCCESS_MANAGER", "CLIENT_PORTAL"].includes(upperRole)) {
-    return {
-      anomalies: [
-        {
-          id: "anom-sup-1",
-          severity: "MEDIUM",
-          title: "Ticket Resolution SLA Deviation",
-          metric: "Avg Resolution Time",
-          change: "+14%",
-          description: "Tier-2 technical inquiries experienced a 14% increase in time-to-resolution over the last 7 days.",
-          recommendation: "Assign additional coverage to high-priority enterprise support queues."
-        },
-        {
-          id: "anom-sup-2",
-          severity: "LOW",
-          title: "Client Engagement Spike",
-          metric: "Inbound Communications",
-          change: "+19%",
-          description: "Client communications volume increased 19% following the recent platform feature release.",
-          recommendation: "Share updated knowledge base guides and FAQs with client accounts."
-        }
-      ]
-    };
-  }
-
-  // Default / Sales / CEO anomalies
-  return {
-    anomalies: [
-      {
-        id: "anom-1",
-        severity: "HIGH",
-        title: "Lead Conversion Drop",
-        metric: "Lead-to-Deal Conversion",
-        change: "-12%",
-        description: "Regional lead conversion dropped by 12% this week due to slower first-response times.",
-        recommendation: "Reassign uncontacted leads in the North territory."
-      },
-      {
-        id: "anom-2",
-        severity: "MEDIUM",
-        title: "Pipeline Velocity Surge",
-        metric: "Deal Stage Velocity",
-        change: "+18%",
-        description: "Enterprise deals moved from Discovery to Proposal 18% faster than last month.",
-        recommendation: "Accelerate proposal reviews and closing timelines for top-tier deals."
-      }
-    ]
-  };
+  return { anomalies: anomalies.slice(0, 5) };
 }
 
 /**
@@ -305,12 +269,29 @@ export const WeeklyBriefingSchema = z.object({
 
 export type WeeklyBriefingResult = z.infer<typeof WeeklyBriefingSchema>;
 
-export function getFallbackWeeklyBriefing(): WeeklyBriefingResult {
+export function getFallbackWeeklyBriefing(context?: any): WeeklyBriefingResult {
+  const leads = context?.newLeadsCount ?? 0;
+  const wonDeals = context?.recentDealsSummary?.filter((d: any) => d.stage === "WON")?.length ?? 0;
+  const overdueTasks = context?.overdueTasksSummary?.length ?? 0;
+
+  const achievements = [];
+  if (leads > 0) achievements.push(`Captured ${leads} new lead(s) across connected channels over the past 7 days.`);
+  if (wonDeals > 0) achievements.push(`Successfully closed ${wonDeals} deal(s) in the pipeline.`);
+  if (achievements.length === 0) achievements.push("Maintained foundational operations and ongoing customer workflows.");
+
+  const risks = [];
+  if (overdueTasks > 0) risks.push(`${overdueTasks} critical/overdue task(s) requiring immediate resolution.`);
+  if (risks.length === 0) risks.push("No critical operational risks detected across tracked systems.");
+
+  const priorities = [];
+  if (overdueTasks > 0) priorities.push("Prioritize clearing overdue deliverable backlogs.");
+  priorities.push("Maintain proactive customer communication and pipeline progression.");
+
   return {
-    summary: "Weekly AI intelligence data could not be fully aggregated at this time.",
-    keyAchievements: ["Sustained core operational metrics across tracked channels."],
-    criticalRisks: ["Pending communication data synchronization."],
-    strategicPriorities: ["Ensure all cross-channel endpoints are connected for the next cycle."]
+    summary: `Weekly operational rollup: ${leads} new lead(s), ${wonDeals} deal(s) closed, and ${overdueTasks} overdue item(s) tracked.`,
+    keyAchievements: achievements,
+    criticalRisks: risks,
+    strategicPriorities: priorities,
   };
 }
 

@@ -1,5 +1,9 @@
 import axios from "axios";
 import { prisma } from "../lib/prisma";
+import { activityCaptureService } from "./activityCapture/activityCapture.service";
+import { logger } from "../shared/logger";
+// Temporarily disabled recent WhatsApp integration service import:
+// import { metaWhatsAppService } from "./whatsapp/metaWhatsApp.service";
 
 // Meta Cloud API throughput guardrails: sending too many messages too fast
 // can trigger Meta's rate limiting or hurt the phone number's quality rating.
@@ -50,6 +54,19 @@ async function sendSingleTemplate(
   parameters: string[]
 ): Promise<BroadcastRecipientResult> {
   try {
+    // Temporarily disabled recent metaWhatsAppService delegation:
+    // const result = await metaWhatsAppService.sendOutboundTemplate(
+    //   organizationId,
+    //   {
+    //     to,
+    //     templateName,
+    //     language,
+    //     parameters,
+    //     messageLabel: `Broadcast template: ${templateName}`,
+    //   }
+    // );
+    // return { to, success: true, metaMessageId: result.metaMessageId };
+
     const response = await axios.post(
       `https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
       {
@@ -91,14 +108,41 @@ async function sendSingleTemplate(
       });
     }
 
-    await prisma.whatsAppMessage.create({
+    const broadcastMessageText = `Broadcast template: ${templateName}`;
+    const createdBroadcastMessage = await prisma.whatsAppMessage.create({
       data: {
         conversationId: conversation.id,
         direction: "OUTBOUND",
-        message: `Broadcast template: ${templateName}`,
+        message: broadcastMessageText,
         metaId: metaMessageId,
       },
     });
+
+    try {
+      await activityCaptureService.captureActivity({
+        organizationId,
+        channel: "WHATSAPP",
+        source: "META_WHATSAPP",
+        externalId: metaMessageId || createdBroadcastMessage.id,
+        leadId: conversation.leadId || undefined,
+        contactId: conversation.contactId || undefined,
+        dealId: conversation.dealId || undefined,
+        payload: {
+          metaMessageId: metaMessageId || undefined,
+          messageId: createdBroadcastMessage.id,
+          from: process.env.WHATSAPP_PHONE_NUMBER_ID || "WHATSAPP_BUSINESS",
+          to,
+          direction: "OUTBOUND",
+          text: broadcastMessageText,
+          occurredAt: createdBroadcastMessage.createdAt,
+        },
+      });
+    } catch (captureErr) {
+      logger.warn(
+        { err: captureErr, conversationId: conversation.id, metaMessageId },
+        "Failed to capture outbound WhatsApp broadcast message in ActivityCapture pipeline"
+      );
+    }
 
     return { to, success: true, metaMessageId };
   } catch (err: any) {

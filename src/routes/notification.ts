@@ -109,6 +109,9 @@ const PREFERENCES_KEY = "notif.preferences.matrix";
  *     summary: Create a notification directly (bypass decision pipeline)
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Notification created
  */
 notificationRouter.post("/", notificationCreationRateLimiter, async (req, res, next) => {
   try {
@@ -153,6 +156,9 @@ notificationRouter.post("/", notificationCreationRateLimiter, async (req, res, n
  *     summary: Get notification feed (cursor-paginated with snooze/dismiss support)
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Notification feed
  */
 notificationRouter.get("/", async (req, res, next) => {
   try {
@@ -276,6 +282,9 @@ notificationRouter.get("/", async (req, res, next) => {
  *     summary: Get unread notification count per category and total
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Unread notification counts
  */
 notificationRouter.get("/unread-count", async (req, res, next) => {
   try {
@@ -317,6 +326,9 @@ notificationRouter.get("/unread-count", async (req, res, next) => {
  *     summary: Get user notification preference matrix and quiet hours
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User notification preferences
  */
 notificationRouter.get("/preferences", async (req, res, next) => {
   try {
@@ -382,6 +394,9 @@ notificationRouter.get("/preferences", async (req, res, next) => {
  *     summary: Update user notification preferences, channels and quiet hours
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Updated user notification preferences
  */
 notificationRouter.put("/preferences", async (req, res, next) => {
   try {
@@ -501,6 +516,15 @@ notificationRouter.put("/preferences", async (req, res, next) => {
  *     summary: Get single notification by ID
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification details
  */
 notificationRouter.get("/:id", async (req, res, next) => {
   try {
@@ -530,6 +554,15 @@ notificationRouter.get("/:id", async (req, res, next) => {
  *     summary: Snooze a notification until a future date/time
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification snoozed
  */
 notificationRouter.patch("/:id/snooze", async (req, res, next) => {
   try {
@@ -585,6 +618,15 @@ notificationRouter.patch("/:id/snooze", async (req, res, next) => {
  *     summary: Dismiss a notification from active view
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification dismissed
  */
 notificationRouter.patch("/:id/dismiss", async (req, res, next) => {
   try {
@@ -638,6 +680,15 @@ notificationRouter.patch("/:id/dismiss", async (req, res, next) => {
  *     summary: Mark notification as read
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification marked as read
  */
 notificationRouter.patch("/:id/read", async (req, res, next) => {
   try {
@@ -679,6 +730,9 @@ notificationRouter.patch("/:id/read", async (req, res, next) => {
  *     summary: Mark all notifications as read
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Notifications marked as read
  */
 notificationRouter.patch("/read-all", async (req, res, next) => {
   try {
@@ -720,6 +774,15 @@ notificationRouter.patch("/read-all", async (req, res, next) => {
  *     summary: Delete a notification
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification deleted
  */
 notificationRouter.delete("/:id", async (req, res, next) => {
   try {
@@ -749,6 +812,15 @@ notificationRouter.delete("/:id", async (req, res, next) => {
  *     summary: Soft-delete/archive a notification
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification archived
  */
 notificationRouter.patch("/:id/archive", async (req, res, next) => {
   try {
@@ -791,6 +863,9 @@ notificationRouter.patch("/:id/archive", async (req, res, next) => {
  *     summary: Archive all read notifications, or a specific set of IDs
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Notifications bulk archived
  */
 notificationRouter.post("/bulk-archive", async (req, res, next) => {
   try {

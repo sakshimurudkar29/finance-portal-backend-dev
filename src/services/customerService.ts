@@ -1007,7 +1007,9 @@ export class CustomerService {
           id: auditRecord.id,
           organizationId: auditRecord.organizationId,
           survivorId: auditRecord.survivorId,
+          survivorName: survivor.name,
           loserIds: auditRecord.loserIds,
+          loserNames: losers.map((l) => l.name || l.email || l.id),
           fieldOverrides: auditRecord.fieldOverrides,
           changes: auditRecord.changes,
           repointedCounts: auditRecord.repointedCounts,
@@ -1048,11 +1050,29 @@ export class CustomerService {
       orderBy: { createdAt: "desc" },
     });
 
+    const customerIdsToResolve = Array.from(
+      new Set(audits.flatMap((a) => [a.survivorId, ...a.loserIds]))
+    );
+
+    const relatedCustomers =
+      customerIdsToResolve.length > 0
+        ? await this.db.customer.findMany({
+            where: { id: { in: customerIdsToResolve }, organizationId },
+            select: { id: true, name: true, email: true },
+          })
+        : [];
+
+    const nameMap = new Map(
+      (relatedCustomers || []).map((c) => [c.id, c.name || c.email || c.id])
+    );
+
     return audits.map((a) => ({
       id: a.id,
       organizationId: a.organizationId,
       survivorId: a.survivorId,
+      survivorName: nameMap.get(a.survivorId) || a.survivorId,
       loserIds: a.loserIds,
+      loserNames: a.loserIds.map((lid) => nameMap.get(lid) || lid),
       fieldOverrides: a.fieldOverrides,
       changes: a.changes,
       repointedCounts: a.repointedCounts,

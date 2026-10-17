@@ -2,6 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
+// Temporarily disabled recent WhatsApp template sync imports:
+// import { metaWhatsAppService } from "../services/whatsapp/metaWhatsApp.service";
+// import { logger } from "../shared/logger";
 
 export const whatsappTemplateRouter = Router();
 
@@ -24,6 +27,14 @@ const updateTemplateSchema = z.object({
     .enum(["ACTIVE", "INACTIVE", "DRAFT", "PENDING", "APPROVED", "REJECTED"])
     .optional(),
 });
+
+// Temporarily disabled recent WhatsApp template sync schema:
+// const syncTemplatesSchema = z
+//   .object({
+//     businessAccountId: z.string().trim().min(1).optional(),
+//   })
+//   .optional()
+//   .default({});
 
 const idParamSchema = z.object({
   id: z.string().min(1),
@@ -90,6 +101,29 @@ whatsappTemplateRouter.post("/", requireAuth, async (req, res, next) => {
   }
 });
 
+// Temporarily disabled recent WhatsApp template sync endpoint:
+// whatsappTemplateRouter.post("/sync", requireAuth, async (req, res, next) => {
+//   try {
+//     const organizationId = req.user!.organizationId;
+//     if (!organizationId) {
+//       return res.status(400).json({ success: false, message: "Organization ID missing" });
+//     }
+//
+//     const input = syncTemplatesSchema.parse(req.body ?? {});
+//     const summary = await metaWhatsAppService.syncTemplatesFromMeta(
+//       organizationId,
+//       input.businessAccountId
+//     );
+//
+//     return res.status(200).json({
+//       success: true,
+//       ...summary,
+//     });
+//   } catch (err) {
+//     next(err);
+//   }
+// });
+
 /**
  * @openapi
  * /whatsapp/templates:
@@ -108,6 +142,18 @@ whatsappTemplateRouter.get("/", requireAuth, async (req, res, next) => {
     if (!organizationId) {
       return res.status(400).json({ success: false, message: "Organization ID missing" });
     }
+
+    // Temporarily disabled optional Meta template sync on GET /whatsapp/templates:
+    // if (req.query.sync === "true" || req.query.sync === "1") {
+    //   try {
+    //     await metaWhatsAppService.syncTemplatesFromMeta(organizationId);
+    //   } catch (syncErr) {
+    //     logger.warn(
+    //       { err: syncErr, organizationId },
+    //       "Optional Meta template sync on GET /whatsapp/templates failed; returning local templates"
+    //     );
+    //   }
+    // }
 
     const templates = await prisma.whatsAppTemplate.findMany({
       where: { organizationId },

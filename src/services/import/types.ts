@@ -73,20 +73,25 @@ export interface ImportProgressPayload {
  */
 export interface LeadImportData {
   name: string;
-
   email: string | null;
-
   phone: string | null;
-
   company: string | null;
-
+  industry: string | null;
+  companySize: string | null;
+  jobTitle: string | null;
   city: string | null;
-
+  state: string | null;
+  country: string | null;
+  language: string | null;
+  pinCode: string | null;
+  territory: string | null;
+  product: string | null;
+  budget: number | null;
   source: string | null;
-
   status: LeadStatus;
-
   assignedToId: string | null;
+  externalId: string | null;
+  customFields?: Record<string, string>;
 }
 
 /**
@@ -166,6 +171,8 @@ export interface LeadImportStatusResponse {
   progress: number;
 
   errorCsvPath: string | null;
+
+  errorMessage?: string | null;
 
   startedAt: Date | null;
 

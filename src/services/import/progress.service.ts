@@ -362,6 +362,8 @@ export async function getImportProgress(
     progress,
     errorCsvPath:
       job.errorCsvPath,
+    errorMessage:
+      job.errorMessage ?? null,
     startedAt:
       job.startedAt,
     completedAt:

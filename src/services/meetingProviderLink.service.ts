@@ -19,7 +19,7 @@ async function getAuthorizedGoogleClientForUser(userId: string) {
 
   if (!account) {
     throw new Error(
-      "No connected Google account found for this user. Connect Gmail via POST /email/oauth/gmail/connect to enable real Google Meet link generation."
+      "No connected Google account found for this user. Please connect your Gmail account to enable real Google Meet link generation."
     );
   }
 

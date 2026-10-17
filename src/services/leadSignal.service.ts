@@ -14,8 +14,10 @@ function validateSignal(signal: CanonicalLeadSignal): void {
     throw new Error("organizationId, leadId, eventType, and idempotencyKey are required.");
   }
   if (Number.isNaN(signal.occurredAt.getTime())) throw new Error("occurredAt must be a valid date.");
-  const [eventSource, eventName] = signal.eventType.split(".");
-  if (eventSource !== signal.source || !LEAD_SIGNAL_EVENT_TYPES[signal.source].includes(eventName as never)) {
+  const [eventSource, ...eventParts] = signal.eventType.split(".");
+  const eventName = eventParts.join(".").trim();
+  const allowedSources = Object.keys(LEAD_SIGNAL_EVENT_TYPES);
+  if (!allowedSources.includes(signal.source) || eventSource !== signal.source || !eventName) {
     throw new Error("eventType must be a supported source-qualified event.");
   }
 }
@@ -41,8 +43,13 @@ export async function persistLeadSignal(
   try {
     return await client.leadSignal.create({
       data: {
-        ...signal,
-        payload: signal.payload as Prisma.InputJsonValue,
+        organizationId: signal.organizationId,
+        leadId: signal.leadId,
+        source: signal.source,
+        eventType: signal.eventType,
+        occurredAt: signal.occurredAt,
+        idempotencyKey: signal.idempotencyKey,
+        payload: (signal.payload ?? {}) as Prisma.InputJsonValue,
       },
     });
   } catch (error) {

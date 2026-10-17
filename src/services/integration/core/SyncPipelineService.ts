@@ -501,7 +501,12 @@ export class SyncPipelineService {
         for (const record of batch) {
           try {
             await tx.lead.upsert({
-              where: { externalId: record.externalId },
+              where: {
+                organizationId_externalId: {
+                  organizationId,
+                  externalId: record.externalId,
+                },
+              },
               create: {
                 externalId:     record.externalId,
                 organizationId,
@@ -528,7 +533,12 @@ export class SyncPipelineService {
               try {
                 // Look up the lead we just upserted to get its ID for the activity
                 const upsertedLead = await tx.lead.findUnique({
-                  where: { externalId: record.externalId },
+                  where: {
+                    organizationId_externalId: {
+                      organizationId,
+                      externalId: record.externalId,
+                    },
+                  },
                   select: { id: true },
                 });
 
@@ -673,14 +683,24 @@ export class SyncPipelineService {
               err.code === "P2025" // Record not found
             ) {
               try {
-                await tx.lead.upsert({
-                  where: { externalId: record.externalId },
-                  create: {
-                    externalId:     record.externalId,
-                    organizationId: (await tx.lead.findFirst({
+                const targetOrgId =
+                  (
+                    await tx.lead.findFirst({
                       where: { id: existingId },
                       select: { organizationId: true },
-                    }))?.organizationId ?? "",
+                    })
+                  )?.organizationId ?? "";
+
+                await tx.lead.upsert({
+                  where: {
+                    organizationId_externalId: {
+                      organizationId: targetOrgId,
+                      externalId: record.externalId,
+                    },
+                  },
+                  create: {
+                    externalId:     record.externalId,
+                    organizationId: targetOrgId,
                     name:           record.name,
                     phone:          record.phone ?? null,
                     email:          record.email ?? null,

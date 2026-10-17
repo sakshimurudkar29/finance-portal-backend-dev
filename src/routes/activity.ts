@@ -6,6 +6,8 @@ import { createActivitySchema } from "../validators/activity.validator";
 import { activityTimelineSchema } from "../validators/activity.validator";
 import { getActivityTimeline } from "../services/activityTimeline.service";
 
+import { sanitizeActivityMessage } from "../services/timeline.mapper";
+
 const router = express.Router();
 
 /**
@@ -53,7 +55,12 @@ const getActivitiesHandler = async (req: any, res: any, next: any) => {
       take: 20,
     });
 
-    return res.json(activities);
+const sanitized = activities.map((a) => ({
+      ...a,
+      message: sanitizeActivityMessage(a.message),
+    }));
+
+    return res.json(sanitized);
   } catch (error) {
     return next(error);
   }
@@ -236,7 +243,10 @@ const createActivityHandler = async (req: any, res: any, next: any) => {
 
     return res.status(201).json({
       success: true,
-      data: activity,
+      data: {
+        ...activity,
+        message: sanitizeActivityMessage(activity.message),
+      },
     });
   } catch (error) {
     return next(error);

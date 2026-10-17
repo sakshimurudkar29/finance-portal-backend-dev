@@ -78,7 +78,18 @@ dealWinProbabilityRouter.get(
         req.params.id,
         asOfDate
       );
-      return res.status(200).json(result);
+
+      const isPrivileged = ["ADMIN", "DEVELOPER"].includes(req.user?.role || "");
+      const explicitTechnical = req.query.includeTechnical === "true";
+      const customerViewRequested = req.query.view === "customer";
+      const includeTechnical = explicitTechnical || (isPrivileged && !customerViewRequested);
+
+      const customerFacingResult = DealWinProbabilityService.sanitizeWinProbabilityResponse(
+        result,
+        includeTechnical
+      );
+
+      return res.status(200).json(customerFacingResult);
     } catch (err) {
       return next(err);
     }

@@ -32,6 +32,9 @@ const updateRuleSchema = z.object({
  *     summary: List workspace notification rules
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of notification rules
  */
 notificationRuleRouter.get("/", async (req, res, next) => {
   try {
@@ -62,6 +65,15 @@ notificationRuleRouter.get("/", async (req, res, next) => {
  *     summary: Get a notification rule by ID
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Notification rule details
  */
 notificationRuleRouter.get("/:id", async (req, res, next) => {
   try {
@@ -90,6 +102,9 @@ notificationRuleRouter.get("/:id", async (req, res, next) => {
  *     summary: Create a notification rule for workspace
  *     security:
  *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Created notification rule
  */
 notificationRuleRouter.post("/", async (req, res, next) => {
   try {
@@ -134,6 +149,15 @@ notificationRuleRouter.post("/", async (req, res, next) => {
  *     summary: Update or toggle a notification rule
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Updated notification rule
  */
 notificationRuleRouter.patch("/:id", async (req, res, next) => {
   try {
@@ -178,6 +202,15 @@ notificationRuleRouter.patch("/:id", async (req, res, next) => {
  *     summary: Delete a notification rule
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Deleted notification rule
  */
 notificationRuleRouter.delete("/:id", async (req, res, next) => {
   try {
