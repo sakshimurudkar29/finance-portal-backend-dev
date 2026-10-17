@@ -177,6 +177,11 @@ function importLeadsAsync(
         "[Lead Import]",
         error
       );
+      try {
+        await failImport(input.context, error);
+      } catch {
+        // Safe: failImport is idempotent
+      }
     }
   });
 }

@@ -2,8 +2,9 @@
 /// <reference types="multer" />
 const pdf = require("pdf-parse");
 import { extractLeadsFromUnstructuredFile } from "../src/services/import/aiExtraction.service";
-import { parseImportFile } from "../src/services/import/csvValidation.service";
-import { getImportProgress } from "../src/services/import/progress.service";
+import { parseImportFile, validateRows } from "../src/services/import/csvValidation.service";
+import { getImportProgress, failImport } from "../src/services/import/progress.service";
+import { normalizeRow } from "../src/utils/leadImportHelper";
 import { whatsAppAiService } from "../src/services/ai/whatsAppAi.service";
 import { communicationIntelligenceService } from "../src/services/ai/communicationIntelligence.service";
 import { MeetingPreparationService } from "../src/services/sales/meetingPreparation.service";
@@ -163,7 +164,7 @@ describe("Bulk Import Leads PDF & Live API Regression Suite", () => {
 
     it("throws a clear error message when a scanned/image-only PDF has no extractable text", async () => {
       (pdf as unknown as jest.Mock).mockResolvedValue({
-        text: "   \n  ",
+        text: "   \n  \t ",
       });
 
       const file = {
@@ -173,12 +174,117 @@ describe("Bulk Import Leads PDF & Live API Regression Suite", () => {
       } as unknown as UploadFileInput;
 
       await expect(extractLeadsFromUnstructuredFile(file)).rejects.toThrow(
-        /No readable text could be extracted from this PDF/i
+        "No readable text could be extracted from this PDF. It appears to be a scanned or image-only PDF without selectable text. OCR is required but unavailable. Please upload a text-based PDF, CSV, or Excel file."
       );
+    });
+
+    it("throws the exact UI error message when readable text is present in PDF but contains no valid lead records", async () => {
+      (pdf as unknown as jest.Mock).mockResolvedValue({
+        text: "Internal Company Policy Document\nAll employees must complete compliance training by Q4.\nSection 1: Work Hours\nSection 2: Code of Conduct",
+      });
+
+      const file = {
+        originalname: "policy_document.pdf",
+        mimetype: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 policy"),
+      } as unknown as UploadFileInput;
+
+      await expect(extractLeadsFromUnstructuredFile(file)).rejects.toThrow(
+        "No readable lead records could be retrieved from this PDF. Please ensure the PDF contains contact text or table rows."
+      );
+    });
+
+    it("extracts multiline wrapped table rows with irregular spacing and maps website and address", async () => {
+      (pdf as unknown as jest.Mock).mockResolvedValue({
+        text: [
+          "Full Name | Mobile Number | Company Name | City | Website | Street Address",
+          "Rahul Sharma | +91 98765 43210 | Acme India Tech",
+          "Solutions Private Limited | Mumbai | https://acme.in | 123 Tech Park, Andheri East",
+          "Vikramaditya Roy | 9811122233 | Zenith Global | Bengaluru | https://zenith.org | Outer Ring Road",
+        ].join("\n"),
+      });
+
+      const file = {
+        originalname: "wrapped_table.pdf",
+        mimetype: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 wrapped"),
+      } as unknown as UploadFileInput;
+
+      const rows = await extractLeadsFromUnstructuredFile(file);
+
+      expect(rows).toHaveLength(2);
+      expect(rows[0].name).toBe("Rahul Sharma");
+      expect(rows[0].phone).toBe("+91 98765 43210");
+      expect(rows[0].company).toContain("Acme India Tech");
+      expect(rows[0].customFields?.website).toBe("https://acme.in");
+      expect(rows[0].customFields?.address).toContain("123 Tech Park");
+      expect(rows[1].name).toBe("Vikramaditya Roy");
+      expect(rows[1].customFields?.website).toBe("https://zenith.org");
+    });
+
+    it("extracts leads from headerless delimited table rows", async () => {
+      (pdf as unknown as jest.Mock).mockResolvedValue({
+        text: [
+          "Rahul Sharma | rahul@acme.in | +91 9876543210 | Acme India | Mumbai",
+          "Priya Patel | priya@betatech.io | 9811122233 | Beta Tech | Bengaluru",
+          "Vikram Singh | vikram@infra.com | +91 9876543210 | Zenith Infra | Delhi",
+        ].join("\n"),
+      });
+
+      const file = {
+        originalname: "headerless_table.pdf",
+        mimetype: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 headerless"),
+      } as unknown as UploadFileInput;
+
+      const rows = await extractLeadsFromUnstructuredFile(file);
+
+      expect(rows).toHaveLength(3);
+      expect(rows[0].name).toBe("Rahul Sharma");
+      expect(rows[0].email).toBe("rahul@acme.in");
+      expect(rows[1].name).toBe("Priya Patel");
+      expect(rows[2].name).toBe("Vikram Singh");
+    });
+
+    it("extracts multi-line contact cards with phone-only leads, website, and address", async () => {
+      (pdf as unknown as jest.Mock).mockResolvedValue({
+        text: [
+          "Biswarup Chatterjee",
+          "Software Engineer",
+          "Zyoris Labs Inc.",
+          "Phone: +91 7980539464",
+          "Website: https://zyoris.com",
+          "Address: Sector V, Salt Lake, Kolkata 700091",
+          "",
+          "Aarav Gupta",
+          "Managing Director",
+          "Apex Ventures",
+          "Phone: +91 98200 11223",
+          "City: Mumbai",
+        ].join("\n"),
+      });
+
+      const file = {
+        originalname: "contact_cards.pdf",
+        mimetype: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4 cards"),
+      } as unknown as UploadFileInput;
+
+      const rows = await extractLeadsFromUnstructuredFile(file);
+
+      expect(rows).toHaveLength(2);
+      expect(rows[0].name).toBe("Biswarup Chatterjee");
+      expect(rows[0].phone).toBe("+91 7980539464");
+      expect(rows[0].jobTitle).toBe("Software Engineer");
+      expect(rows[0].company).toBe("Zyoris Labs Inc.");
+      expect(rows[0].customFields?.website).toBe("https://zyoris.com");
+      expect(rows[0].customFields?.address).toContain("Sector V");
+      expect(rows[1].name).toBe("Aarav Gupta");
+      expect(rows[1].phone).toBe("+91 98200 11223");
     });
   });
 
-  describe("2. Import Progress Error Reporting (getImportProgress)", () => {
+  describe("2. Import Progress Error Reporting & Phone-Only Validation (getImportProgress & validateRows)", () => {
     it("includes errorMessage in getImportProgress when an import job fails", async () => {
       const mockDb = {
         leadImportJob: {
@@ -192,7 +298,7 @@ describe("Bulk Import Leads PDF & Live API Regression Suite", () => {
             failedRows: 0,
             errorCsvPath: null,
             errorMessage:
-              "No readable text could be extracted from this PDF. It appears to be a scanned or image-only PDF.",
+              "No readable lead records could be retrieved from this PDF. Please ensure the PDF contains contact text or table rows.",
             startedAt: new Date("2026-10-11T06:00:00Z"),
             completedAt: new Date("2026-10-11T06:00:02Z"),
           }),
@@ -209,7 +315,65 @@ describe("Bulk Import Leads PDF & Live API Regression Suite", () => {
       );
 
       expect(status.status).toBe("FAILED");
-      expect(status.errorMessage).toContain("No readable text could be extracted from this PDF");
+      expect(status.errorMessage).toContain("No readable lead records could be retrieved from this PDF");
+    });
+
+    it("accepts valid phone-only leads when email is null, empty string, or placeholder 'N/A' without validation errors", async () => {
+      const rows = [
+        { name: "Aarav Sharma", phone: "+919876543210", email: "", company: "Acme Corp" },
+        { name: "Priya Patel", phone: "9811122233", email: "N/A", company: "Beta Tech" },
+        { name: "Kunal Verma", phone: "+919820011223", email: undefined, company: "Verma Infra" },
+      ];
+
+      const normalizedRows = rows.map(normalizeRow);
+
+      const mockPrisma = require("../src/lib/prisma").prisma;
+      jest.spyOn(mockPrisma.user, "findMany").mockResolvedValue([{ id: "user_1" }] as any);
+      jest.spyOn(mockPrisma.lead, "findMany").mockResolvedValue([] as any);
+
+      const result = await validateRows("org_1", rows, normalizedRows);
+
+      expect(result.failedRows).toHaveLength(0);
+      expect(result.validRows).toHaveLength(3);
+      expect(result.validRows[0].lead.email).toBeNull();
+      expect(result.validRows[0].lead.phone).toBe("+919876543210");
+      expect(result.validRows[1].lead.email).toBeNull();
+      expect(result.validRows[1].lead.phone).toBe("9811122233");
+    });
+
+    it("ensures failImport updates job status to FAILED with errorMessage so jobs are never stuck in PROCESSING", async () => {
+      const mockDb = {
+        leadImportJob: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      } as any;
+
+      const context = {
+        jobId: "job_stuck_check",
+        organizationId: "org_test_1",
+        createdById: "user_test_1",
+      };
+
+      await failImport(
+        context,
+        new Error("No readable lead records could be retrieved from this PDF. Please ensure the PDF contains contact text or table rows."),
+        mockDb
+      );
+
+      expect(mockDb.leadImportJob.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "job_stuck_check",
+          organizationId: "org_test_1",
+          status: { in: ["PENDING", "PROCESSING"] },
+        },
+        data: {
+          status: "FAILED",
+          completedAt: expect.any(Date),
+          errorMessage:
+            "No readable lead records could be retrieved from this PDF. Please ensure the PDF contains contact text or table rows.",
+        },
+      });
     });
   });
 

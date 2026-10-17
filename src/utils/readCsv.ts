@@ -26,6 +26,8 @@ export interface LeadCSVRow {
   tags?: string;
   note?: string;
   notes?: string;
+  website?: string;
+  address?: string;
   customFields?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -87,6 +89,8 @@ export function parseCSV(buffer: Buffer): Promise<LeadCSVRow[]> {
           tags: row.tags,
           note: row.note ?? row.notes,
           notes: row.notes ?? row.note,
+          website: row.website,
+          address: row.address,
           customFields: {},
         };
 
@@ -164,6 +168,8 @@ export function parseExcel(buffer: Buffer): Promise<LeadCSVRow[]> {
           tags: rowData.tags,
           note: rowData.note ?? rowData.notes,
           notes: rowData.notes ?? rowData.note,
+          website: rowData.website,
+          address: rowData.address,
           customFields: Object.keys(customFields).length > 0 ? customFields : {},
         };
 
