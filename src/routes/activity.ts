@@ -27,33 +27,40 @@ const router = express.Router();
  *       200:
  *         description: Activities fetched
  */
-router.get("/get-activities", async (req: any, res) => {
-  const { entityType, entityId } = req.query;
-  const orgId = req.user.organizationId;
+const getActivitiesHandler = async (req: any, res: any, next: any) => {
+  try {
+    const { entityType, entityId } = req.query;
+    const orgId = req.user.organizationId;
 
-  const activities = await prisma.activity.findMany({
-    where: {
-      organizationId: orgId,
-      ...(entityType && entityId
-        ? { entityType, entityId }
-        : {}),
-    },
-    include: {
-      createdBy: {
-        select: {
-          id: true,
-          name: true,
+    const activities = await prisma.activity.findMany({
+      where: {
+        organizationId: orgId,
+        ...(entityType && entityId
+          ? { entityType: entityType as any, entityId: String(entityId) }
+          : {}),
+      },
+      include: {
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+          },
         },
       },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-    take: 20,
-  });
+      orderBy: {
+        createdAt: "desc",
+      },
+      take: 20,
+    });
 
-  res.json(activities);
-});
+    return res.json(activities);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+router.get("/", getActivitiesHandler);
+router.get("/get-activities", getActivitiesHandler);
 
 /**
  * @swagger
@@ -158,7 +165,7 @@ router.get("/get-activities", async (req: any, res) => {
  *       500:
  *         description: Internal server error.
  */
-router.post("/create-activity", async (req: any, res, next) => {
+const createActivityHandler = async (req: any, res: any, next: any) => {
   try {
     const user = req.user;
 
@@ -171,6 +178,41 @@ router.post("/create-activity", async (req: any, res, next) => {
     }
 
     const input = createActivitySchema.parse(req.body);
+
+    // Validate foreign-key reference integrity for the target entity
+    if (input.entityType === "LEAD") {
+      const lead = await prisma.lead.findFirst({
+        where: { id: input.entityId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!lead) {
+        return next(AppError.notFound("Referenced Lead not found in organization."));
+      }
+    } else if (input.entityType === "DEAL") {
+      const deal = await prisma.deal.findFirst({
+        where: { id: input.entityId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!deal) {
+        return next(AppError.notFound("Referenced Deal not found in organization."));
+      }
+    } else if (input.entityType === "CONTACT") {
+      const contact = await prisma.contact.findFirst({
+        where: { id: input.entityId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!contact) {
+        return next(AppError.notFound("Referenced Contact not found in organization."));
+      }
+    } else if (input.entityType === "COMPANY") {
+      const company = await prisma.company.findFirst({
+        where: { id: input.entityId, organizationId: user.organizationId },
+        select: { id: true },
+      });
+      if (!company) {
+        return next(AppError.notFound("Referenced Company not found in organization."));
+      }
+    }
 
     const activity = await prisma.activity.create({
       data: {
@@ -199,7 +241,10 @@ router.post("/create-activity", async (req: any, res, next) => {
   } catch (error) {
     return next(error);
   }
-});
+};
+
+router.post("/", createActivityHandler);
+router.post("/create-activity", createActivityHandler);
 
 /**
  * @swagger
