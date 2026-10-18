@@ -77,6 +77,28 @@ export const HEADER_ALIASES: Record<string, string> = (() => {
   map["note"] = "notes";
   map["tags"] = "tags";
   map["tag"] = "tags";
+  map["website"] = "website";
+  map["web"] = "website";
+  map["url"] = "website";
+  map["site"] = "website";
+  map["address"] = "address";
+  map["street"] = "address";
+  map["streetaddress"] = "address";
+  map["fulladdress"] = "address";
+  map["officeaddress"] = "address";
+  map["location"] = "address";
+  map["designation"] = "jobTitle";
+  map["role"] = "jobTitle";
+  map["position"] = "jobTitle";
+  map["post"] = "jobTitle";
+  map["ph"] = "phone";
+  map["tel"] = "phone";
+  map["mob"] = "phone";
+  map["mobile"] = "phone";
+  map["cell"] = "phone";
+  map["mail"] = "email";
+  map["mailid"] = "email";
+  map["emailid"] = "email";
 
   return map;
 })();
@@ -92,22 +114,64 @@ export function resolveHeaderToField(rawHeader?: string): string {
 
 /**
  * Normalizes email using standard identity normalization and converts to lowercase.
+ * Returns null for placeholders (e.g. "N/A", "none", "-") to avoid rejecting phone-only leads.
  */
 export function normalizeImportEmail(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   const s = String(val).trim();
   if (!s) return null;
+  const lower = s.toLowerCase();
+  if (
+    [
+      "n/a",
+      "na",
+      "none",
+      "nil",
+      "null",
+      "undefined",
+      "-",
+      "--",
+      "no",
+      "no email",
+      "not available",
+      "unknown",
+    ].includes(lower)
+  ) {
+    return null;
+  }
   return idNormEmail(s) ?? s.toLowerCase();
 }
 
 /**
  * Normalizes phone number using standard E.164 normalization, preserving valid digits.
+ * Returns null for empty or placeholder strings.
  */
 export function normalizeImportPhone(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   const s = String(val).trim();
   if (!s) return null;
-  return idNormPhone(s) ?? s.replace(/[^\d+]/g, "");
+  const lower = s.toLowerCase();
+  if (
+    [
+      "n/a",
+      "na",
+      "none",
+      "nil",
+      "null",
+      "undefined",
+      "-",
+      "--",
+      "not available",
+      "unknown",
+    ].includes(lower)
+  ) {
+    return null;
+  }
+  const digitsOnly = s.replace(/\D/g, "");
+  if (digitsOnly.length < 7) {
+    return null;
+  }
+  return idNormPhone(s) ?? (s.startsWith("+") ? `+${digitsOnly}` : digitsOnly);
 }
 
 /**

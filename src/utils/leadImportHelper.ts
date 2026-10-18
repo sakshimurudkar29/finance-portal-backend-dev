@@ -28,6 +28,8 @@ export interface NormalizedLeadRow {
   externalId: string | null;
   note: string | null;
   tags: string[];
+  website?: string | null;
+  address?: string | null;
   customFields?: Record<string, string>;
 }
 
@@ -43,6 +45,17 @@ function normalizeString(value?: unknown): string | null {
 export function normalizeRow(row: LeadCSVRow): NormalizedLeadRow {
   const statusStr = normalizeString(row.status);
   const noteStr = normalizeString(row.note ?? row.notes);
+  const customFields: Record<string, string> = { ...(row.customFields || {}) };
+
+  const websiteStr = normalizeString(row.website);
+  if (websiteStr && !customFields.website) {
+    customFields.website = websiteStr;
+  }
+
+  const addressStr = normalizeString(row.address);
+  if (addressStr && !customFields.address) {
+    customFields.address = addressStr;
+  }
 
   return {
     name: normalizeString(row.name) ?? undefined,
@@ -66,6 +79,8 @@ export function normalizeRow(row: LeadCSVRow): NormalizedLeadRow {
     externalId: normalizeString(row.externalId),
     note: noteStr,
     tags: normalizeImportTags(row.tags),
-    customFields: row.customFields,
+    website: websiteStr,
+    address: addressStr,
+    customFields: Object.keys(customFields).length > 0 ? customFields : undefined,
   };
 }

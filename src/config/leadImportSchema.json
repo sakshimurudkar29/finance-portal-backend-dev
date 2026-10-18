@@ -340,6 +340,43 @@
         "remarks"
       ],
       "description": "Initial note or comment for the lead"
+    },
+    {
+      "field": "website",
+      "label": "Website",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "website",
+        "web",
+        "url",
+        "site",
+        "domain",
+        "company website",
+        "companywebsite",
+        "homepage"
+      ],
+      "description": "Company or personal website URL"
+    },
+    {
+      "field": "address",
+      "label": "Address",
+      "type": "string",
+      "required": false,
+      "aliases": [
+        "address",
+        "street",
+        "street address",
+        "streetaddress",
+        "office address",
+        "officeaddress",
+        "full address",
+        "fulladdress",
+        "mailing address",
+        "mailingaddress",
+        "location"
+      ],
+      "description": "Street or physical address of the lead"
     }
   ]
 }

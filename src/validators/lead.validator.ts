@@ -33,14 +33,32 @@ export const createLeadSchema = z.object({
     .string()
     .trim()
     .optional()
-    .nullable(),
+    .nullable()
+    .or(z.literal("").transform(() => null)),
 
   email: z
     .string()
     .trim()
     .email("Invalid email address.")
     .optional()
-    .nullable(),
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  website: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  address: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  customFields: z.record(z.any()).optional().nullable(),
 
   company: z
     .string()

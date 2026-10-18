@@ -273,9 +273,25 @@ export async function failImport(
     });
 
   if (result.count === 0) {
-    throw AppError.badRequest(
-      "Unable to mark import as failed."
-    );
+    const existing = await db.leadImportJob.findFirst({
+      where: {
+        id: context.jobId,
+        organizationId: context.organizationId,
+      },
+      select: {
+        status: true,
+      },
+    });
+
+    if (existing?.status === LeadImportStatus.FAILED) {
+      return;
+    }
+
+    if (!existing) {
+      throw AppError.badRequest(
+        "Unable to mark import as failed: Job not found."
+      );
+    }
   }
 }
 
