@@ -382,6 +382,7 @@ app.use("/api/deals", requireAuth, requireOrganization, managerInspectionRouter)
 app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/api/sales/activities", requireAuth, requireOrganization, activityRouter);
+app.use("/api/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
