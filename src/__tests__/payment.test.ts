@@ -4,6 +4,15 @@ import request from "supertest";
 
 const mockPrisma = {
   $queryRaw: jest.fn(),
+
+  user: {
+    findUnique: jest.fn().mockResolvedValue({
+      isActive: true,
+      isSuspended: false,
+      organizationId: "org-1",
+    }),
+  },
+
   payment: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn(), aggregate: jest.fn(), groupBy: jest.fn(), create: jest.fn(), update: jest.fn() },
   invoice: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
   paymentEvent: { findMany: jest.fn(), create: jest.fn() },
@@ -37,6 +46,13 @@ const payment = {
 describe("Payments API", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+
+    mockPrisma.user.findUnique.mockResolvedValue({
+      isActive: true,
+      isSuspended: false,
+      organizationId: "org-1",
+    });
+
     process.env.KEY_SECRET = "test-key-secret";
     process.env.RAZORPAY_WEBHOOK_SECRET = "test-webhook-secret";
     mockPrisma.$queryRaw.mockResolvedValue([{ ok: 1 }]);

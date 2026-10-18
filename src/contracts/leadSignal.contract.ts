@@ -9,23 +9,53 @@ export const LEAD_SIGNAL_SOURCES = [
   "MEETING",
   "WEBHOOK",
   "TIMELINE",
+  "WHATSAPP",
+  "CALL",
 ] as const;
 
 export type LeadSignalSource = (typeof LEAD_SIGNAL_SOURCES)[number];
 
 /** The supported source-to-event mapping; add a new event here before producing it. */
 export const LEAD_SIGNAL_EVENT_TYPES = {
-  LEAD: ["CREATED", "UPDATED", "STATUS_CHANGED", "ASSIGNED"],
-  ACTIVITY: ["CREATED"],
-  EMAIL: ["SENT", "RECEIVED", "OPENED", "CLICKED", "BOUNCED"],
-  MEETING: ["SCHEDULED", "UPDATED", "COMPLETED", "CANCELLED"],
-  WEBHOOK: ["RECEIVED", "PROCESSED", "FAILED"],
-  TIMELINE: ["ENTRY_CREATED"],
+  LEAD: [
+    "CREATED",
+    "UPDATED",
+    "STATUS_CHANGED",
+    "ASSIGNED",
+    "QUALIFIED",
+    "CONVERTED",
+    "SCORED",
+  ],
+  ACTIVITY: [
+    "CREATED",
+    "UPDATED",
+    "COMPLETED",
+    "NOTE_ADDED",
+    "PAGE_VIEW",
+    "PRICING_CHECK",
+    "DEMO_REQUEST",
+  ],
+  EMAIL: ["SENT", "RECEIVED", "OPENED", "CLICKED", "BOUNCED", "REPLIED"],
+  MEETING: ["SCHEDULED", "UPDATED", "COMPLETED", "CANCELLED", "NO_SHOW"],
+  WEBHOOK: [
+    "RECEIVED",
+    "PROCESSED",
+    "FAILED",
+    "PAGE_VIEW",
+    "PRICING_CHECK",
+    "DEMO_REQUEST",
+    "FORM_SUBMITTED",
+  ],
+  TIMELINE: ["ENTRY_CREATED", "TIMELINE_DETECTED"],
+  WHATSAPP: ["SENT", "RECEIVED", "DELIVERED", "READ", "FAILED", "REPLIED"],
+  CALL: ["INITIATED", "COMPLETED", "MISSED", "RECORDED", "VOICEMAIL"],
 } as const;
 
-export type LeadSignalEventType = {
-  [S in LeadSignalSource]: `${S}.${(typeof LEAD_SIGNAL_EVENT_TYPES)[S][number]}`
-}[LeadSignalSource];
+export type LeadSignalEventType =
+  | {
+      [S in LeadSignalSource]: `${S}.${(typeof LEAD_SIGNAL_EVENT_TYPES)[S][number]}`;
+    }[LeadSignalSource]
+  | `${LeadSignalSource}.${string}`;
 
 export interface CanonicalLeadSignal {
   organizationId: string;

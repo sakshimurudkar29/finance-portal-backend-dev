@@ -1,12 +1,30 @@
 import { TimelineItem } from "../types/timeline.types";
 
+/**
+ * Sanitizes activity message to remove technical markdown (source page URLs/IDs, assignment scope)
+ * so non-technical users in CRM activities see clean readable activity text.
+ */
+export function sanitizeActivityMessage(message?: string | null): string {
+  if (!message) return "";
+
+  return message
+    .replace(/(?:\r?\n)*---\s*(?:\r?\n)+\*\*Source Page\*\*:[^\r\n]*(?:\r?\n)+\*\*Assignment Scope\*\*:[^\r\n]*/gi, "")
+    .replace(/(?:\r?\n)*\*\*Source Page\*\*:[^\r\n]*/gi, "")
+    .replace(/(?:\r?\n)*\*\*Assignment Scope\*\*:[^\r\n]*/gi, "")
+    .replace(/(?:\r?\n)*(?:Source Page|sourcePageId|pageId)[:\s]+(?:https?:\/\/[^\s]+)?\/workspace\/pages\/[a-z0-9_-]*/gi, "")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/[^\/]+)?\/workspace\/pages\/[^\)]+\)/gi, "$1")
+    .replace(/(?:https?:\/\/[^\s\/]+)?\/workspace\/pages\/[a-z0-9_-]+/gi, "Workspace Page")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function mapActivity(activity: any): TimelineItem {
   return {
     id: activity.id,
     source: "ACTIVITY",
     type: activity.type,
     title: activity.type,
-    description: activity.message,
+    description: sanitizeActivityMessage(activity.message),
     actor: {
       id: activity.createdBy?.id ?? null,
       name: activity.createdBy?.name ?? null,

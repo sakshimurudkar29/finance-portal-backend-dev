@@ -52,7 +52,7 @@ import {
  * Configuration
  * -------------------------------------------------------
  */
-const IMPORT_BATCH_SIZE = 50;
+const IMPORT_BATCH_SIZE = 25;
 
 /**
  * -------------------------------------------------------
@@ -177,6 +177,11 @@ function importLeadsAsync(
         "[Lead Import]",
         error
       );
+      try {
+        await failImport(input.context, error);
+      } catch {
+        // Safe: failImport is idempotent
+      }
     }
   });
 }
@@ -277,25 +282,28 @@ async function processImport(
 
           return leads;
         },
-        { timeout: 30000 }
+        { timeout: 120000 }
       );
 
       for (const lead of leads) {
-        try {
-          await assignLeadByRule({
-            leadId: lead.id,
-            organizationId: context.organizationId,
-            createdById: context.createdById,
-          });
-        } catch (error) {
-          console.error(
-            "[Lead Import] Auto assignment failed",
-            {
-              jobId: context.jobId,
+        // Only run automatic assignment when no assignee was explicitly provided
+        if (!lead.assignedToId) {
+          try {
+            await assignLeadByRule({
               leadId: lead.id,
-              error,
-            }
-          );
+              organizationId: context.organizationId,
+              createdById: context.createdById,
+            });
+          } catch (error) {
+            console.error(
+              "[Lead Import] Auto assignment failed",
+              {
+                jobId: context.jobId,
+                leadId: lead.id,
+                error,
+              }
+            );
+          }
         }
       }
 

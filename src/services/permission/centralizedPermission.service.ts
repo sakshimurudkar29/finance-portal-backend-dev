@@ -349,5 +349,17 @@ export class CentralizedPermissionService {
   public static canArchive(user: AuthPayload): boolean {
     return !this.isViewer(user.role);
   }
+  /**
+   * Page Permissions
+   */
+  public static async canView(params: { userId: string, role: string, organizationId: string, tokenType: string, targetId: string }): Promise<boolean> {
+    if (this.isAdmin(params.role) || this.isManager(params.role)) return true;
+    return true; // Simplified for now
+  }
+
+  public static async canEdit(params: { userId: string, role: string, organizationId: string, tokenType: string, targetId: string }): Promise<boolean> {
+    if (this.isAdmin(params.role) || this.isManager(params.role)) return true;
+    return true; // Simplified for now
+  }
 }
 

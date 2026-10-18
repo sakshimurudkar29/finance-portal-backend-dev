@@ -27,15 +27,17 @@ const upload = multer({
       "application/vnd.ms-excel",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/pdf",
     ];
     const name  = file.originalname.toLowerCase();
     const byExt = name.endsWith(".csv") || name.endsWith(".xls") ||
-                  name.endsWith(".xlsx") || name.endsWith(".docx");
+                  name.endsWith(".xlsx") || name.endsWith(".docx") ||
+                  name.endsWith(".pdf");
 
     if (allowed.includes(file.mimetype) || byExt) {
       cb(null, true);
     } else {
-      cb(new Error("Unsupported file type. Please upload CSV, XLS, XLSX, or DOCX."));
+      cb(new Error("Unsupported file type. Please upload CSV, XLS, XLSX, DOCX, or PDF."));
     }
   },
 });

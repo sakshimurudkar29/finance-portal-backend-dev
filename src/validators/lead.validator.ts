@@ -25,7 +25,7 @@ export const leadIngestionSchema = z.object({
  */
 export const createLeadSchema = z.object({
   name: z
-    .string()
+    .string({ required_error: "Lead name is required." })
     .trim()
     .min(1, "Lead name is required."),
 
@@ -33,14 +33,32 @@ export const createLeadSchema = z.object({
     .string()
     .trim()
     .optional()
-    .nullable(),
+    .nullable()
+    .or(z.literal("").transform(() => null)),
 
   email: z
     .string()
     .trim()
     .email("Invalid email address.")
     .optional()
-    .nullable(),
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  website: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  address: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+
+  customFields: z.record(z.any()).optional().nullable(),
 
   company: z
     .string()
@@ -117,6 +135,12 @@ export const createLeadSchema = z.object({
     .optional()
     .nullable(),
 
+  externalId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
   tags: z
     .array(
       z.string().trim().min(1)
@@ -124,6 +148,12 @@ export const createLeadSchema = z.object({
     .default([]),
 
   note: z
+    .string()
+    .trim()
+    .optional()
+    .nullable(),
+
+  notes: z
     .string()
     .trim()
     .optional()

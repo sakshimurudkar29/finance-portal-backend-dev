@@ -62,6 +62,11 @@ import { campaignTemplateRouter } from "./routes/campaignTemplate";
 import { callRouter } from "./routes/call";
 import { campaignRouter } from "./routes/marketing/campaign";
 import { meetingRouter } from "./routes/meeting";
+import { salesActivityRouter } from "./routes/salesActivity";
+import { salesMeetingRouter } from "./routes/salesMeeting";
+import { salesProposalRouter } from "./routes/salesProposal";
+import { salesOutreachRouter } from "./routes/salesOutreach";
+import { salesSequenceRouter } from "./routes/salesSequence";
 import { communicationRouter } from "./routes/communication";
 import messagesRouter from "./routes/messages";
 import { projectRouter } from "./routes/project";
@@ -113,6 +118,7 @@ import { schemaMappingRouter } from "./routes/schemaMapping";
 import { transformationRouter } from "./routes/transformation";
 import { syncExecutionRouter } from "./routes/syncExecution";
 import { customerRouter } from "./routes/customer";
+import { salesExecutionRouter } from "./routes/salesExecution";
 
 const app = express();
 const selfOrigins = new Set([
@@ -345,10 +351,25 @@ app.use(
   requirePermission("dashboard.view"),
   dashboardRouter
 );
+app.use(
+  "/api/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
+app.use(
+  "/api/v1/dashboard",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  dashboardRouter
+);
 app.use("/roles", rolesRouter);
 app.use("/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
+app.use("/api/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
 app.use("/reports", reportsRouter);
 app.use("/hr/shifts", shiftRouter);
@@ -383,8 +404,10 @@ app.use("/deals", requireAuth, requireOrganization, managerInspectionRouter);
 app.use("/api/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/api/sales/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/api/activities", requireAuth, requireOrganization, activityRouter);
+app.use("/deals", requireAuth, requireOrganization, dealRouter);
 app.use("/activities", requireAuth, requireOrganization, activityRouter);
 app.use("/crm", requireAuth, requireOrganization, crmRouter);
+app.use("/api/crm", requireAuth, requireOrganization, crmRouter);
 app.use("/rbac", rbacHealthRouter);
 app.use("/rbac", requireAuth, requireOrganization, rbacRouter );
 app.use("/roles", requireAuth, requireOrganization, roleRouter);
@@ -520,11 +543,20 @@ app.use('/email', emailRouter)
 app.use('/hr/attendance', requireAuth, attendanceRouter)
 app.use("/hr/payslips", requireAuth, requireOrganization, payslipRouter)
 app.use("/whatsapp", whatsappRouter);
+// app.use("/api/whatsapp", whatsappRouter);
 app.use("/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplateRouter);
+// app.use("/api/whatsapp/templates", requireAuth, requireOrganization, whatsappTemplateRouter);
 app.use("/campaigns/templates", requireAuth, requireOrganization, campaignTemplateRouter);
 
 app.use("/api/meetings", requireAuth, requireOrganization, meetingRouter);
-app.use("/api/communications", requireAuth, communicationRouter);
+app.use("/api/sales", salesExecutionRouter);
+app.use("/sales", salesExecutionRouter);
+app.use("/api/sales/activities", requireAuth, requireOrganization, salesActivityRouter);
+app.use("/api/sales/meetings", requireAuth, requireOrganization, salesMeetingRouter);
+app.use("/api/sales/proposals", requireAuth, requireOrganization, salesProposalRouter);
+app.use("/api/sales/outreach", requireAuth, requireOrganization, salesOutreachRouter);
+app.use("/api/sales/sequences", requireAuth, requireOrganization, salesSequenceRouter);
+app.use("/api/communications", requireAuth, requireOrganization, communicationRouter);
 app.use("/messages", requireAuth, messagesRouter);
 app.use("/knowledge-base", requireAuth, requireOrganization, knowledgeBaseRouter);
 app.use("/portal", clientPortalRouter);
@@ -548,11 +580,16 @@ app.use("/", timelineRouter);
 // Unified Workspace MVP
 app.use("/workspace", requireAuth, requireOrganization, workspaceRouter);
 
+// Expose CRM AI summary, next-action, and communication-intelligence routes at /api and /
+app.use("/api", crmRouter);
+app.use("/", crmRouter);
+
 app.use(errorHandler);
 
 import { createServer } from "http";
 import { initSocket } from "./lib/socket";
 import { registerDomainEventBridge } from "./services/notification/domainEventBridge.service";
+import { ensureSchemaReconciled } from "./lib/schemaReconciler";
 
 const httpServer = createServer(app);
 initSocket(httpServer);
@@ -561,9 +598,13 @@ registerDomainEventBridge();
 const port = config.port;
 
 if (process.env.NODE_ENV !== "test") {
-  httpServer.listen(port, () => {
-    logger.info({ port, env: config.env }, "Zyoris backend listening");
-  });
+  ensureSchemaReconciled()
+    .catch((err) => logger.warn({ err }, "Schema reconciliation check failed"))
+    .finally(() => {
+      httpServer.listen(port, () => {
+        logger.info({ port, env: config.env }, "Zyoris backend listening");
+      });
+    });
 }
 
 if (process.env.NODE_ENV !== "test") {

@@ -8,6 +8,8 @@ import { createActivitySchema } from "../validators/activity.validator";
 import { activityTimelineSchema } from "../validators/activity.validator";
 import { getActivityTimeline } from "../services/activityTimeline.service";
 
+import { sanitizeActivityMessage } from "../services/timeline.mapper";
+
 const router = express.Router();
 
 /**
@@ -131,7 +133,12 @@ const getActivitiesHandler = async (req: any, res: any, next: any) => {
       take: 50,
     });
 
-    return res.status(200).json(activities);
+const sanitized = activities.map((a) => ({
+      ...a,
+      message: sanitizeActivityMessage(a.message),
+    }));
+
+    return res.status(200).json(sanitized);
   } catch (error: any) {
     if (error instanceof Prisma.PrismaClientValidationError) {
       return res.status(400).json({
@@ -140,6 +147,9 @@ const getActivitiesHandler = async (req: any, res: any, next: any) => {
         message: "Invalid query parameters provided for activities.",
       });
     }
+    return next(error);
+  }
+};
     return next(error);
   }
 };
@@ -317,7 +327,10 @@ const createActivityHandler = async (req: any, res: any, next: any) => {
 
     return res.status(201).json({
       success: true,
-      data: activity,
+      data: {
+        ...activity,
+        message: sanitizeActivityMessage(activity.message),
+      },
     });
   } catch (error: any) {
     if (error instanceof z.ZodError) {

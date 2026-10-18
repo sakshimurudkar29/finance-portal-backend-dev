@@ -229,6 +229,20 @@ export class DealForecastService {
   }
 
   /**
+   * Sanitizes organization forecast response to remove internal engine implementation
+   * details (rulesVersion, raw exchange rates map, ratesTimestamp) for customer-facing views.
+   */
+  public static sanitizeOrganizationForecast(
+    forecast: OrganizationForecastResponse,
+    includeTechnical = false
+  ): OrganizationForecastResponse {
+    if (includeTechnical) return forecast;
+
+    const { rulesVersion, ...customerFacing } = forecast;
+    return customerFacing as OrganizationForecastResponse;
+  }
+
+  /**
    * Get single deal forecast detail: category, aging, velocity, slippage, and converted contribution
    */
   public static async getDealForecastDetail(

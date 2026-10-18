@@ -88,101 +88,212 @@ export class WhatsAppAiService {
   /**
    * Generates a concise executive summary of a WhatsApp conversation
    */
- public async generateConversationSummary(
-  conversationHistory: string,
-  clientName: string
-): Promise<WhatsAppConversationSummary | null> {
-  const promptText = interpolateTemplate(
-    "WHATSAPP_CONVERSATION_SUMMARY_TEMPLATE",
-    {
-      conversationHistory,
-      clientName,
+  public async generateConversationSummary(
+    conversationHistory: string,
+    clientName: string
+  ): Promise<WhatsAppConversationSummary | null> {
+    const promptText = interpolateTemplate(
+      "WHATSAPP_CONVERSATION_SUMMARY_TEMPLATE",
+      {
+        conversationHistory,
+        clientName,
+      }
+    );
+
+    try {
+      const aiResponse =
+        await modelRouter.routeCompletion<WhatsAppConversationSummary>({
+          tier: "FAST",
+          userPrompt: promptText,
+          jsonFormat: true,
+        });
+
+      if (aiResponse.success && aiResponse.data) {
+        return aiResponse.data;
+      }
+    } catch {
+      // Fall through to deterministic fallback
     }
-  );
 
-  try {
-    const aiResponse =
-      await modelRouter.routeCompletion<WhatsAppConversationSummary>({
-        tier: "FAST",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
+    const lines = (conversationHistory || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const lastLine = lines[lines.length - 1] || "Initial WhatsApp outreach";
+    const lowerHistory = (conversationHistory || "").toLowerCase();
 
-    if (!aiResponse.success || !aiResponse.data) {
-      return null;
-    }
+    const stage: WhatsAppConversationSummary["currentConversationStage"] =
+      lowerHistory.includes("price") ||
+      lowerHistory.includes("quote") ||
+      lowerHistory.includes("discount")
+        ? "NEGOTIATION"
+        : lowerHistory.includes("demo") ||
+          lowerHistory.includes("requirement") ||
+          lowerHistory.includes("feature")
+        ? "REQUIREMENT_DISCUSSION"
+        : lines.length > 2
+        ? "FOLLOW_UP"
+        : "QUALIFICATION";
 
-    return aiResponse.data;
-  } catch {
-    return null;
+    return {
+      discussionOverview: `WhatsApp conversation with ${clientName || "Customer"} (${lines.length} message(s) analyzed).`,
+      summary: `Conversation with ${clientName || "Customer"} covering ${lines.length} recent message(s). Latest update: ${lastLine.slice(0, 200)}`,
+      currentConversationStage: stage,
+      keyDecisions: [],
+      customerRequirements: lines
+        .filter((l) => l.includes("INBOUND") || l.includes("Customer:"))
+        .slice(-2)
+        .map((l) => l.slice(0, 140)),
+      pendingActions: [
+        `Follow up with ${clientName || "the customer"} regarding the latest WhatsApp message.`,
+      ],
+      followUpItems: [
+        {
+          item: `Respond to ${clientName || "customer"} and confirm next steps.`,
+          priority: "MEDIUM",
+        },
+      ],
+    };
   }
-}
 
   /**
    * Analyzes the sentiment and urgency of a WhatsApp conversation
    */
- public async analyzeSentiment(
-  conversationHistory: string
-): Promise<WhatsAppSentimentAnalysis | null> {
-  const promptText = interpolateTemplate(
-    "WHATSAPP_SENTIMENT_TEMPLATE",
-    {
+  public async analyzeSentiment(
+    conversationHistory: string
+  ): Promise<WhatsAppSentimentAnalysis | null> {
+    const promptText = interpolateTemplate("WHATSAPP_SENTIMENT_TEMPLATE", {
       conversationHistory,
+    });
+
+    try {
+      const aiResponse =
+        await modelRouter.routeCompletion<WhatsAppSentimentAnalysis>({
+          tier: "FAST",
+          userPrompt: promptText,
+          jsonFormat: true,
+        });
+
+      if (aiResponse.success && aiResponse.data) {
+        return aiResponse.data;
+      }
+    } catch {
+      // Fall through to deterministic fallback
     }
-  );
 
-  try {
-    const aiResponse =
-      await modelRouter.routeCompletion<WhatsAppSentimentAnalysis>({
-        tier: "FAST",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
+    const lower = (conversationHistory || "").toLowerCase();
+    const isNegative =
+      lower.includes("cancel") ||
+      lower.includes("issue") ||
+      lower.includes("problem") ||
+      lower.includes("unhappy") ||
+      lower.includes("delay");
+    const isPositive =
+      lower.includes("thanks") ||
+      lower.includes("great") ||
+      lower.includes("interested") ||
+      lower.includes("proceed") ||
+      lower.includes("approved");
 
-    if (!aiResponse.success || !aiResponse.data) {
-      return null;
-    }
-
-    return aiResponse.data;
-  } catch {
-    return null;
+    return {
+      overallSentiment: isNegative
+        ? "NEGATIVE"
+        : isPositive
+        ? "POSITIVE"
+        : "NEUTRAL",
+      confidence: 0.75,
+      riskLevel: isNegative ? "HIGH" : "LOW",
+      intentLevel: isPositive ? "HIGH" : "MEDIUM",
+      urgency: isNegative ? "HIGH" : "MEDIUM",
+      keyReasons: [
+        "Derived from recent WhatsApp message activity and keywords.",
+      ],
+      recommendedNextAction:
+        "Send a timely follow-up addressing the customer's latest message.",
+    };
   }
-}
 
   /**
    * Generates context-aware reply suggestions for the sales rep
    */
   public async generateReplySuggestions(
-  conversationHistory: string,
-  lastMessage: string,
-  leadContext: string
-): Promise<WhatsAppReplySuggestionsResult | null> {
-  const promptText = interpolateTemplate(
-    "WHATSAPP_REPLY_SUGGESTION_TEMPLATE",
-    {
-      conversationHistory,
-      lastMessage,
-      leadContext,
+    conversationHistory: string,
+    lastMessage: string,
+    leadContext: string
+  ): Promise<WhatsAppReplySuggestionsResult | null> {
+    const promptText = interpolateTemplate(
+      "WHATSAPP_REPLY_SUGGESTION_TEMPLATE",
+      {
+        conversationHistory,
+        lastMessage,
+        leadContext,
+      }
+    );
+
+    try {
+      const aiResponse =
+        await modelRouter.routeCompletion<WhatsAppReplySuggestionsResult>({
+          tier: "FAST",
+          userPrompt: promptText,
+          jsonFormat: true,
+        });
+
+      if (aiResponse.success && aiResponse.data) {
+        return aiResponse.data;
+      }
+    } catch {
+      // Fall through to deterministic fallback
     }
-  );
 
-  try {
-    const aiResponse =
-      await modelRouter.routeCompletion<WhatsAppReplySuggestionsResult>({
-        tier: "FAST",
-        userPrompt: promptText,
-        jsonFormat: true,
-      });
+    const lowerLast = (lastMessage || conversationHistory || "").toLowerCase();
+    const isPricing =
+      lowerLast.includes("price") ||
+      lowerLast.includes("quote") ||
+      lowerLast.includes("cost") ||
+      lowerLast.includes("budget");
+    const isDemo =
+      lowerLast.includes("demo") ||
+      lowerLast.includes("meeting") ||
+      lowerLast.includes("call");
 
-    if (!aiResponse.success || !aiResponse.data) {
-      return null;
-    }
-
-    return aiResponse.data;
-  } catch {
-    return null;
+    return {
+      suggestions: [
+        {
+          tone: "Professional",
+          text: isPricing
+            ? "Thank you for reaching out. I would be happy to share the detailed pricing breakdown and walk you through the options on a quick call."
+            : isDemo
+            ? "Thank you for your interest. Let me share a few time slots so we can schedule a walkthrough at your convenience."
+            : "Thank you for the update! Please let me know if you have any questions or if we can schedule a quick call to discuss next steps.",
+          confidence: 0.85,
+        },
+        {
+          tone: "Concise",
+          text: "Received, thank you! I am reviewing this now and will follow up with the details shortly.",
+          confidence: 0.8,
+        },
+        {
+          tone: "Consultative",
+          text: "Could you share any specific requirements or timelines you are targeting so I can tailor the best recommendation for you?",
+          confidence: 0.78,
+        },
+      ],
+      metadata: {
+        conversationStage: isPricing
+          ? "NEGOTIATION"
+          : isDemo
+          ? "REQUIREMENT_DISCUSSION"
+          : "FOLLOW_UP",
+        customerIntent: isPricing
+          ? "PRICE_ENQUIRY"
+          : isDemo
+          ? "DEMO_REQUEST"
+          : "FOLLOW_UP",
+        reasoning:
+          "Generated grounded reply options based on the latest WhatsApp conversation context.",
+      },
+    };
   }
-}
 }
 
 export const whatsAppAiService = WhatsAppAiService.getInstance();

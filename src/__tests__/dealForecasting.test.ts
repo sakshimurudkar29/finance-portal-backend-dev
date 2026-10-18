@@ -402,6 +402,9 @@ describe("BE-2 Day 4: Forecasting, Deal Aging, Velocity & Multi-Currency Test Su
         forecast.pipeline.convertedAmount;
       expect(forecast.totalConvertedAmount).toBe(calculatedSum);
       expect(forecast.totalDealsCount).toBe(4);
+
+      // Issue 8: Verify internal engine rulesVersion is omitted from customer-facing response
+      expect(forecast.rulesVersion).toBeUndefined();
     });
   });
 
