@@ -6,10 +6,15 @@ import {
   normalizeImportTags,
 } from "../config/leadImportSchema";
 
+import { CountryCode } from "libphonenumber-js";
+import { normalizePhone } from "./identityNormalization";
+
 export interface NormalizedLeadRow {
   name?: string;
   email: string | null;
+  normalizedEmail?: string | null;
   phone: string | null;
+  normalizedPhone?: string | null;
   company: string | null;
   industry: string | null;
   companySize: string | null;
@@ -42,7 +47,12 @@ function normalizeString(value?: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export function normalizeRow(row: LeadCSVRow): NormalizedLeadRow {
+export function normalizeRow(row: LeadCSVRow, defaultCountry?: CountryCode | unknown): NormalizedLeadRow {
+  const resolvedCountry: CountryCode =
+    typeof defaultCountry === "string" && defaultCountry.length === 2
+      ? (defaultCountry as CountryCode)
+      : "IN";
+
   const statusStr = normalizeString(row.status);
   const noteStr = normalizeString(row.note ?? row.notes);
   const customFields: Record<string, string> = { ...(row.customFields || {}) };
@@ -57,10 +67,16 @@ export function normalizeRow(row: LeadCSVRow): NormalizedLeadRow {
     customFields.address = addressStr;
   }
 
+  const normEmail = normalizeImportEmail(row.email);
+  const cleanPhone = normalizeImportPhone(row.phone);
+  const normPhone = normalizePhone(row.phone, resolvedCountry);
+
   return {
     name: normalizeString(row.name) ?? undefined,
-    email: normalizeImportEmail(row.email),
-    phone: normalizeImportPhone(row.phone),
+    email: normEmail,
+    normalizedEmail: normEmail,
+    phone: cleanPhone,
+    normalizedPhone: normPhone,
     company: normalizeString(row.company),
     industry: normalizeString(row.industry),
     companySize: normalizeString(row.companySize),

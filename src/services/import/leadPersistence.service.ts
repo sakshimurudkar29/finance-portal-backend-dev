@@ -11,6 +11,7 @@ import {
   LeadImportData,
   ValidatedLeadRow,
 } from "./types";
+import { normalizeEmail, normalizePhone } from "../../utils/identityNormalization";
 
 /**
  * -------------------------------------------------------
@@ -42,6 +43,20 @@ function buildLeadCreateInput(
   context: ImportContext,
   lead: LeadImportData
 ): Prisma.LeadCreateInput {
+  const normalizedEmail =
+    lead.normalizedEmail !== undefined
+      ? lead.normalizedEmail
+      : lead.email
+      ? normalizeEmail(lead.email)
+      : null;
+
+  const normalizedPhone =
+    lead.normalizedPhone !== undefined
+      ? lead.normalizedPhone
+      : lead.phone
+      ? normalizePhone(lead.phone)
+      : null;
+
   return {
     organization: {
       connect: {
@@ -51,7 +66,9 @@ function buildLeadCreateInput(
 
     name: lead.name,
     email: lead.email,
+    normalizedEmail,
     phone: lead.phone,
+    normalizedPhone,
     company: lead.company,
     industry: lead.industry,
     companySize: lead.companySize,

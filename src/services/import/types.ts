@@ -74,7 +74,9 @@ export interface ImportProgressPayload {
 export interface LeadImportData {
   name: string;
   email: string | null;
+  normalizedEmail?: string | null;
   phone: string | null;
+  normalizedPhone?: string | null;
   company: string | null;
   industry: string | null;
   companySize: string | null;

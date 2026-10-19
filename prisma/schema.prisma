@@ -310,6 +310,7 @@ model Organization {
   financeExpenses             FinanceExpense[]
   invoices                    Invoice[]
   leads                       Lead[]
+  leadMigrationConflicts      LeadMigrationConflict[]
   leadSignals                 LeadSignal[]
   scoringConfigs              OrgScoringConfig[]
   scoreDimensions             ScoreDimension[]
@@ -1558,7 +1559,9 @@ model Lead {
   organization          Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                  String
   phone                 String?
+  normalizedPhone       String?
   email                 String?
+  normalizedEmail       String?
   company               String?
   industry              String?
   companySize           String?
@@ -1607,8 +1610,26 @@ model Lead {
   @@index([organizationId, email])
   @@index([organizationId, phone])
   @@unique([organizationId, externalId])
+  @@unique([organizationId, normalizedEmail], map: "Lead_organizationId_normalizedEmail_key")
+  @@unique([organizationId, normalizedPhone], map: "Lead_organizationId_normalizedPhone_key")
   @@index([organizationId, createdAt, id]) //Cursor Pagination Index
   @@index([organizationId, status, createdAt, id]) //Faster filtering by status
+}
+
+model LeadMigrationConflict {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leadId          String
+  conflictType    String       // "EMAIL" | "PHONE"
+  conflictValue   String
+  existingEmail   String?
+  existingPhone   String?
+  detectedAt      DateTime     @default(now())
+  resolutionNotes String?
+
+  @@index([organizationId, conflictType])
+  @@index([leadId])
 }
 
 model LeadTag {

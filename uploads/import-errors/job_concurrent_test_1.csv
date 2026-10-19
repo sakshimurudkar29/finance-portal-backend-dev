@@ -1,0 +1,2 @@
+"row","reason","name","email","phone","company","industry","companySize","jobTitle","city","state","country","language","pinCode","territory","product","budget","source","status","assignedToId","externalId","tags","note"
+2,"Email already exists.","Conflicting Lead","dupe@race.com","+919999900001","Race Co","","","","","","","","","","","","","NEW","","","",""

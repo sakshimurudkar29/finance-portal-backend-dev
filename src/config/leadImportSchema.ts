@@ -112,6 +112,8 @@ export function resolveHeaderToField(rawHeader?: string): string {
   return HEADER_ALIASES[cleaned] ?? cleaned;
 }
 
+import { CountryCode } from "libphonenumber-js";
+
 /**
  * Normalizes email using standard identity normalization and converts to lowercase.
  * Returns null for placeholders (e.g. "N/A", "none", "-") to avoid rejecting phone-only leads.
@@ -120,31 +122,13 @@ export function normalizeImportEmail(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   const s = String(val).trim();
   if (!s) return null;
-  const lower = s.toLowerCase();
-  if (
-    [
-      "n/a",
-      "na",
-      "none",
-      "nil",
-      "null",
-      "undefined",
-      "-",
-      "--",
-      "no",
-      "no email",
-      "not available",
-      "unknown",
-    ].includes(lower)
-  ) {
-    return null;
-  }
-  return idNormEmail(s) ?? s.toLowerCase();
+  return idNormEmail(s);
 }
 
 /**
- * Normalizes phone number using standard E.164 normalization, preserving valid digits.
- * Returns null for empty or placeholder strings.
+ * Cleans phone number string (stripping whitespace, hyphens, parentheses).
+ * Returns digits with '+' if originally international, or digits only.
+ * Returns null for empty, placeholder, or invalid length (< 7 or > 15).
  */
 export function normalizeImportPhone(val: unknown): string | null {
   if (val === null || val === undefined) return null;
@@ -161,6 +145,7 @@ export function normalizeImportPhone(val: unknown): string | null {
       "undefined",
       "-",
       "--",
+      "---",
       "not available",
       "unknown",
     ].includes(lower)
@@ -168,10 +153,10 @@ export function normalizeImportPhone(val: unknown): string | null {
     return null;
   }
   const digitsOnly = s.replace(/\D/g, "");
-  if (digitsOnly.length < 7) {
+  if (digitsOnly.length < 7 || digitsOnly.length > 15) {
     return null;
   }
-  return idNormPhone(s) ?? (s.startsWith("+") ? `+${digitsOnly}` : digitsOnly);
+  return s.startsWith("+") ? `+${digitsOnly}` : digitsOnly;
 }
 
 /**

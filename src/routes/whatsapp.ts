@@ -14,6 +14,7 @@ import { logger } from "../shared/logger";
 import { whatsAppAiService } from "../services/ai/whatsAppAi.service";
 import { CommunicationNotificationAdapter } from "../services/notification/adapters/communicationNotification.adapter";
 import { activityCaptureService } from "../services/activityCapture/activityCapture.service";
+import { normalizePhone } from "../utils/identityNormalization";
 // Temporarily disabled recent WhatsApp integration service imports:
 // import {
 //   extractExternalMessageId,
@@ -960,12 +961,15 @@ whatsappRouter.post("/webhook", async (req, res, next) => {
             id: true,
           },
         });
+        const normalizedPhone = normalizePhone(phoneNumber);
         const newLead = await tx.lead.create({
           data: {
             organizationId,
             name: leadName,
             phone: phoneNumber,
+            normalizedPhone,
             email: null,
+            normalizedEmail: null,
             company: null,
             source: leadSource,
             status: "NEW",
