@@ -1,3 +1,4 @@
+import { Lead } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../shared/error";
 import { assignLeadByRule } from "../assignmentEngine.service";
@@ -16,6 +17,7 @@ import {
 
 import {
   persistLeadBatch,
+  persistLeadImport,
 } from "./leadPersistence.service";
 
 import {
@@ -70,7 +72,7 @@ export interface ImportLeadFileInput {
 /**
  * Internal processing payload.
  */
-interface ProcessImportInput {
+export interface ProcessImportInput {
   context: ImportContext;
 
   file: Express.Multer.File;
@@ -194,7 +196,7 @@ function importLeadsAsync(
  * Core Import Orchestrator
  * -------------------------------------------------------
  */
-async function processImport(
+export async function processImport(
   input: ProcessImportInput
 ): Promise<void> {
   const { context, file } = input;
@@ -262,28 +264,88 @@ async function processImport(
      * ---------------------------------------
      */
     for (const batch of batches) {
-      const leads = await prisma.$transaction(
-        async (tx) => {
-          /**
-           * Persist CRM entities.
-           */
-          const leads =
-            await persistLeadBatch(
+      let batchSucceeded = false;
+      let leads: Lead[] = [];
+
+      try {
+        leads = await prisma.$transaction(
+          async (tx) => {
+            /**
+             * Persist CRM entities.
+             */
+            const persistedLeads = await persistLeadBatch(
               tx,
               context,
               batch
             );
 
-          await logLeadImportBatch(
-            tx,
-            context,
-            leads
-          );
+            await logLeadImportBatch(
+              tx,
+              context,
+              persistedLeads
+            );
 
-          return leads;
-        },
-        { timeout: 120000 }
-      );
+            return persistedLeads;
+          },
+          { timeout: 120000 }
+        );
+        batchSucceeded = true;
+      } catch (batchErr: any) {
+        const isUniqueConstraint =
+          batchErr?.code === "P2002" ||
+          batchErr?.message?.includes("Unique constraint failed") ||
+          batchErr?.message?.includes("duplicate key value");
+
+        if (!isUniqueConstraint) {
+          throw batchErr;
+        }
+
+        // Handle unique constraint conflict gracefully by isolating rows individually
+        console.warn(
+          `[Lead Import] Batch hit unique constraint conflict for job ${context.jobId}; falling back to per-row resolution.`
+        );
+
+        for (const row of batch) {
+          try {
+            const singleLead = await prisma.$transaction(
+              async (tx) => {
+                const persisted = await persistLeadImport(tx, context, row);
+                await logLeadImportBatch(tx, context, [persisted]);
+                return persisted;
+              },
+              { timeout: 15000 }
+            );
+
+            leads.push(singleLead);
+            processedRows += 1;
+            successRows += 1;
+          } catch (rowErr: any) {
+            processedRows += 1;
+            let reason = "Lead already exists.";
+            const target = rowErr?.meta?.target;
+            const targetStr = Array.isArray(target)
+              ? target.join(",")
+              : String(target || rowErr?.message || "");
+
+            if (targetStr.includes("normalizedEmail") || targetStr.includes("email")) {
+              reason = "Email already exists.";
+            } else if (targetStr.includes("normalizedPhone") || targetStr.includes("phone")) {
+              reason = "Phone already exists.";
+            }
+
+            failedRows.push({
+              row: row.csvRow,
+              reason,
+              data: row.lead as any,
+            });
+          }
+        }
+      }
+
+      if (batchSucceeded) {
+        processedRows += batch.length;
+        successRows += batch.length;
+      }
 
       for (const lead of leads) {
         // Only run automatic assignment when no assignee was explicitly provided
@@ -309,29 +371,20 @@ async function processImport(
 
       /**
        * -----------------------------------
-       * Update progress only after the
-       * transaction commits successfully.
+       * Update progress with accurate counts
        * -----------------------------------
        */
-      processedRows += batch.length;
-
-      successRows += batch.length;
-
       await updateProgress(
         context,
         {
           processedRows,
-
           successRows,
-
-          failedRows:
-            failedCount,
+          failedRows: failedRows.length,
         }
       );
     }
 
     //part 3
-
 
     /**
      * ---------------------------------------
@@ -363,13 +416,9 @@ async function processImport(
       context,
       {
         totalRows,
-
         processedRows,
-
         successRows,
-
-        failedRows: failedCount,
-
+        failedRows: failedRows.length,
         errorCsvPath,
       }
     );

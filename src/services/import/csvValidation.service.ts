@@ -8,6 +8,12 @@ import {
   normalizeImportPhone,
   normalizeImportStatus,
 } from "../../config/leadImportSchema";
+import {
+  resolveOrganizationCountryCode,
+  normalizeEmail,
+  normalizePhone,
+} from "../../utils/identityNormalization";
+import { CountryCode } from "libphonenumber-js";
 import { extractLeadsFromUnstructuredFile } from "./aiExtraction.service";
 import { createLeadSchema } from "../../validators/lead.validator";
 import {
@@ -80,6 +86,7 @@ interface ValidationContext {
   existingPhones: Set<string>;
   csvEmails: Set<string>;
   csvPhones: Set<string>;
+  orgCountry: CountryCode;
 }
 
 /**
@@ -89,19 +96,32 @@ async function buildValidationContext(
   organizationId: string,
   rows: NormalizedLeadRow[]
 ): Promise<ValidationContext> {
+  let orgCountry: CountryCode = "IN";
+  try {
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { country: true },
+    });
+    orgCountry = resolveOrganizationCountryCode(org?.country);
+  } catch {
+    // If organization lookup fails, fallback to default 'IN'
+  }
+
   const rawEmails = rows
     .map((row) => row.email)
     .filter((value): value is string => Boolean(value));
 
-  const normalizedEmails = rawEmails.map((e) => e.toLowerCase());
+  const normalizedEmails = rawEmails
+    .map((e) => normalizeEmail(e) ?? e.toLowerCase().trim())
+    .filter((value): value is string => Boolean(value));
 
   const rawPhones = rows
     .map((row) => row.phone)
     .filter((value): value is string => Boolean(value));
 
-  const normalizedPhones = rawPhones.map(
-    (p) => normalizeImportPhone(p) ?? p
-  );
+  const normalizedPhones = rawPhones
+    .map((p) => normalizePhone(p, orgCountry) ?? normalizeImportPhone(p) ?? p.trim())
+    .filter((value): value is string => Boolean(value));
 
   // Search using both variations to ensure matches across un-migrated or mixed case DB records
   const emailSearchList = Array.from(new Set([...rawEmails, ...normalizedEmails]));
@@ -110,9 +130,11 @@ async function buildValidationContext(
   const orConditions: any[] = [];
   if (emailSearchList.length > 0) {
     orConditions.push({ email: { in: emailSearchList } });
+    orConditions.push({ normalizedEmail: { in: emailSearchList } });
   }
   if (phoneSearchList.length > 0) {
     orConditions.push({ phone: { in: phoneSearchList } });
+    orConditions.push({ normalizedPhone: { in: phoneSearchList } });
   }
 
   const [users, leads] = await Promise.all([
@@ -129,6 +151,8 @@ async function buildValidationContext(
           select: {
             email: true,
             phone: true,
+            normalizedEmail: true,
+            normalizedPhone: true,
           },
         })
       : Promise.resolve([]),
@@ -137,14 +161,24 @@ async function buildValidationContext(
   const existingEmails = new Set<string>();
   const existingPhones = new Set<string>();
 
-  for (const lead of leads) {
+  for (const lead of (leads as any[])) {
     if (lead.email) {
       existingEmails.add(lead.email.toLowerCase().trim());
+      const ne = normalizeEmail(lead.email);
+      if (ne) existingEmails.add(ne);
+    }
+    if (lead.normalizedEmail) {
+      existingEmails.add(lead.normalizedEmail.toLowerCase().trim());
     }
     if (lead.phone) {
-      const np = normalizeImportPhone(lead.phone) ?? lead.phone.trim();
-      existingPhones.add(np);
       existingPhones.add(lead.phone.trim());
+      const np = normalizePhone(lead.phone, orgCountry) ?? normalizeImportPhone(lead.phone);
+      if (np) existingPhones.add(np);
+    }
+    if (lead.normalizedPhone) {
+      existingPhones.add(lead.normalizedPhone.trim());
+      const np = normalizePhone(lead.normalizedPhone, orgCountry);
+      if (np) existingPhones.add(np);
     }
   }
 
@@ -154,6 +188,7 @@ async function buildValidationContext(
     existingPhones,
     csvEmails: new Set<string>(),
     csvPhones: new Set<string>(),
+    orgCountry,
   };
 }
 
@@ -168,13 +203,16 @@ function validateDuplicateEmail(
     return null;
   }
 
-  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedEmail = normalizeEmail(email) ?? email.toLowerCase().trim();
+  if (!normalizedEmail) {
+    return null;
+  }
 
   if (context.csvEmails.has(normalizedEmail)) {
     return "Duplicate email found in spreadsheet.";
   }
 
-  if (context.existingEmails.has(normalizedEmail)) {
+  if (context.existingEmails.has(normalizedEmail) || context.existingEmails.has(email.toLowerCase().trim())) {
     return "Email already exists.";
   }
 
@@ -193,7 +231,14 @@ function validateDuplicatePhone(
     return null;
   }
 
-  const normalizedPhone = normalizeImportPhone(phone) ?? phone.trim();
+  const normalizedPhone =
+    normalizePhone(phone, context.orgCountry) ??
+    normalizeImportPhone(phone) ??
+    phone.trim();
+
+  if (!normalizedPhone) {
+    return null;
+  }
 
   if (context.csvPhones.has(normalizedPhone)) {
     return "Duplicate phone found in spreadsheet.";
@@ -305,11 +350,20 @@ export async function validateRows(
       continue;
     }
 
+    const normEmailVal = normalizedRow.email
+      ? (normalizeEmail(normalizedRow.email) ?? normalizedRow.email.toLowerCase().trim())
+      : null;
+    const normPhoneVal = normalizedRow.phone
+      ? (normalizePhone(normalizedRow.phone, context.orgCountry) ?? normalizeImportPhone(normalizedRow.phone) ?? normalizedRow.phone.trim())
+      : null;
+
     // Valid lead domain entity preserving all central schema fields
     const lead: LeadImportData = {
       name: normalizedRow.name!,
       email: normalizedRow.email ? normalizedRow.email.toLowerCase().trim() : null,
+      normalizedEmail: normEmailVal,
       phone: normalizedRow.phone ?? null,
+      normalizedPhone: normPhoneVal,
       company: normalizedRow.company ?? null,
       industry: normalizedRow.industry ?? null,
       companySize: normalizedRow.companySize ?? null,

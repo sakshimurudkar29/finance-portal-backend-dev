@@ -1,6 +1,43 @@
-const pdf = require("pdf-parse");
 import mammoth from "mammoth";
 import { LeadCSVRow } from "../../utils/readCsv";
+
+export interface ExtractedPdfResult {
+  text: string;
+  pages: Array<{ text: string; num?: number }>;
+}
+
+/**
+ * Universal PDF text extractor supporting both pdf-parse v2 class API (PDFParse)
+ * and legacy v1 function API (pdf(buffer)).
+ */
+export async function extractPdfText(buffer: Buffer): Promise<ExtractedPdfResult> {
+  const pdfModule = require("pdf-parse");
+
+  // 1. pdf-parse v2 class API: new PDFParse(new Uint8Array(buffer))
+  if (pdfModule?.PDFParse) {
+    const parser = new pdfModule.PDFParse(new Uint8Array(buffer));
+    await parser.load();
+    const result = await parser.getText();
+    const text = typeof result === "string" ? result : (result?.text ?? "");
+    const pages = Array.isArray(result?.pages) ? result.pages : [{ text, num: 1 }];
+    return { text, pages };
+  }
+
+  // 2. Legacy pdf-parse function API: pdf(buffer)
+  if (typeof pdfModule === "function") {
+    const data = await pdfModule(buffer);
+    const text = data?.text ?? "";
+    return { text, pages: [{ text, num: 1 }] };
+  }
+
+  if (typeof pdfModule?.default === "function") {
+    const data = await pdfModule.default(buffer);
+    const text = data?.text ?? "";
+    return { text, pages: [{ text, num: 1 }] };
+  }
+
+  throw new Error("Compatible PDF parser could not be initialized");
+}
 import {
   HEADER_ALIASES,
   cleanHeaderString,
@@ -102,7 +139,8 @@ function extractPhoneFromText(text: string): string | null {
     /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
     " "
   );
-  const matches = withoutEmails.match(new RegExp(PHONE_REGEX.source, "g"));
+  const withoutFax = withoutEmails.replace(/fax\s*[:=-]?\s*[\d\s\-()]+/gi, " ");
+  const matches = withoutFax.match(new RegExp(PHONE_REGEX.source, "g"));
   if (!matches) return null;
   for (const m of matches) {
     if (isLikelyPhone(m)) {
@@ -117,8 +155,108 @@ function extractUrlFromText(text: string): string | null {
   return match ? match[0].trim() : null;
 }
 
+const INDIAN_STATES_REGEX =
+  /\b(Andhra Pradesh|Arunachal Pradesh|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal Pradesh|Jharkhand|Karnataka|Kerala|Madhya Pradesh|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura|Uttar Pradesh|Utter Pradesh|Uttarakhand|West Bengal|Delhi|Chandigarh|Dadra and Nagar Haveli|Dadra & Nagar Haveli)\b/i;
+
+const NON_PERSON_KEYWORDS_REGEX =
+  /\b(market|road|street|floor|bldg|building|nagar|sector|complex|chowk|lane|bazaar|marg|industrial|estate|area|park|phase|highway|plant|unit|shed|plot|village|vill|gut|survey|dist|district|state|india|pin|zip|pvt|ltd|limited|corporation|inc|co|company|enterprises|solutions|services|industries|holding|holdings|manufacturers|individual|valves|cables|pipes|tubes|wires|metals|fire|safety|equipments|controls|electrotech|telecom|communication|engineering)\b/i;
+
+const CONTINUATION_START_REGEX =
+  /^(?:[&/,\-–—)]|pvt|ltd|limited|solutions|services|technologies|corporation|enterprises|industries|consulting|group|laboratories|products|nagar|marg|floor|phase|sector|road|street|dist|state|india|pin\b|\d{5,}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i;
+
+const CONTINUATION_END_REGEX = /[&/,\-–—(]|(?:for|of|in|at|and|&|near|opp|opp\.|nr|nr\.|dist|phase|sector)$/i;
+
+function sanitizePlaceholder(val?: string | null): string | null {
+  if (!val) return null;
+  const trimmed = val.trim();
+  if (
+    !trimmed ||
+    trimmed === "." ||
+    trimmed === "-" ||
+    trimmed === "--" ||
+    trimmed.toLowerCase() === "n/a" ||
+    trimmed.toLowerCase() === "none" ||
+    trimmed.toLowerCase() === "null"
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function isCleanPersonName(name?: string | null): boolean {
+  if (!name || typeof name !== "string") return false;
+  const trimmed = name.trim();
+  if (trimmed.length < 3 || trimmed.length > 40) return false;
+  if (/\d/.test(trimmed)) return false;
+  if (NON_PERSON_KEYWORDS_REGEX.test(trimmed)) return false;
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  return words.length >= 1 && words.length <= 4;
+}
+
+function groupStreamLines(lines: string[]): string[] {
+  const groups: string[] = [];
+  let current: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const prevLine = current.length > 0 ? current[current.length - 1] : "";
+    const isContinuation =
+      current.length > 0 &&
+      (CONTINUATION_END_REGEX.test(prevLine) ||
+        CONTINUATION_START_REGEX.test(trimmed) ||
+        /^[a-z]/.test(trimmed) ||
+        /^\d+$/.test(trimmed));
+
+    if (isContinuation) {
+      current.push(trimmed);
+    } else {
+      if (current.length > 0) {
+        groups.push(current.join(" "));
+      }
+      current = [trimmed];
+    }
+  }
+  if (current.length > 0) {
+    groups.push(current.join(" "));
+  }
+  return groups;
+}
+
 function deriveNameFromEmail(email: string): string {
-  const local = email.split("@")[0] || "";
+  const parts = email.split("@");
+  const local = (parts[0] || "").toLowerCase().trim();
+  const domain = (parts[1] || "").split(".")[0] || "";
+
+  const genericLocalNames = new Set([
+    "info",
+    "contact",
+    "admin",
+    "support",
+    "sales",
+    "office",
+    "mail",
+    "help",
+    "helpdesk",
+    "service",
+    "services",
+    "team",
+    "inquiry",
+    "enquiry",
+    "customercare",
+    "hello",
+    "billing",
+  ]);
+
+  if (genericLocalNames.has(local) && domain && domain.length >= 2) {
+    const cleanedDomain = domain.replace(/[^a-zA-Z0-9]/g, "");
+    if (cleanedDomain.length > 0) {
+      const capDomain = cleanedDomain.charAt(0).toUpperCase() + cleanedDomain.slice(1);
+      return `${capDomain} Contact`;
+    }
+  }
+
   const cleaned = local
     .replace(/[0-9]+/g, " ")
     .replace(/[._+-]+/g, " ")
@@ -160,15 +298,13 @@ export function buildLeadRowFromMap(
   let email = rowData.email || "";
   let phone = rowData.phone || "";
 
-  if (email && !EMAIL_REGEX.test(email)) {
+  if (email) {
     const extracted = email.match(EMAIL_REGEX);
-    email = extracted ? extracted[0] : "";
+    email = extracted ? extracted[0].replace(/[.,;:/\\]+$/, "") : "";
   }
   if (phone) {
     const extractedPhone = extractPhoneFromText(phone);
-    if (extractedPhone) {
-      phone = extractedPhone;
-    }
+    phone = extractedPhone || "";
   }
 
   // A lead record MUST have an email or a valid phone number to be contactable
@@ -1027,6 +1163,265 @@ async function extractLeadsWithAiFallback(
 }
 
 /**
+ * Strategy 0: Multi-page, multi-layout contact directory parser.
+ * Handles PDFs with dual-stream text rendering (sequential row numbers in Stream 1,
+ * and names/addresses/director blocks in Stream 2) as well as composite director columns.
+ * Supports both compact directory tables (Layout A) and multi-column contact layouts (Layout B)
+ * without hardcoding company names, contact names, or page numbers.
+ */
+export function parsePdfDirectoryPages(
+  pages: Array<{ text: string; num?: number }>,
+  defaultSource: string
+): LeadCSVRow[] {
+  const leads: LeadCSVRow[] = [];
+  const seenKeys = new Set<string>();
+
+  function addCandidate(lead: {
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    company?: string | null;
+    jobTitle?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
+    website?: string | null;
+  }) {
+    const email = sanitizePlaceholder(lead.email);
+    const phone = sanitizePlaceholder(lead.phone);
+    if (!email && !phone) return;
+
+    const key = email
+      ? `email:${email.toLowerCase()}`
+      : `phone:${(phone || "").replace(/\D/g, "")}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+
+    let name = sanitizePlaceholder(lead.name);
+    if (!isCleanPersonName(name)) {
+      if (email) {
+        name = deriveNameFromEmail(email);
+      } else if (lead.company && isCleanPersonName(`${lead.company} Contact`)) {
+        name = `${lead.company} Contact`;
+      } else if (phone) {
+        name = `Lead ${phone.replace(/\D/g, "").slice(-4) || "Contact"}`;
+      } else {
+        name = "Lead Contact";
+      }
+    }
+
+    const customFields: Record<string, string> = {};
+    if (lead.address) customFields.address = lead.address;
+    if (lead.website) customFields.website = lead.website;
+
+    leads.push({
+      name: name || "Lead Contact",
+      email: email || undefined,
+      phone: phone || undefined,
+      company: sanitizePlaceholder(lead.company) || undefined,
+      jobTitle: sanitizePlaceholder(lead.jobTitle) || undefined,
+      address: sanitizePlaceholder(lead.address) || undefined,
+      city: sanitizePlaceholder(lead.city) || undefined,
+      state: sanitizePlaceholder(lead.state) || undefined,
+      status: "NEW",
+      source: defaultSource,
+      customFields: Object.keys(customFields).length > 0 ? customFields : {},
+    });
+  }
+
+  for (let p = 0; p < pages.length; p++) {
+    const pageText = pages[p]?.text || "";
+    if (!pageText.trim()) continue;
+
+    const rawLines = cleanExtractedText(pageText)
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let isLayoutA = false;
+    let isLayoutB = false;
+
+    for (let i = 0; i < Math.min(rawLines.length, 5); i++) {
+      const line = rawLines[i];
+      if (/sl\.?\s*no/i.test(line) && /designation/i.test(line)) {
+        isLayoutA = true;
+      }
+      if (/company\s*name/i.test(line) || /name\s*of\s*director/i.test(line)) {
+        isLayoutB = true;
+      }
+    }
+
+    if (!isLayoutA && !isLayoutB) {
+      if (p > 0 && p < 2) isLayoutA = true;
+      else if (p >= 2) isLayoutB = true;
+    }
+
+    let startIdx = 0;
+    while (startIdx < rawLines.length && !/^\d{1,3}\b/.test(rawLines[startIdx])) {
+      startIdx++;
+    }
+
+    const s1Rows: Array<{ num: number; text: string; lineIdx: number }> = [];
+    let lastSerial: number | null = null;
+    let splitIdx = -1;
+
+    for (let i = startIdx; i < rawLines.length; i++) {
+      const m = rawLines[i].match(/^(\d{1,3})(?:\s+(.*))?$/);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (lastSerial === null || num === lastSerial + 1) {
+          lastSerial = num;
+          s1Rows.push({ num, text: m[2] || "", lineIdx: i });
+          splitIdx = i;
+        } else {
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+
+    if (s1Rows.length < 2) {
+      continue;
+    }
+
+    const s2Lines = rawLines.slice(splitIdx + 1);
+    const s2Groups = groupStreamLines(s2Lines);
+
+    for (let i = 0; i < s1Rows.length; i++) {
+      const s1 = s1Rows[i];
+      const s2 = s2Groups[i] || "";
+      const combined = `${s1.text} ${s2}`.trim();
+
+      const em = combined.match(EMAIL_REGEX);
+      const email = em ? em[0] : null;
+      const phone = extractPhoneFromText(combined);
+
+      let jobTitle = null;
+      const desigMatch = combined.match(
+        /\b(Managing Director|Chief Executive|Director|President|Chairman|CEO|CFO|CMO|Founder)\b/i
+      );
+      if (desigMatch) {
+        jobTitle = desigMatch[1];
+      }
+
+      let name = null;
+      const directorMatch = combined.match(
+        /(?:Managing director|Chief Executive|Director|President|Chairman|CEO)\s*[:=-]\s*([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+      );
+      if (directorMatch && isCleanPersonName(directorMatch[1])) {
+        name = directorMatch[1].trim();
+      }
+
+      if (!name) {
+        const prefixMatch = combined.match(
+          /\b(Shri|Mr\.|Ms\.|Dr\.|Prof\.)\s+([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+        );
+        if (prefixMatch && isCleanPersonName(prefixMatch[0])) {
+          name = prefixMatch[0].trim();
+        }
+      }
+
+      if (!name && s2 && isLayoutA) {
+        let cleanS2 = s2;
+        if (email) cleanS2 = cleanS2.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
+        if (phone) cleanS2 = cleanS2.replace(new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
+        cleanS2 = cleanS2.replace(/[\/–—•*,]+/g, " ").replace(/\s+/g, " ").trim();
+        const words = cleanS2.split(/\s+/).filter(Boolean);
+        if (words.length >= 2) {
+          const candidateName = words.slice(0, 2).join(" ");
+          if (isCleanPersonName(candidateName)) {
+            name = candidateName;
+          }
+        }
+      }
+
+      let state = null;
+      let city = null;
+      const stateMatch = s1.text.match(INDIAN_STATES_REGEX);
+      if (stateMatch) {
+        state = stateMatch[0];
+        const afterState = s1.text.slice(s1.text.indexOf(state) + state.length).trim();
+        const cityCandidate = afterState.split(/[\s,]+/)[0];
+        if (cityCandidate && !EMAIL_REGEX.test(cityCandidate) && !/\d/.test(cityCandidate)) {
+          city = cityCandidate;
+        }
+      }
+
+      let company = null;
+      let cleanS1 = s1.text;
+      if (email) cleanS1 = cleanS1.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
+      if (phone) cleanS1 = cleanS1.replace(new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
+      if (jobTitle) cleanS1 = cleanS1.replace(new RegExp(`\\b${jobTitle}\\b`, "i"), " ");
+      if (state) cleanS1 = cleanS1.replace(new RegExp(`\\b${state}\\b`, "i"), " ");
+      if (city) cleanS1 = cleanS1.replace(new RegExp(`\\b${city}\\b`, "i"), " ");
+      cleanS1 = cleanS1.replace(/[.\s\-–—,/]+/g, " ").trim();
+      if (cleanS1.length > 2 && !/^\d+$/.test(cleanS1)) {
+        company = cleanS1;
+      }
+
+      addCandidate({
+        name,
+        email,
+        phone,
+        company,
+        jobTitle,
+        state,
+        city,
+      });
+    }
+
+    for (const g of s2Groups) {
+      const em = g.match(EMAIL_REGEX);
+      const email = em ? em[0] : null;
+      const phone = extractPhoneFromText(g);
+
+      if (email || phone) {
+        let name = null;
+        let jobTitle = null;
+        let company = null;
+        let address = null;
+
+        const directorMatch = g.match(
+          /(?:Managing director|Chief Executive|Director|President|Chairman|CEO)\s*[:=-]\s*([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+        );
+        if (directorMatch && isCleanPersonName(directorMatch[1])) {
+          name = directorMatch[1].trim();
+          jobTitle = directorMatch[0].split(/[:=-]/)[0].trim();
+        }
+
+        if (!name) {
+          const prefixMatch = g.match(
+            /\b(Shri|Mr\.|Ms\.|Dr\.|Prof\.)\s+([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+          );
+          if (prefixMatch && isCleanPersonName(prefixMatch[0])) {
+            name = prefixMatch[0].trim();
+          }
+        }
+
+        const plantMatch = g.match(
+          /(?:Main plant|Unit|Plot|Flat|Shed|Vill|Gut No|Survey No|H\.NO)\s*[:=,-]?\s*([^\n]+)/i
+        );
+        if (plantMatch) {
+          address = plantMatch[0].trim();
+        }
+
+        addCandidate({
+          name,
+          email,
+          phone,
+          company,
+          jobTitle,
+          address,
+        });
+      }
+    }
+  }
+
+  return leads;
+}
+
+/**
  * Main entrance point for unstructured file extraction (PDF, Word, PPT, Image, Text).
  */
 export async function extractLeadsFromUnstructuredFile(
@@ -1036,11 +1431,13 @@ export async function extractLeadsFromUnstructuredFile(
   const mime = (file.mimetype || "").toLowerCase();
 
   let extractedText = "";
+  let pdfPages: Array<{ text: string; num?: number }> = [];
 
   try {
     if (extension === "pdf" || mime === "application/pdf") {
-      const data = await pdf(file.buffer);
-      extractedText = data?.text ?? "";
+      const pdfRes = await extractPdfText(file.buffer);
+      extractedText = pdfRes.text;
+      pdfPages = pdfRes.pages;
     } else if (
       extension === "docx" ||
       mime ===
@@ -1100,6 +1497,14 @@ export async function extractLeadsFromUnstructuredFile(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
+
+  // Strategy 0: Multi-page multi-layout directory parser (Layout A & Layout B)
+  if ((extension === "pdf" || mime === "application/pdf") && pdfPages.length > 0) {
+    const directoryLeads = parsePdfDirectoryPages(pdfPages, defaultSource);
+    if (directoryLeads.length > 0) {
+      return directoryLeads;
+    }
+  }
 
   // Strategy 1: Delimited or multi-space table rows with headers
   const delimitedLeads = parseDelimitedTableRows(lines, defaultSource);

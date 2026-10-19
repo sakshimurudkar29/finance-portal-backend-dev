@@ -18,6 +18,7 @@ import { notifyLeadAssigned, notifyLeadConverted } from "../services/notificatio
 import { extractAndPersistRisksBackground, extractAndPersistRisks, getSavedRisks } from "../services/ai/riskPersistence.service";
 import { extractAndPersistTimeline, getSavedTimeline } from "../services/ai/timelinePersistence.service";
 import { createLeadSchema } from "../validators/lead.validator";
+import { resolveOrganizationCountryCode, normalizeEmail, normalizePhone } from "../utils/identityNormalization";
 import { DomainEventService } from "../services/domainEvent.service";
 import { logger } from "../shared/logger";
 import { ingestNotificationEvent } from "../services/notification/eventIngestion.service";
@@ -340,27 +341,40 @@ leadsRouter.post("/ingest/webhook", async (req, res, next) => {
       });
     }
 
-    // Insert new lead
-    const newLead = await prisma.lead.create({
-      data: {
-        organizationId: organizationId,
-        externalId: `${organizationId}_${idempotencyKey}`,
-        source: source,
-        name: payload.name,
-        email: payload.email,
-        phone: payload.phone,
-        company: payload.company,
-        // Any other payload fields can be mapped here if needed.
-        // For audit metadata, could store in a json field, but Lead schema might not have it.
-        // We will just store the basic fields.
-      },
-    });
+    // Normalize identities
+    const normalizedEmail = normalizeEmail(payload.email);
+    const normalizedPhone = normalizePhone(payload.phone);
 
-    return res.status(201).json({
-      status: "success",
-      message: "Lead created successfully",
-      data: newLead,
-    });
+    try {
+      // Insert new lead
+      const newLead = await prisma.lead.create({
+        data: {
+          organizationId: organizationId,
+          externalId: `${organizationId}_${idempotencyKey}`,
+          source: source,
+          name: payload.name,
+          email: payload.email,
+          normalizedEmail,
+          phone: payload.phone,
+          normalizedPhone,
+          company: payload.company,
+        },
+      });
+
+      return res.status(201).json({
+        status: "success",
+        message: "Lead created successfully",
+        data: newLead,
+      });
+    } catch (createErr: any) {
+      if (createErr?.code === "P2002") {
+        return res.status(200).json({
+          status: "success",
+          message: "Lead already exists (concurrent idempotency caught)",
+        });
+      }
+      throw createErr;
+    }
   } catch (err) {
     if (err instanceof z.ZodError) {
       return next(new AppError(ErrorCode.VALIDATION_ERROR, err.errors[0].message, 400, err.errors));
@@ -730,13 +744,47 @@ leadsRouter.post("/create-leads",
         if (!exists) return next(AppError.badRequest("Assignee does not belong to this organization."));
       }
 
+      const org = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { country: true },
+      }).catch(() => null);
+      const orgCountry = resolveOrganizationCountryCode(org?.country);
+
+      const normalizedEmail = normalizeEmail(input.email);
+      const normalizedPhone = normalizePhone(input.phone, orgCountry);
+
       const created = await prisma.$transaction(async (tx) => {
+        // Pre-check for duplicate identity in organization
+        if (normalizedEmail || normalizedPhone) {
+          const existing = await tx.lead.findFirst({
+            where: {
+              organizationId,
+              OR: [
+                ...(normalizedEmail ? [{ normalizedEmail }] : []),
+                ...(normalizedPhone ? [{ normalizedPhone }] : []),
+              ],
+            },
+            select: { normalizedEmail: true, normalizedPhone: true },
+          });
+
+          if (existing) {
+            if (normalizedEmail && existing.normalizedEmail === normalizedEmail) {
+              throw AppError.conflict("A lead with this email address already exists in this organization.");
+            }
+            if (normalizedPhone && existing.normalizedPhone === normalizedPhone) {
+              throw AppError.conflict("A lead with this phone number already exists in this organization.");
+            }
+          }
+        }
+
         const lead = await tx.lead.create({
           data: {
             organizationId,
             name: input.name,
             phone: input.phone ?? null,
+            normalizedPhone,
             email: input.email ?? null,
+            normalizedEmail,
             company: input.company ?? null,
             industry: input.industry ?? null,
             companySize: input.companySize ?? null,
@@ -887,7 +935,18 @@ leadsRouter.post("/create-leads",
       }
 
       return res.status(201).json(created);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "P2002" || err?.message?.includes("Unique constraint failed") || err?.message?.includes("duplicate key value")) {
+        const target = err?.meta?.target;
+        const targetStr = Array.isArray(target) ? target.join(",") : String(target || err?.message || "");
+        if (targetStr.includes("normalizedEmail") || targetStr.includes("email")) {
+          return next(AppError.conflict("A lead with this email address already exists in this organization."));
+        }
+        if (targetStr.includes("normalizedPhone") || targetStr.includes("phone")) {
+          return next(AppError.conflict("A lead with this phone number already exists in this organization."));
+        }
+        return next(AppError.conflict("A lead with this email or phone number already exists in this organization."));
+      }
       return next(err);
     }
   })
