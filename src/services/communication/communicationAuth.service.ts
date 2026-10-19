@@ -3,7 +3,9 @@ import { prisma } from "../../lib/prisma";
 import { AuthPayload } from "../../middleware/auth";
 import { AppError } from "../../shared/error";
 
-export type CommunicationUser = Pick<AuthPayload, "userId" | "organizationId">;
+export type CommunicationUser = Pick<AuthPayload, "userId" | "organizationId"> & {
+  role?: AuthPayload["role"];
+};
 
 export interface CommunicationMessageResource {
   organizationId: string;
@@ -52,6 +54,10 @@ class CommunicationAuthService {
 
     if (options.requireWritable && channel.archivedAt) {
       throw AppError.forbidden("Channel is archived.");
+    }
+
+    if (options.requireWritable && channel.isReadOnly) {
+      throw AppError.forbidden("Channel is read-only.");
     }
 
     return channel;

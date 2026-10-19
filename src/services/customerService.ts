@@ -1063,7 +1063,7 @@ export class CustomerService {
         : [];
 
     const nameMap = new Map(
-      relatedCustomers.map((c) => [c.id, c.name || c.email || c.id])
+      (relatedCustomers || []).map((c) => [c.id, c.name || c.email || c.id])
     );
 
     return audits.map((a) => ({

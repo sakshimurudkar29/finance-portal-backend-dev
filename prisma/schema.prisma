@@ -103,6 +103,21 @@ enum CommunicationChannelVisibility {
   PRIVATE
 }
 
+enum MessageVisibility {
+  INTERNAL
+  CLIENT_VISIBLE
+}
+
+enum ChannelAudience {
+  INTERNAL
+  CLIENT_SHARED
+}
+
+enum MemberRestriction {
+  NONE
+  READ_ONLY
+}
+
 enum CommunicationMemberRole {
   OWNER
   ADMIN
@@ -123,6 +138,17 @@ enum MentionType {
   USER
   CHANNEL
   HERE
+}
+
+enum MessageLinkTargetType {
+  TASK
+  LEAD
+  DEAL
+  CONTACT
+  COMPANY
+  MEETING
+  PROJECT
+  DOCUMENT
 }
 
 enum ActivityEntityType {
@@ -308,6 +334,7 @@ model Organization {
   conversationMembers         ConversationMember[]
   messageReactions            MessageReaction[]
   messageMentions             MessageMention[]
+  messageLinks                MessageLink[]
   messageAttachments          MessageAttachment[]
   messageReadStates           MessageReadState[]
   pinnedMessages              PinnedMessage[]
@@ -456,6 +483,21 @@ model RefreshToken {
   @@index([expiresAt])
 }
 
+model OtpToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String
+  type      String   @default("PASSWORD_RESET")
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+
 model User {
   id           String  @id @default(cuid())
   email        String  @unique
@@ -473,6 +515,7 @@ model User {
   isActive                       Boolean                   @default(true)
   isSuspended                    Boolean                   @default(false)
   isOffline                      Boolean                   @default(false)
+  isEmailVerified                Boolean                   @default(false)
   createdAt                      DateTime                  @default(now())
   updatedAt                      DateTime                  @updatedAt
   roleId                         String
@@ -498,16 +541,19 @@ model User {
   memberships                    OrganizationMembership[]
   dashboardLayouts               DashboardLayout[]
   projectMemberships             ProjectMember[]
-    sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
+  sentTeamMessages               TeamMessage[]             @relation("TeamMessageSender")
   receivedTeamMessages           TeamMessage[]             @relation("TeamMessageReceiver")
   teamMessageReactions           TeamMessageReaction[]
   createdChannels                Channel[]                 @relation("ChannelCreatedBy")
+  archivedChannels Channel[] @relation("ChannelArchivedBy")
   channelMembers                 ChannelMember[]
   createdConversations           Conversation[]            @relation("ConversationCreatedBy")
   conversationMembers            ConversationMember[]
   sentMessages                   Message[]                 @relation("MessageSender")
+  deletedMessages Message[] @relation("MessageDeletedBy")
   messageReactions               MessageReaction[]
   messageMentions                MessageMention[]
+  createdMessageLinks            MessageLink[]              @relation("MessageLinkCreatedBy")
   uploadedMessageAttachments     MessageAttachment[]      @relation("MessageAttachmentUploadedBy")
   messageReadStates              MessageReadState[]
   pinnedMessages                 PinnedMessage[]
@@ -544,21 +590,22 @@ model User {
   overriddenLeadQualifications   LeadQualification[]       @relation("LeadQualificationOverrides")
 
   // ── Workspace MVP & Agent Registry ──
-  createdWorkspacePages         WorkspacePage[]        @relation("WorkspacePageCreatedBy")
-  workspaceComments             WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
-  createdAgents                 Agent[]                @relation("CreatedAgents")
-  createdAgentVersions          AgentVersion[]         @relation("CreatedAgentVersions")
-  pageRevisions                 PageRevision[]         @relation("PageRevisionEditedBy")
-  pagePermissions               PagePermission[]       @relation("PagePermissionUser")
-  pageAnalytics                 PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
-  requestedApprovals            AgentApprovalRequest[] @relation("RequestedApprovals")
-  decidedApprovals              AgentApprovalRequest[] @relation("DecidedApprovals")
-  initiatedExecutions           AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
-  agentMemories                 AgentMemory[]          @relation("UserAgentMemories")
-  attachmentsCreated            Attachment[]           @relation("AttachmentCreatedBy")
+  createdWorkspacePages WorkspacePage[]        @relation("WorkspacePageCreatedBy")
+  workspaceComments     WorkspaceComment[]     @relation("WorkspaceCommentAuthor")
+  createdAgents         Agent[]                @relation("CreatedAgents")
+  createdAgentVersions  AgentVersion[]         @relation("CreatedAgentVersions")
+  pageRevisions         PageRevision[]         @relation("PageRevisionEditedBy")
+  pagePermissions       PagePermission[]       @relation("PagePermissionUser")
+  pageAnalytics         PageAnalyticsEvent[]   @relation("PageAnalyticsUser")
+  requestedApprovals    AgentApprovalRequest[] @relation("RequestedApprovals")
+  decidedApprovals      AgentApprovalRequest[] @relation("DecidedApprovals")
+  initiatedExecutions   AgentExecutionLedger[] @relation("InitiatedAgentExecutions")
+  agentMemories         AgentMemory[]          @relation("UserAgentMemories")
+  attachmentsCreated    Attachment[]           @relation("AttachmentCreatedBy")
+  dealSharedOwners      DealSharedOwner[]
+  decidedNbaProposals   DealNbaProposal[]
+  otpTokens             OtpToken[]
   reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
-  dealSharedOwners              DealSharedOwner[]
-  decidedNbaProposals           DealNbaProposal[]
 
   @@index([organizationId])
 }
@@ -1970,8 +2017,10 @@ model Client {
 
   contacts  Contact[]
   projects  Project[]
-  invoices  Invoice[]
+  invoices  Invoice[] 
   documents FileUpload[]
+
+  sharedChannels Channel[] @relation("ClientSharedChannels")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2474,6 +2523,17 @@ model Channel {
   messages       Message[]
   readStates     MessageReadState[]
   pinnedMessages PinnedMessage[]
+  audience           ChannelAudience @default(INTERNAL)
+  clientId           String?
+  archivedById       String?
+  isReadOnly         Boolean         @default(false)
+  ownerTransferredAt DateTime?
+
+  client     Client? @relation("ClientSharedChannels", fields: [clientId], references: [id], onDelete: SetNull)
+  archivedBy User?   @relation("ChannelArchivedBy", fields: [archivedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, audience])
+  @@index([clientId])
 
   @@unique([organizationId, slug])
   @@index([organizationId, visibility])
@@ -2489,6 +2549,13 @@ model ChannelMember {
   role           CommunicationMemberRole @default(MEMBER)
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
+  
+  mutedAt         DateTime?
+  restriction     MemberRestriction @default(NONE)
+  restrictedUntil DateTime?
+
+  @@index([organizationId, restriction])
+  @@index([organizationId, mutedAt, restrictedUntil])
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   channel      Channel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -2560,9 +2627,19 @@ model Message {
   replies        Message[]           @relation("MessageThread")
   reactions      MessageReaction[]
   mentions       MessageMention[]
+  links          MessageLink[]
   attachments    MessageAttachment[]
   pinnedMessages PinnedMessage[]
   savedMessages  SavedMessage[]
+
+  visibility  MessageVisibility @default(INTERNAL)
+  deletedById String?
+  purgedAt    DateTime?
+
+  deletedBy User? @relation("MessageDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, visibility])
+  @@index([organizationId, deletedAt, purgedAt])
 
   @@index([organizationId, channelId, createdAt, id])
   @@index([organizationId, conversationId, createdAt, id])
@@ -2603,6 +2680,24 @@ model MessageMention {
   @@unique([messageId, userId, mentionType])
   @@index([organizationId, messageId])
   @@index([organizationId, userId])
+}
+
+model MessageLink {
+  id             String                @id @default(cuid())
+  organizationId String
+  messageId      String
+  targetType     MessageLinkTargetType
+  targetId       String
+  createdById    String
+  createdAt      DateTime              @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message      Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("MessageLinkCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([messageId, targetType, targetId])
+  @@index([organizationId, targetType, targetId])
+  @@index([messageId])
 }
 
 model MessageAttachment {

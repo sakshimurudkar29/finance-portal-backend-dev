@@ -7,6 +7,7 @@ import {
   addMember,
   createChannel,
   deleteChannel,
+  restoreChannel,
   getChannel,
   listChannels,
   listMembers,
@@ -25,6 +26,25 @@ import {
   addConversationMember,
   updateConversationMember,
   removeConversationMember,
+  listCommunicationReplies,
+  sendCommunicationReply,
+  addCommunicationReaction,
+  removeCommunicationReaction,
+  markChannelRead,
+  markConversationRead,
+  getUnreadCommunicationCounts,
+  pinCommunicationMessage,
+  unpinCommunicationMessage,
+  listChannelPins,
+  listConversationPins,
+  saveCommunicationMessage,
+  unsaveCommunicationMessage,
+  listSavedCommunicationMessages,
+  searchCommunicationMessages,
+  createCommunicationMessageLink,
+  listCommunicationMessageLinks,
+  deleteCommunicationMessageLink,
+  listCommunicationTargetLinks,
 } from "../controllers/communication.controller";
 
 export const communicationRouter = Router();
@@ -34,6 +54,7 @@ communicationRouter.get("/channels", listChannels);
 communicationRouter.get("/channels/:id", getChannel);
 communicationRouter.patch("/channels/:id", updateChannel);
 communicationRouter.delete("/channels/:id", deleteChannel);
+communicationRouter.post("/channels/:id/restore", restoreChannel);
 communicationRouter.post("/channels/:id/members", addMember);
 communicationRouter.get("/channels/:id/members", listMembers);
 communicationRouter.patch("/channels/:id/members/:userId", updateMember);
@@ -48,8 +69,28 @@ communicationRouter.patch("/conversations/:id/members/:userId", updateConversati
 communicationRouter.delete("/conversations/:id/members/:userId", removeConversationMember);
 communicationRouter.post("/messages", sendCommunicationMessage);
 communicationRouter.get("/messages", listCommunicationMessages);
+communicationRouter.get("/messages/:messageId/replies", listCommunicationReplies);
+communicationRouter.post("/messages/:messageId/replies", sendCommunicationReply);
+communicationRouter.put("/messages/:messageId/reactions", addCommunicationReaction);
+communicationRouter.post("/messages/:messageId/reactions", addCommunicationReaction);
+communicationRouter.delete("/messages/:messageId/reactions/:emoji", removeCommunicationReaction);
 communicationRouter.patch("/messages/:messageId", editCommunicationMessage);
 communicationRouter.delete("/messages/:messageId", deleteCommunicationMessage);
+communicationRouter.post("/channels/:id/read", markChannelRead);
+communicationRouter.post("/conversations/:id/read", markConversationRead);
+communicationRouter.get("/unread", getUnreadCommunicationCounts);
+communicationRouter.post("/messages/:messageId/pin", pinCommunicationMessage);
+communicationRouter.delete("/messages/:messageId/pin", unpinCommunicationMessage);
+communicationRouter.get("/channels/:id/pins", listChannelPins);
+communicationRouter.get("/conversations/:id/pins", listConversationPins);
+communicationRouter.post("/messages/:messageId/save", saveCommunicationMessage);
+communicationRouter.delete("/messages/:messageId/save", unsaveCommunicationMessage);
+communicationRouter.get("/saved", listSavedCommunicationMessages);
+communicationRouter.get("/search", searchCommunicationMessages);
+communicationRouter.get("/links", listCommunicationTargetLinks);
+communicationRouter.post("/messages/:messageId/links", createCommunicationMessageLink);
+communicationRouter.get("/messages/:messageId/links", listCommunicationMessageLinks);
+communicationRouter.delete("/messages/:messageId/links/:linkId", deleteCommunicationMessageLink);
 
 /**
  * @openapi
