@@ -150,9 +150,6 @@ const sanitized = activities.map((a) => ({
     return next(error);
   }
 };
-    return next(error);
-  }
-};
 
 router.get("/", getActivitiesHandler);
 router.get("/get-activities", getActivitiesHandler);
