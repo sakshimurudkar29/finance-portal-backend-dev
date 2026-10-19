@@ -1,7 +1,9 @@
 import express from "express";
+import { ActivityEntityType, Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../shared/error";
-import { canCreateActivity } from "../services/permissionService";
+import { canCreateActivity, canReadActivity } from "../services/permissionService";
 import { createActivitySchema } from "../validators/activity.validator";
 import { activityTimelineSchema } from "../validators/activity.validator";
 import { getActivityTimeline } from "../services/activityTimeline.service";
@@ -9,6 +11,52 @@ import { getActivityTimeline } from "../services/activityTimeline.service";
 import { sanitizeActivityMessage } from "../services/timeline.mapper";
 
 const router = express.Router();
+
+/**
+ * Validates existence of the referenced target entity in the tenant organization.
+ */
+async function checkEntityExists(
+  entityType: ActivityEntityType,
+  entityId: string,
+  organizationId: string
+): Promise<boolean> {
+  try {
+    switch (entityType) {
+      case ActivityEntityType.LEAD: {
+        const lead = await prisma.lead.findFirst({
+          where: { id: entityId, organizationId },
+          select: { id: true },
+        });
+        return Boolean(lead);
+      }
+      case ActivityEntityType.DEAL: {
+        const deal = await prisma.deal.findFirst({
+          where: { id: entityId, organizationId },
+          select: { id: true },
+        });
+        return Boolean(deal);
+      }
+      case ActivityEntityType.CONTACT: {
+        const contact = await prisma.contact.findFirst({
+          where: { id: entityId, organizationId },
+          select: { id: true },
+        });
+        return Boolean(contact);
+      }
+      case ActivityEntityType.COMPANY: {
+        const company = await prisma.company.findFirst({
+          where: { id: entityId, organizationId },
+          select: { id: true },
+        });
+        return Boolean(company);
+      }
+      default:
+        return false;
+    }
+  } catch {
+    return false;
+  }
+}
 
 /**
  * @swagger
@@ -31,15 +79,45 @@ const router = express.Router();
  */
 const getActivitiesHandler = async (req: any, res: any, next: any) => {
   try {
+    const user = req.user;
+    const orgId = user?.organizationId;
+
+    if (!orgId) {
+      return next(AppError.badRequest("Organization context is required."));
+    }
+
+    if (!canReadActivity(user)) {
+      return next(AppError.forbidden("You do not have permission to view activities."));
+    }
+
     const { entityType, entityId } = req.query;
-    const orgId = req.user.organizationId;
+
+    // Validate entityType enum if provided
+    if (entityType && !Object.values(ActivityEntityType).includes(entityType as any)) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: `Invalid entityType '${entityType}'. Allowed values: ${Object.values(ActivityEntityType).join(", ")}.`,
+      });
+    }
+
+    // Validate foreign-key entity existence if both entityType and entityId are supplied
+    if (entityType && entityId) {
+      const exists = await checkEntityExists(entityType as ActivityEntityType, String(entityId), orgId);
+      if (!exists) {
+        return res.status(404).json({
+          success: false,
+          error: "NOT_FOUND",
+          message: `Referenced ${entityType} not found in organization.`,
+        });
+      }
+    }
 
     const activities = await prisma.activity.findMany({
       where: {
         organizationId: orgId,
-        ...(entityType && entityId
-          ? { entityType: entityType as any, entityId: String(entityId) }
-          : {}),
+        ...(entityType ? { entityType: entityType as ActivityEntityType } : {}),
+        ...(entityId ? { entityId: String(entityId) } : {}),
       },
       include: {
         createdBy: {
@@ -52,7 +130,7 @@ const getActivitiesHandler = async (req: any, res: any, next: any) => {
       orderBy: {
         createdAt: "desc",
       },
-      take: 20,
+      take: 50,
     });
 
 const sanitized = activities.map((a) => ({
@@ -60,14 +138,26 @@ const sanitized = activities.map((a) => ({
       message: sanitizeActivityMessage(a.message),
     }));
 
-    return res.json(sanitized);
-  } catch (error) {
+    return res.status(200).json(sanitized);
+  } catch (error: any) {
+    if (error instanceof Prisma.PrismaClientValidationError) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: "Invalid query parameters provided for activities.",
+      });
+    }
+    return next(error);
+  }
+};
     return next(error);
   }
 };
 
 router.get("/", getActivitiesHandler);
 router.get("/get-activities", getActivitiesHandler);
+router.get("/list", getActivitiesHandler);
+router.get("/all", getActivitiesHandler);
 
 /**
  * @swagger
@@ -175,61 +265,55 @@ router.get("/get-activities", getActivitiesHandler);
 const createActivityHandler = async (req: any, res: any, next: any) => {
   try {
     const user = req.user;
+    const orgId = user?.organizationId;
+
+    if (!orgId) {
+      return next(AppError.badRequest("Organization context is required."));
+    }
 
     if (!canCreateActivity(user)) {
       return next(
-        AppError.forbidden(
-          "You do not have permission to create activities."
-        )
+        AppError.forbidden("You do not have permission to create activities.")
       );
     }
 
     const input = createActivitySchema.parse(req.body);
 
     // Validate foreign-key reference integrity for the target entity
-    if (input.entityType === "LEAD") {
-      const lead = await prisma.lead.findFirst({
-        where: { id: input.entityId, organizationId: user.organizationId },
-        select: { id: true },
+    const exists = await checkEntityExists(input.entityType, input.entityId, orgId);
+    if (!exists) {
+      return res.status(404).json({
+        success: false,
+        error: "NOT_FOUND",
+        message: `Referenced ${input.entityType} not found in organization.`,
       });
-      if (!lead) {
-        return next(AppError.notFound("Referenced Lead not found in organization."));
-      }
-    } else if (input.entityType === "DEAL") {
-      const deal = await prisma.deal.findFirst({
-        where: { id: input.entityId, organizationId: user.organizationId },
-        select: { id: true },
-      });
-      if (!deal) {
-        return next(AppError.notFound("Referenced Deal not found in organization."));
-      }
-    } else if (input.entityType === "CONTACT") {
-      const contact = await prisma.contact.findFirst({
-        where: { id: input.entityId, organizationId: user.organizationId },
-        select: { id: true },
-      });
-      if (!contact) {
-        return next(AppError.notFound("Referenced Contact not found in organization."));
-      }
-    } else if (input.entityType === "COMPANY") {
-      const company = await prisma.company.findFirst({
-        where: { id: input.entityId, organizationId: user.organizationId },
-        select: { id: true },
-      });
-      if (!company) {
-        return next(AppError.notFound("Referenced Company not found in organization."));
+    }
+
+    // Safely verify createdById exists in User table to prevent P2003 FK constraint crash
+    let validCreatedById: string | null = null;
+    if (user.userId) {
+      try {
+        const author = await prisma.user.findUnique({
+          where: { id: user.userId },
+          select: { id: true },
+        });
+        if (author) {
+          validCreatedById = author.id;
+        }
+      } catch {
+        validCreatedById = null;
       }
     }
 
     const activity = await prisma.activity.create({
       data: {
-        organizationId: user.organizationId,
+        organizationId: orgId,
         entityType: input.entityType,
         entityId: input.entityId,
         type: input.type,
         message: input.message,
         metadata: input.metadata,
-        createdById: user.userId,
+        createdById: validCreatedById,
       },
       include: {
         createdBy: {
@@ -248,13 +332,45 @@ const createActivityHandler = async (req: any, res: any, next: any) => {
         message: sanitizeActivityMessage(activity.message),
       },
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: "Activity payload validation failed.",
+        details: error.issues,
+      });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2003") {
+        return res.status(400).json({
+          success: false,
+          error: "FOREIGN_KEY_VIOLATION",
+          message: "Operation failed due to a foreign key constraint.",
+        });
+      }
+      if (error.code === "P2025") {
+        return res.status(404).json({
+          success: false,
+          error: "NOT_FOUND",
+          message: "Referenced entity record was not found.",
+        });
+      }
+    }
+    if (error instanceof Prisma.PrismaClientValidationError) {
+      return res.status(400).json({
+        success: false,
+        error: "VALIDATION_ERROR",
+        message: "Invalid activity data provided.",
+      });
+    }
     return next(error);
   }
 };
 
 router.post("/", createActivityHandler);
 router.post("/create-activity", createActivityHandler);
+router.post("/create", createActivityHandler);
 
 /**
  * @swagger
@@ -403,23 +519,39 @@ router.get(
   async (req: any, res, next) => {
     try {
       const user = req.user;
+      const orgId = user?.organizationId;
 
-      const input =
-        activityTimelineSchema.parse(
-          req.query
-        );
+      if (!orgId) {
+        return next(AppError.badRequest("Organization context is required."));
+      }
 
-      const timeline =
-        await getActivityTimeline(
-          user.organizationId,
-          input
-        );
+      const input = activityTimelineSchema.parse(req.query);
+
+      // Validate foreign key existence for timeline target entity
+      const exists = await checkEntityExists(input.entityType, input.entityId, orgId);
+      if (!exists) {
+        return res.status(404).json({
+          success: false,
+          error: "NOT_FOUND",
+          message: `Referenced ${input.entityType} not found in organization.`,
+        });
+      }
+
+      const timeline = await getActivityTimeline(orgId, input);
 
       return res.status(200).json({
         success: true,
         ...timeline,
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({
+          success: false,
+          error: "VALIDATION_ERROR",
+          message: "Timeline query validation failed.",
+          details: error.issues,
+        });
+      }
       return next(error);
     }
   }
