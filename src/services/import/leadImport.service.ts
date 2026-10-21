@@ -232,6 +232,19 @@ export async function processImport(
       normalizedRows
     );
 
+    const rejectionReasonsSummary = failedRows.reduce<Record<string, number>>((acc, r) => {
+      acc[r.reason] = (acc[r.reason] || 0) + 1;
+      return acc;
+    }, {});
+
+    console.info("[Lead Import Validation Diagnostic]", {
+      jobId: context.jobId,
+      totalRows,
+      validRowsCount: validRows.length,
+      failedRowsCount: failedRows.length,
+      rejectionReasonsSummary,
+    });
+
     /**
      * ---------------------------------------
      * Split into 500-row batches

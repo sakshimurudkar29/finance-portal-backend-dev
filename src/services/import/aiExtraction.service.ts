@@ -23,17 +23,54 @@ export async function extractPdfText(buffer: Buffer): Promise<ExtractedPdfResult
     return { text, pages };
   }
 
-  // 2. Legacy pdf-parse function API: pdf(buffer)
-  if (typeof pdfModule === "function") {
-    const data = await pdfModule(buffer);
-    const text = data?.text ?? "";
-    return { text, pages: [{ text, num: 1 }] };
-  }
+  // 2. Legacy pdf-parse function API: pdf(buffer, options)
+  const fn =
+    typeof pdfModule === "function"
+      ? pdfModule
+      : typeof pdfModule?.default === "function"
+      ? pdfModule.default
+      : null;
 
-  if (typeof pdfModule?.default === "function") {
-    const data = await pdfModule.default(buffer);
-    const text = data?.text ?? "";
-    return { text, pages: [{ text, num: 1 }] };
+  if (fn) {
+    const pages: Array<{ text: string; num: number }> = [];
+    const pagerender = (pageData: any) => {
+      const renderOptions = {
+        normalizeWhitespace: false,
+        disableCombineTextItems: false,
+      };
+      return pageData.getTextContent(renderOptions).then((textContent: any) => {
+        let lastY: any;
+        let pageStr = "";
+        for (const item of textContent.items) {
+          if (lastY === undefined) {
+            pageStr += item.str;
+          } else if (Math.abs(lastY - item.transform[5]) < 2) {
+            pageStr += " " + item.str;
+          } else {
+            pageStr += "\n" + item.str;
+          }
+          lastY = item.transform[5];
+        }
+        pages.push({ text: pageStr, num: (pageData.pageIndex ?? pages.length) + 1 });
+        return pageStr;
+      });
+    };
+
+    try {
+      const data = await fn(buffer, { pagerender });
+      const text =
+        data?.text ??
+        (pages.length > 0 ? pages.map((p) => p.text).join("\n\n") : "");
+      return {
+        text,
+        pages: pages.length > 0 ? pages : [{ text, num: 1 }],
+      };
+    } catch {
+      // Fallback without pagerender if pagerender fails or is unsupported
+      const data = await fn(buffer);
+      const text = data?.text ?? "";
+      return { text, pages: [{ text, num: 1 }] };
+    }
   }
 
   throw new Error("Compatible PDF parser could not be initialized");
@@ -172,6 +209,8 @@ function sanitizePlaceholder(val?: string | null): string | null {
   if (
     !trimmed ||
     trimmed === "." ||
+    trimmed === ".." ||
+    trimmed === "..." ||
     trimmed === "-" ||
     trimmed === "--" ||
     trimmed.toLowerCase() === "n/a" ||
@@ -1230,168 +1269,98 @@ export function parsePdfDirectoryPages(
   }
 
   for (let p = 0; p < pages.length; p++) {
-    const pageText = pages[p]?.text || "";
-    if (!pageText.trim()) continue;
-
-    const rawLines = cleanExtractedText(pageText)
+    const rawLines = cleanExtractedText(pages[p]?.text || "")
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
 
-    let isLayoutA = false;
-    let isLayoutB = false;
+    if (rawLines.length === 0) continue;
 
-    for (let i = 0; i < Math.min(rawLines.length, 5); i++) {
-      const line = rawLines[i];
-      if (/sl\.?\s*no/i.test(line) && /designation/i.test(line)) {
-        isLayoutA = true;
-      }
-      if (/company\s*name/i.test(line) || /name\s*of\s*director/i.test(line)) {
-        isLayoutB = true;
-      }
-    }
+    // Normalize lines where leading serial number touches text: e.g. "1CEO" -> "1 CEO"
+    const lines = rawLines.map((line) =>
+      line.replace(/^(\d{1,3})([A-Za-z])/, "$1 $2")
+    );
 
-    if (!isLayoutA && !isLayoutB) {
-      if (p > 0 && p < 2) isLayoutA = true;
-      else if (p >= 2) isLayoutB = true;
-    }
+    // Step 1: Detect serial number lines
+    const serialEntries: Array<{ num: number; lineIdx: number; inlineText: string }> = [];
+    let lastNum: number | null = null;
 
-    let startIdx = 0;
-    while (startIdx < rawLines.length && !/^\d{1,3}\b/.test(rawLines[startIdx])) {
-      startIdx++;
-    }
-
-    const s1Rows: Array<{ num: number; text: string; lineIdx: number }> = [];
-    let lastSerial: number | null = null;
-    let splitIdx = -1;
-
-    for (let i = startIdx; i < rawLines.length; i++) {
-      const m = rawLines[i].match(/^(\d{1,3})(?:\s+(.*))?$/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const m = line.match(/^(\d{1,3})(?:\s+(.*))?$/);
       if (m) {
         const num = parseInt(m[1], 10);
-        if (lastSerial === null || num === lastSerial + 1) {
-          lastSerial = num;
-          s1Rows.push({ num, text: m[2] || "", lineIdx: i });
-          splitIdx = i;
-        } else {
-          break;
+        if (
+          lastNum === null ||
+          num === lastNum + 1 ||
+          (num > lastNum && num <= lastNum + 3)
+        ) {
+          lastNum = num;
+          serialEntries.push({ num, lineIdx: i, inlineText: m[2] || "" });
         }
-      } else {
-        break;
       }
     }
 
-    if (s1Rows.length < 2) {
-      continue;
-    }
+    if (serialEntries.length >= 2) {
+      // Reconstruct serial rows
+      const s1Rows: Array<{ num: number; text: string }> = [];
+      for (let s = 0; s < serialEntries.length; s++) {
+        const curr = serialEntries[s];
+        const nextLineIdx =
+          s + 1 < serialEntries.length
+            ? serialEntries[s + 1].lineIdx
+            : curr.lineIdx + 1;
 
-    const s2Lines = rawLines.slice(splitIdx + 1);
-    const s2Groups = groupStreamLines(s2Lines);
-
-    for (let i = 0; i < s1Rows.length; i++) {
-      const s1 = s1Rows[i];
-      const s2 = s2Groups[i] || "";
-      const combined = `${s1.text} ${s2}`.trim();
-
-      const em = combined.match(EMAIL_REGEX);
-      const email = em ? em[0] : null;
-      const phone = extractPhoneFromText(combined);
-
-      let jobTitle = null;
-      const desigMatch = combined.match(
-        /\b(Managing Director|Chief Executive|Director|President|Chairman|CEO|CFO|CMO|Founder)\b/i
-      );
-      if (desigMatch) {
-        jobTitle = desigMatch[1];
+        const itemLines: string[] = [];
+        if (curr.inlineText) itemLines.push(curr.inlineText);
+        for (let j = curr.lineIdx + 1; j < nextLineIdx; j++) {
+          itemLines.push(lines[j]);
+        }
+        s1Rows.push({
+          num: curr.num,
+          text: itemLines.join(" ").trim(),
+        });
       }
 
-      let name = null;
-      const directorMatch = combined.match(
-        /(?:Managing director|Chief Executive|Director|President|Chairman|CEO)\s*[:=-]\s*([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
-      );
-      if (directorMatch && isCleanPersonName(directorMatch[1])) {
-        name = directorMatch[1].trim();
-      }
+      // Everything after the last serial entry's lines belongs to Stream 2
+      const lastEntry = serialEntries[serialEntries.length - 1];
+      const avgSpan =
+        Math.round(
+          (lastEntry.lineIdx - serialEntries[0].lineIdx) / (serialEntries.length - 1)
+        ) || 1;
+      const stream2StartIdx = lastEntry.lineIdx + avgSpan;
+      const s2Lines = lines.slice(stream2StartIdx);
+      const s2Groups = groupStreamLines(s2Lines);
 
-      if (!name) {
-        const prefixMatch = combined.match(
-          /\b(Shri|Mr\.|Ms\.|Dr\.|Prof\.)\s+([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+      // On multi-stream tables where column 1-2 was printed first and column 3-4 printed second,
+      // s1Rows and s2Groups correspond closely
+      const isDualStreamLayout = Math.abs(s1Rows.length - s2Groups.length) <= 5;
+
+      for (let i = 0; i < s1Rows.length; i++) {
+        const s1 = s1Rows[i];
+        const s2 = isDualStreamLayout ? s2Groups[i] || "" : "";
+        const combined = `${s1.text} ${s2}`.trim();
+
+        const em = combined.match(EMAIL_REGEX);
+        const email = em ? em[0] : null;
+        const phone = extractPhoneFromText(combined);
+
+        let jobTitle: string | null = null;
+        const desigMatch = combined.match(
+          /\b(Managing Director|Chief Executive|Director|President|Chairman|CEO|CFO|CMO|Founder)\b/i
         );
-        if (prefixMatch && isCleanPersonName(prefixMatch[0])) {
-          name = prefixMatch[0].trim();
-        }
-      }
+        if (desigMatch) jobTitle = desigMatch[1];
 
-      if (!name && s2 && isLayoutA) {
-        let cleanS2 = s2;
-        if (email) cleanS2 = cleanS2.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
-        if (phone) cleanS2 = cleanS2.replace(new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
-        cleanS2 = cleanS2.replace(/[\/–—•*,]+/g, " ").replace(/\s+/g, " ").trim();
-        const words = cleanS2.split(/\s+/).filter(Boolean);
-        if (words.length >= 2) {
-          const candidateName = words.slice(0, 2).join(" ");
-          if (isCleanPersonName(candidateName)) {
-            name = candidateName;
-          }
-        }
-      }
-
-      let state = null;
-      let city = null;
-      const stateMatch = s1.text.match(INDIAN_STATES_REGEX);
-      if (stateMatch) {
-        state = stateMatch[0];
-        const afterState = s1.text.slice(s1.text.indexOf(state) + state.length).trim();
-        const cityCandidate = afterState.split(/[\s,]+/)[0];
-        if (cityCandidate && !EMAIL_REGEX.test(cityCandidate) && !/\d/.test(cityCandidate)) {
-          city = cityCandidate;
-        }
-      }
-
-      let company = null;
-      let cleanS1 = s1.text;
-      if (email) cleanS1 = cleanS1.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
-      if (phone) cleanS1 = cleanS1.replace(new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), " ");
-      if (jobTitle) cleanS1 = cleanS1.replace(new RegExp(`\\b${jobTitle}\\b`, "i"), " ");
-      if (state) cleanS1 = cleanS1.replace(new RegExp(`\\b${state}\\b`, "i"), " ");
-      if (city) cleanS1 = cleanS1.replace(new RegExp(`\\b${city}\\b`, "i"), " ");
-      cleanS1 = cleanS1.replace(/[.\s\-–—,/]+/g, " ").trim();
-      if (cleanS1.length > 2 && !/^\d+$/.test(cleanS1)) {
-        company = cleanS1;
-      }
-
-      addCandidate({
-        name,
-        email,
-        phone,
-        company,
-        jobTitle,
-        state,
-        city,
-      });
-    }
-
-    for (const g of s2Groups) {
-      const em = g.match(EMAIL_REGEX);
-      const email = em ? em[0] : null;
-      const phone = extractPhoneFromText(g);
-
-      if (email || phone) {
-        let name = null;
-        let jobTitle = null;
-        let company = null;
-        let address = null;
-
-        const directorMatch = g.match(
+        let name: string | null = null;
+        const directorMatch = combined.match(
           /(?:Managing director|Chief Executive|Director|President|Chairman|CEO)\s*[:=-]\s*([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
         );
         if (directorMatch && isCleanPersonName(directorMatch[1])) {
           name = directorMatch[1].trim();
-          jobTitle = directorMatch[0].split(/[:=-]/)[0].trim();
         }
 
         if (!name) {
-          const prefixMatch = g.match(
+          const prefixMatch = combined.match(
             /\b(Shri|Mr\.|Ms\.|Dr\.|Prof\.)\s+([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
           );
           if (prefixMatch && isCleanPersonName(prefixMatch[0])) {
@@ -1399,24 +1368,138 @@ export function parsePdfDirectoryPages(
           }
         }
 
-        const plantMatch = g.match(
-          /(?:Main plant|Unit|Plot|Flat|Shed|Vill|Gut No|Survey No|H\.NO)\s*[:=,-]?\s*([^\n]+)/i
-        );
-        if (plantMatch) {
-          address = plantMatch[0].trim();
+        if (!name && s2 && isDualStreamLayout) {
+          let cleanS2 = s2;
+          if (email)
+            cleanS2 = cleanS2.replace(
+              new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"),
+              " "
+            );
+          if (phone)
+            cleanS2 = cleanS2.replace(
+              new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"),
+              " "
+            );
+          cleanS2 = cleanS2.replace(/[\/–—•*,]+/g, " ").replace(/\s+/g, " ").trim();
+          const words = cleanS2.split(/\s+/).filter(Boolean);
+          if (words.length >= 2) {
+            const candidateName = words.slice(0, 2).join(" ");
+            if (isCleanPersonName(candidateName)) {
+              name = candidateName;
+            }
+          }
         }
 
-        addCandidate({
-          name,
-          email,
-          phone,
-          company,
-          jobTitle,
-          address,
-        });
+        let state: string | null = null;
+        let city: string | null = null;
+        const stateMatch = combined.match(INDIAN_STATES_REGEX);
+        if (stateMatch) {
+          state = stateMatch[0];
+          const afterState = combined
+            .slice(combined.indexOf(state) + state.length)
+            .trim();
+          const cityCandidate = afterState.split(/[\s,]+/)[0];
+          if (
+            cityCandidate &&
+            !EMAIL_REGEX.test(cityCandidate) &&
+            !/\d/.test(cityCandidate)
+          ) {
+            city = cityCandidate;
+          }
+        }
+
+        let company: string | null = null;
+        let cleanS1 = s1.text;
+        if (email)
+          cleanS1 = cleanS1.replace(
+            new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"),
+            " "
+          );
+        if (phone)
+          cleanS1 = cleanS1.replace(
+            new RegExp(phone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"),
+            " "
+          );
+        if (jobTitle)
+          cleanS1 = cleanS1.replace(new RegExp(`\\b${jobTitle}\\b`, "i"), " ");
+        if (state)
+          cleanS1 = cleanS1.replace(new RegExp(`\\b${state}\\b`, "i"), " ");
+        if (city)
+          cleanS1 = cleanS1.replace(new RegExp(`\\b${city}\\b`, "i"), " ");
+        cleanS1 = cleanS1.replace(/[.\s\-–—,/]+/g, " ").trim();
+        if (cleanS1.length > 2 && !/^\d+$/.test(cleanS1)) {
+          company = cleanS1;
+        }
+
+        if (email || phone) {
+          addCandidate({
+            name,
+            email,
+            phone,
+            company,
+            jobTitle,
+            state,
+            city,
+          });
+        }
+      }
+
+      // Also process Stream 2 groups independently (capturing director blocks, addresses, or additional contacts)
+      for (const g of s2Groups) {
+        const em = g.match(EMAIL_REGEX);
+        const email = em ? em[0] : null;
+        const phone = extractPhoneFromText(g);
+
+        if (email || phone) {
+          let name: string | null = null;
+          let jobTitle: string | null = null;
+          let company: string | null = null;
+          let address: string | null = null;
+
+          const directorMatch = g.match(
+            /(?:Managing director|Chief Executive|Director|President|Chairman|CEO)\s*[:=-]\s*([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+          );
+          if (directorMatch && isCleanPersonName(directorMatch[1])) {
+            name = directorMatch[1].trim();
+            jobTitle = directorMatch[0].split(/[:=-]/)[0].trim();
+          }
+
+          if (!name) {
+            const prefixMatch = g.match(
+              /\b(Shri|Mr\.|Ms\.|Dr\.|Prof\.)\s+([A-Za-z\s.]+?)(?:[,;]|\s+Phone|\s+Tel|\s+Email|\s+Fax|$)/i
+            );
+            if (prefixMatch && isCleanPersonName(prefixMatch[0])) {
+              name = prefixMatch[0].trim();
+            }
+          }
+
+          const plantMatch = g.match(
+            /(?:Main plant|Unit|Plot|Flat|Shed|Vill|Gut No|Survey No|H\.NO)\s*[:=,-]?\s*([^\n]+)/i
+          );
+          if (plantMatch) {
+            address = plantMatch[0].trim();
+          }
+
+          addCandidate({
+            name,
+            email,
+            phone,
+            company,
+            jobTitle,
+            address,
+          });
+        }
       }
     }
   }
+
+  console.info("[PDF Directory Extraction Diagnostic]", {
+    totalPages: pages.length,
+    reconstructedLeads: leads.length,
+    withEmail: leads.filter((l) => Boolean(l.email)).length,
+    withPhone: leads.filter((l) => Boolean(l.phone)).length,
+    withCompany: leads.filter((l) => Boolean(l.company)).length,
+  });
 
   return leads;
 }
@@ -1502,6 +1585,13 @@ export async function extractLeadsFromUnstructuredFile(
   if ((extension === "pdf" || mime === "application/pdf") && pdfPages.length > 0) {
     const directoryLeads = parsePdfDirectoryPages(pdfPages, defaultSource);
     if (directoryLeads.length > 0) {
+      console.info("[Lead Import Diagnostic]", {
+        fileType: extension,
+        pagesProcessed: pdfPages.length,
+        extractedTextLength: extractedText.length,
+        strategy: "parsePdfDirectoryPages",
+        recordsExtracted: directoryLeads.length,
+      });
       return directoryLeads;
     }
   }
@@ -1509,44 +1599,100 @@ export async function extractLeadsFromUnstructuredFile(
   // Strategy 1: Delimited or multi-space table rows with headers
   const delimitedLeads = parseDelimitedTableRows(lines, defaultSource);
   if (delimitedLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseDelimitedTableRows",
+      recordsExtracted: delimitedLeads.length,
+    });
     return delimitedLeads;
   }
 
   // Strategy 2: Headerless delimited table rows
   const headerlessLeads = parseHeaderlessTableRows(lines, defaultSource);
   if (headerlessLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseHeaderlessTableRows",
+      recordsExtracted: headerlessLeads.length,
+    });
     return headerlessLeads;
   }
 
   // Strategy 3: Stacked cell table (one cell per line after a header block)
   const stackedLeads = parseStackedCellTable(lines, defaultSource);
   if (stackedLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseStackedCellTable",
+      recordsExtracted: stackedLeads.length,
+    });
     return stackedLeads;
   }
 
   // Strategy 4: Key-value labeled blocks/lines
   const kvLeads = parseKeyValueRecords(normalizedText, defaultSource);
   if (kvLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseKeyValueRecords",
+      recordsExtracted: kvLeads.length,
+    });
     return kvLeads;
   }
 
   // Strategy 5: Multi-line contact cards or blocks
   const cardLeads = parseContactCardsOrBlocks(normalizedText, defaultSource);
   if (cardLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseContactCardsOrBlocks",
+      recordsExtracted: cardLeads.length,
+    });
     return cardLeads;
   }
 
   // Strategy 6: Contact line heuristic parser (email OR phone)
   const heuristicLeads = parseContactLinesHeuristic(lines, defaultSource);
   if (heuristicLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "parseContactLinesHeuristic",
+      recordsExtracted: heuristicLeads.length,
+    });
     return heuristicLeads;
   }
 
   // Strategy 7: AI modelRouter fallback for unstructured prose
   const aiLeads = await extractLeadsWithAiFallback(normalizedText, defaultSource);
   if (aiLeads.length > 0) {
+    console.info("[Lead Import Diagnostic]", {
+      fileType: extension,
+      pagesProcessed: pdfPages.length,
+      extractedTextLength: extractedText.length,
+      strategy: "extractLeadsWithAiFallback",
+      recordsExtracted: aiLeads.length,
+    });
     return aiLeads;
   }
+
+  console.warn("[Lead Import Diagnostic] No readable lead records could be retrieved", {
+    fileType: extension,
+    pagesProcessed: pdfPages.length,
+    extractedTextLength: extractedText.length,
+    linesCount: lines.length,
+  });
 
   if (extension === "pdf" || mime === "application/pdf") {
     throw AppError.badRequest(
