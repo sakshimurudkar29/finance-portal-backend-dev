@@ -1,5 +1,5 @@
 import schemaJson from "./leadImportSchema.json";
-import { normalizeEmail as idNormEmail, normalizePhone as idNormPhone } from "../utils/identityNormalization";
+import { normalizeEmail as idNormEmail } from "../utils/identityNormalization";
 import { LeadStatus } from "@prisma/client";
 
 export type ImportFieldType =
@@ -40,31 +40,22 @@ export interface LeadImportSchemaConfig {
 
 export const leadImportConfig = schemaJson as unknown as LeadImportSchemaConfig;
 
-/**
- * Normalizes any header key by stripping BOM, special chars, whitespace, hyphens, and lowercase.
- */
 export function cleanHeaderString(header?: string): string {
   if (!header) return "";
   return String(header)
-    .replace(/^\uFEFF/, "") // Excel UTF-8 BOM
+    .replace(/^\uFEFF/, "")
     .trim()
     .toLowerCase()
     .replace(/[\s_\-./\\]+/g, "");
 }
 
-/**
- * Pre-compiled dictionary mapping clean header variations to the canonical field name.
- * Built dynamically from `leadImportSchema.json`.
- */
 export const HEADER_ALIASES: Record<string, string> = (() => {
   const map: Record<string, string> = {};
 
   for (const field of leadImportConfig.fields) {
     const canonical = field.field;
-    // Map canonical clean name
     map[cleanHeaderString(canonical)] = canonical;
 
-    // Map all declared aliases
     if (Array.isArray(field.aliases)) {
       for (const alias of field.aliases) {
         map[cleanHeaderString(alias)] = canonical;
@@ -72,7 +63,6 @@ export const HEADER_ALIASES: Record<string, string> = (() => {
     }
   }
 
-  // Common additional fallbacks
   map["notes"] = "notes";
   map["note"] = "notes";
   map["tags"] = "tags";
@@ -103,33 +93,38 @@ export const HEADER_ALIASES: Record<string, string> = (() => {
   return map;
 })();
 
-/**
- * Resolves any raw spreadsheet header string to its canonical Lead field name,
- * or returns the cleaned string if no alias matches.
- */
 export function resolveHeaderToField(rawHeader?: string): string {
   const cleaned = cleanHeaderString(rawHeader);
   return HEADER_ALIASES[cleaned] ?? cleaned;
 }
 
-import { CountryCode } from "libphonenumber-js";
+const EMAIL_PLACEHOLDERS = new Set([
+  "n/a",
+  "na",
+  "none",
+  "nil",
+  "null",
+  "undefined",
+  "-",
+  "--",
+  "---",
+  "no",
+  "no email",
+  "not available",
+  "unknown",
+]);
 
-/**
- * Normalizes email using standard identity normalization and converts to lowercase.
- * Returns null for placeholders (e.g. "N/A", "none", "-") to avoid rejecting phone-only leads.
- */
 export function normalizeImportEmail(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   const s = String(val).trim();
   if (!s) return null;
-  return idNormEmail(s);
+  const lower = s.toLowerCase();
+  if (EMAIL_PLACEHOLDERS.has(lower)) {
+    return null;
+  }
+  return idNormEmail(s) ?? lower;
 }
 
-/**
- * Cleans phone number string (stripping whitespace, hyphens, parentheses).
- * Returns digits with '+' if originally international, or digits only.
- * Returns null for empty, placeholder, or invalid length (< 7 or > 15).
- */
 export function normalizeImportPhone(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   const s = String(val).trim();
@@ -156,12 +151,15 @@ export function normalizeImportPhone(val: unknown): string | null {
   if (digitsOnly.length < 7 || digitsOnly.length > 15) {
     return null;
   }
-  return s.startsWith("+") ? `+${digitsOnly}` : digitsOnly;
+  if (s.startsWith("+")) {
+    return `+${digitsOnly}`;
+  }
+  if (s.startsWith("00")) {
+    return `+${digitsOnly.slice(2)}`;
+  }
+  return digitsOnly;
 }
 
-/**
- * Normalizes status to a valid LeadStatus enum, defaulting to NEW if empty or invalid.
- */
 export function normalizeImportStatus(val: unknown): LeadStatus {
   if (!val) return LeadStatus.NEW;
   const upper = String(val).trim().toUpperCase();
@@ -171,9 +169,6 @@ export function normalizeImportStatus(val: unknown): LeadStatus {
   return LeadStatus.NEW;
 }
 
-/**
- * Normalizes budget to a positive float or null.
- */
 export function normalizeImportBudget(val: unknown): number | null {
   if (val === null || val === undefined) return null;
   const str = String(val).replace(/[$,€£\s]/g, "").trim();
@@ -183,9 +178,6 @@ export function normalizeImportBudget(val: unknown): number | null {
   return num;
 }
 
-/**
- * Normalizes comma/semicolon separated tags into a clean deduplicated string array.
- */
 export function normalizeImportTags(val: unknown): string[] {
   if (!val) return [];
   const raw = Array.isArray(val) ? val.join(",") : String(val);

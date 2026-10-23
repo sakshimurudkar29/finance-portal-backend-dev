@@ -4,6 +4,7 @@ import { AppError } from "../../shared/error";
 import { assignLeadByRule } from "../assignmentEngine.service";
 import {
   ImportContext,
+  LeadImportMode,
 } from "./types";
 
 import {
@@ -49,40 +50,21 @@ import {
   resolveImportFile,
 } from "./fileStorage.service";
 
-/**
- * -------------------------------------------------------
- * Configuration
- * -------------------------------------------------------
- */
 const IMPORT_BATCH_SIZE = 25;
 
-/**
- * -------------------------------------------------------
- * Public API
- * -------------------------------------------------------
- */
 export interface ImportLeadFileInput {
   organizationId: string;
-
   createdById: string;
-
   file: Express.Multer.File;
+  mode?: LeadImportMode;
 }
 
-/**
- * Internal processing payload.
- */
 export interface ProcessImportInput {
   context: ImportContext;
-
   file: Express.Multer.File;
+  mode?: LeadImportMode;
 }
 
-/**
- * -------------------------------------------------------
- * Split rows into batches.
- * -------------------------------------------------------
- */
 function createBatches<T>(
   rows: T[],
   batchSize = IMPORT_BATCH_SIZE
@@ -105,24 +87,18 @@ function createBatches<T>(
   return batches;
 }
 
-/**
- * -------------------------------------------------------
- * Create Lead Import
- *
- * Creates the import job and immediately
- * returns its identifier.
- *
- * The import itself runs asynchronously.
- * -------------------------------------------------------
- */
 export async function createLeadImport(
   input: ImportLeadFileInput
-): Promise<{ jobId: string }> {
+): Promise<{ jobId: string; mode?: LeadImportMode }> {
   if (!input.file) {
     throw AppError.badRequest(
       "CSV file is required."
     );
   }
+
+  const defaultMode = (process.env.LEAD_IMPORT_MODE || "parser").toLowerCase();
+  const rawMode = input.mode || defaultMode;
+  const mode: LeadImportMode = rawMode === "automatic" ? "auto" : (rawMode as LeadImportMode);
 
   const job =
     await createImportJob({
@@ -134,40 +110,33 @@ export async function createLeadImport(
 
       fileName:
         input.file.originalname,
+
+      mode,
     });
 
   const context: ImportContext = {
     jobId: job.id,
-
     organizationId:
       input.organizationId,
 
     createdById:
       input.createdById,
+
+    mode,
   };
 
-  /**
-   * Fire-and-forget.
-   *
-   * We intentionally do not await this
-   * because imports execute in the
-   * background.
-   */
   void importLeadsAsync({
     context,
     file: input.file,
+    mode,
   });
 
   return {
     jobId: job.id,
+    mode,
   };
 }
 
-/**
- * -------------------------------------------------------
- * Background Import Runner
- * -------------------------------------------------------
- */
 function importLeadsAsync(
   input: ProcessImportInput
 ): void {
@@ -182,46 +151,24 @@ function importLeadsAsync(
       try {
         await failImport(input.context, error);
       } catch {
-        // Safe: failImport is idempotent
       }
     }
   });
 }
 
-
-//  part 2
-
-/**
- * -------------------------------------------------------
- * Core Import Orchestrator
- * -------------------------------------------------------
- */
 export async function processImport(
   input: ProcessImportInput
 ): Promise<void> {
   const { context, file } = input;
 
   try {
-    /**
-     * Move job to PROCESSING.
-     */
     await startImportJob(context);
 
-    /**
-     * ---------------------------------------
-     * Parse uploaded CSV
-     * ---------------------------------------
-     */
     const {
       rows,
       normalizedRows,
-    } = await parseImportFile(file);
+    } = await parseImportFile(file, { mode: input.mode || context.mode });
 
-    /**
-     * ---------------------------------------
-     * Validate parsed rows
-     * ---------------------------------------
-     */
     const {
       validRows,
       failedRows,
@@ -245,37 +192,13 @@ export async function processImport(
       rejectionReasonsSummary,
     });
 
-    /**
-     * ---------------------------------------
-     * Split into 500-row batches
-     * ---------------------------------------
-     */
     const batches =
       createBatches(validRows);
 
-    /**
-     * ---------------------------------------
-     * Progress counters
-     * ---------------------------------------
-     */
     let processedRows = 0;
-
     let successRows = 0;
-
-    const failedCount =
-      failedRows.length;
-
-
-    // let errorCsvPath:
-    //   | string
-    //   | undefined;
     let errorCsvPath: string | null = null;
 
-    /**
-     * ---------------------------------------
-     * Process each batch
-     * ---------------------------------------
-     */
     for (const batch of batches) {
       let batchSucceeded = false;
       let leads: Lead[] = [];
@@ -283,9 +206,6 @@ export async function processImport(
       try {
         leads = await prisma.$transaction(
           async (tx) => {
-            /**
-             * Persist CRM entities.
-             */
             const persistedLeads = await persistLeadBatch(
               tx,
               context,
@@ -313,7 +233,6 @@ export async function processImport(
           throw batchErr;
         }
 
-        // Handle unique constraint conflict gracefully by isolating rows individually
         console.warn(
           `[Lead Import] Batch hit unique constraint conflict for job ${context.jobId}; falling back to per-row resolution.`
         );
@@ -361,7 +280,6 @@ export async function processImport(
       }
 
       for (const lead of leads) {
-        // Only run automatic assignment when no assignee was explicitly provided
         if (!lead.assignedToId) {
           try {
             await assignLeadByRule({
@@ -382,11 +300,6 @@ export async function processImport(
         }
       }
 
-      /**
-       * -----------------------------------
-       * Update progress with accurate counts
-       * -----------------------------------
-       */
       await updateProgress(
         context,
         {
@@ -397,16 +310,6 @@ export async function processImport(
       );
     }
 
-    //part 3
-
-    /**
-     * ---------------------------------------
-     * Generate Error CSV
-     * ---------------------------------------
-     *
-     * Only generated when one or more rows
-     * failed validation.
-     */
     const errorCsv =
       generateErrorCsv(
         failedRows
@@ -420,11 +323,6 @@ export async function processImport(
         );
     }
 
-    /**
-     * ---------------------------------------
-     * Complete Import
-     * ---------------------------------------
-     */
     await completeImport(
       context,
       {
@@ -438,11 +336,6 @@ export async function processImport(
 
     return;
   } catch (error) {
-    /**
-     * ---------------------------------------
-     * Mark Import As Failed
-     * ---------------------------------------
-     */
     await failImport(
       context,
       error
@@ -452,33 +345,12 @@ export async function processImport(
   }
 }
 
-/// part 4
-
-/**
- * -------------------------------------------------------
- * Get Lead Import Status
- *
- * Used by:
- * GET /leads/import/:jobId
- * -------------------------------------------------------
- */
 export async function getLeadImportStatus(
   context: ImportContext
 ) {
   return getImportProgress(context);
 }
 
-/**
- * -------------------------------------------------------
- * Resolve Error CSV
- *
- * Used by:
- * GET /leads/import/:jobId/errors
- *
- * Returns the absolute file path that the
- * router can stream using res.download().
- * -------------------------------------------------------
- */
 export async function getLeadImportErrorFile(
   context: ImportContext
 ): Promise<string> {
@@ -510,13 +382,6 @@ export async function getLeadImportErrorFile(
   );
 }
 
-/**
- * -------------------------------------------------------
- * Import Summary
- *
- * Useful for dashboards and admin panels.
- * -------------------------------------------------------
- */
 export async function getLeadImportSummary(
   context: ImportContext
 ) {
@@ -534,24 +399,11 @@ export async function getLeadImportSummary(
 
   return {
     ...progress,
-
     fileName: job.fileName,
-
-    uploadFilePath:
-      job.uploadFilePath,
-
-    errorMessage:
-      job.errorMessage,
-
-    hasErrorCsv:
-      Boolean(
-        job.errorCsvPath
-      ),
-
-    createdAt:
-      job.createdAt,
-
-    updatedAt:
-      job.updatedAt,
+    uploadFilePath: job.uploadFilePath,
+    errorMessage: job.errorMessage,
+    hasErrorCsv: Boolean(job.errorCsvPath),
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
   };
 }
