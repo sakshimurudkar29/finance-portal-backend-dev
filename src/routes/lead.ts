@@ -30,6 +30,7 @@ import { ListLeadInput, leadIngestionSchema } from "../validators/lead.validator
 import { updateLeadScoreConfigSchema } from "../validators/lead.validator";
 import { createLeadImport } from "../services/import/leadImport.service";
 import { LeadImportMode } from "../services/import/types";
+import { importLeadsFromText } from "../services/import/textLeadImport.service";
 import { getLeadImportStatus } from "../services/import/leadImport.service";
 import { getLeadImportErrorFile } from "../services/import/leadImport.service";
 import { mergeLead } from "../services/duplicate/mergeLead.service";
@@ -2742,6 +2743,72 @@ leadsRouter.post(
   }
 );
 
+
+const importTextSchema = z.object({
+  text: z.string({ required_error: "Pasted text is required." }).min(1, "Pasted text cannot be empty."),
+});
+
+/**
+ * @openapi
+ * /leads/import-text:
+ *   post:
+ *     tags:
+ *       - Leads
+ *     summary: Bulk Lead Import from Copied and Pasted Text
+ *     description: |
+ *       Intelligently identifies, extracts, structures, deduplicates, and saves multiple leads from unstructured copied and pasted text.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - text
+ *             properties:
+ *               text:
+ *                 type: string
+ *                 description: Unstructured text containing one or more leads
+ *     responses:
+ *       200:
+ *         description: Leads successfully extracted and imported.
+ *       400:
+ *         description: Invalid request or empty text.
+ *       401:
+ *         description: Unauthorized.
+ *       403:
+ *         description: Forbidden.
+ */
+leadsRouter.post(
+  "/import-text",
+  async (req, res, next) => {
+    try {
+      const user = req.user!;
+
+      if (!user.organizationId) {
+        return next(AppError.badRequest("Invalid organization."));
+      }
+
+      if (!canPerform(user, Action.LEAD_CREATE)) {
+        return next(AppError.forbidden("You do not have permission to import leads."));
+      }
+
+      const { text } = importTextSchema.parse(req.body);
+
+      const result = await importLeadsFromText({
+        text,
+        organizationId: user.organizationId,
+        createdById: user.userId,
+      });
+
+      return res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 leadsRouter.get(
   "/import/:jobId",
