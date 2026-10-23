@@ -40,6 +40,342 @@ const swaggerDefinition = {
           },
         ]),
   ],
+  paths: {
+    "/leads/import": {
+      post: {
+        tags: ["Leads"],
+        summary: "Import leads from document",
+        description: "Starts a background lead import job for the authenticated organization supporting CSV, Excel (.xlsx, .xls), Word (.docx), and PDF formats, with selectable extraction engines ('parser', 'ai', 'auto').\n\nFeatures:\n- Multi-tenant validation\n- Magic byte format verification\n- Duplicate detection (in-file + Database)\n- Assignee validation\n- Transactional batching with concurrency conflict fallback\n- Progress tracking\n- Error CSV generation\n\nThe request returns immediately with an Import Job ID.\nUse GET /leads/import/{jobId} to monitor progress.\n",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["file"],
+                properties: {
+                  file: {
+                    type: "string",
+                    format: "binary",
+                    description: "Document file (CSV, XLSX, XLS, Word .docx, or PDF, max 10MB)",
+                  },
+                  mode: {
+                    type: "string",
+                    enum: ["parser", "ai", "auto", "automatic"],
+                    default: "parser",
+                    description: "Extraction engine mode:\n- parser: Deterministic spreadsheet / document parser\n- ai: Grok AI (xAI API) extraction\n- auto: Automatic hybrid (parser first, Grok AI fallback)\n",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "202": {
+            description: "Import started successfully.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    message: { type: "string", example: "Lead import started successfully." },
+                    jobId: { type: "string", example: "cmabc123xyz456" },
+                    mode: { type: "string", example: "parser" },
+                  },
+                },
+              },
+            },
+          },
+          "400": {
+            description: "Invalid request, missing file, or unsupported/encrypted document.",
+          },
+          "401": {
+            description: "Unauthorized.",
+          },
+          "403": {
+            description: "Forbidden. Insufficient permissions to import leads.",
+          },
+          "413": {
+            description: "Uploaded file exceeds the maximum allowed size.",
+          },
+          "500": {
+            description: "Internal server error.",
+          },
+        },
+      },
+    },
+    "/api/leads/import": {
+      post: {
+        tags: ["Leads"],
+        summary: "Import leads from document",
+        description: "Starts a background lead import job for the authenticated organization supporting CSV, Excel (.xlsx, .xls), Word (.docx), and PDF formats, with selectable extraction engines ('parser', 'ai', 'auto').",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                required: ["file"],
+                properties: {
+                  file: {
+                    type: "string",
+                    format: "binary",
+                    description: "Document file (CSV, XLSX, XLS, Word .docx, or PDF, max 10MB)",
+                  },
+                  mode: {
+                    type: "string",
+                    enum: ["parser", "ai", "auto", "automatic"],
+                    default: "parser",
+                    description: "Extraction engine mode:\n- parser: Deterministic spreadsheet / document parser\n- ai: Grok AI (xAI API) extraction\n- auto: Automatic hybrid (parser first, Grok AI fallback)\n",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "202": {
+            description: "Import started successfully.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    message: { type: "string", example: "Lead import started successfully." },
+                    jobId: { type: "string", example: "cmabc123xyz456" },
+                    mode: { type: "string", example: "parser" },
+                  },
+                },
+              },
+            },
+          },
+          "400": {
+            description: "Invalid request, missing file, or unsupported/encrypted document.",
+          },
+          "401": {
+            description: "Unauthorized.",
+          },
+          "403": {
+            description: "Forbidden. Insufficient permissions to import leads.",
+          },
+          "413": {
+            description: "Uploaded file exceeds the maximum allowed size.",
+          },
+          "500": {
+            description: "Internal server error.",
+          },
+        },
+      },
+    },
+    "/leads/import/{jobId}": {
+      get: {
+        tags: ["Leads"],
+        summary: "Get Lead Import Job Status",
+        description: "Returns the current status, progress counters, and error CSV path of an import job.\n\nPossible status values:\n- PENDING\n- PROCESSING\n- COMPLETED\n- FAILED\n- CANCELLED\n\nThe frontend can poll this endpoint while the background import is running.\n",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: "path",
+            name: "jobId",
+            required: true,
+            description: "Lead Import Job ID",
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Lead import status retrieved successfully.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    data: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", example: "cmabc123xyz456" },
+                        status: {
+                          type: "string",
+                          enum: ["PENDING", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED"],
+                        },
+                        totalRows: { type: "integer", example: 500 },
+                        processedRows: { type: "integer", example: 320 },
+                        successRows: { type: "integer", example: 310 },
+                        failedRows: { type: "integer", example: 10 },
+                        progress: { type: "number", format: "float", example: 64 },
+                        errorCsvPath: {
+                          type: "string",
+                          nullable: true,
+                          example: "uploads/import-errors/cmabc123xyz456.csv",
+                        },
+                        errorMessage: { type: "string", nullable: true, example: null },
+                        mode: { type: "string", nullable: true, example: "parser" },
+                        startedAt: { type: "string", format: "date-time", nullable: true },
+                        completedAt: { type: "string", format: "date-time", nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "400": { description: "Invalid organization." },
+          "401": { description: "Authentication required." },
+          "404": { description: "Import job not found." },
+          "500": { description: "Internal server error." },
+        },
+      },
+    },
+    "/api/leads/import/{jobId}": {
+      get: {
+        tags: ["Leads"],
+        summary: "Get Lead Import Job Status",
+        description: "Returns the current status, progress counters, and error CSV path of an import job.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: "path",
+            name: "jobId",
+            required: true,
+            description: "Lead Import Job ID",
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Lead import status retrieved successfully.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    data: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string", example: "cmabc123xyz456" },
+                        status: {
+                          type: "string",
+                          enum: ["PENDING", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED"],
+                        },
+                        totalRows: { type: "integer", example: 500 },
+                        processedRows: { type: "integer", example: 320 },
+                        successRows: { type: "integer", example: 310 },
+                        failedRows: { type: "integer", example: 10 },
+                        progress: { type: "number", format: "float", example: 64 },
+                        errorCsvPath: {
+                          type: "string",
+                          nullable: true,
+                          example: "uploads/import-errors/cmabc123xyz456.csv",
+                        },
+                        errorMessage: { type: "string", nullable: true, example: null },
+                        mode: { type: "string", nullable: true, example: "parser" },
+                        startedAt: { type: "string", format: "date-time", nullable: true },
+                        completedAt: { type: "string", format: "date-time", nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "400": { description: "Invalid organization." },
+          "401": { description: "Authentication required." },
+          "404": { description: "Import job not found." },
+          "500": { description: "Internal server error." },
+        },
+      },
+    },
+    "/leads/import/{jobId}/errors": {
+      get: {
+        tags: ["Leads"],
+        summary: "Download Lead Import Error CSV",
+        description: "Downloads the validation error report generated for a lead import job.\n\nThe error report contains every row that failed validation together with the corresponding rejection reason.\nIf the import completed without validation failures, or no error report exists, this endpoint returns 404.\n",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: "path",
+            name: "jobId",
+            required: true,
+            description: "Lead Import Job ID",
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Error CSV downloaded successfully.",
+            headers: {
+              "Content-Type": {
+                schema: { type: "string", example: "text/csv" },
+              },
+              "Content-Disposition": {
+                schema: {
+                  type: "string",
+                  example: 'attachment; filename="lead-import-errors-cmabc123xyz456.csv"',
+                },
+              },
+            },
+            content: {
+              "text/csv": {
+                schema: { type: "string" },
+              },
+            },
+          },
+          "400": { description: "Invalid organization or invalid job ID." },
+          "401": { description: "Authentication required." },
+          "404": { description: "Error CSV or import job not found." },
+          "500": { description: "Internal server error." },
+        },
+      },
+    },
+    "/api/leads/import/{jobId}/errors": {
+      get: {
+        tags: ["Leads"],
+        summary: "Download Lead Import Error CSV",
+        description: "Downloads the validation error report generated for a lead import job.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: "path",
+            name: "jobId",
+            required: true,
+            description: "Lead Import Job ID",
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Error CSV downloaded successfully.",
+            headers: {
+              "Content-Type": {
+                schema: { type: "string", example: "text/csv" },
+              },
+              "Content-Disposition": {
+                schema: {
+                  type: "string",
+                  example: 'attachment; filename="lead-import-errors-cmabc123xyz456.csv"',
+                },
+              },
+            },
+            content: {
+              "text/csv": {
+                schema: { type: "string" },
+              },
+            },
+          },
+          "400": { description: "Invalid organization or invalid job ID." },
+          "401": { description: "Authentication required." },
+          "404": { description: "Error CSV or import job not found." },
+          "500": { description: "Internal server error." },
+        },
+      },
+    },
+  },
   components: {
     securitySchemes: {
       bearerAuth: {

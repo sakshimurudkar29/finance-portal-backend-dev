@@ -15,48 +15,97 @@ import {
 } from "../../utils/identityNormalization";
 import { CountryCode } from "libphonenumber-js";
 import { extractLeadsFromUnstructuredFile } from "./aiExtraction.service";
+import { detectFileType } from "./fileTypeDetector";
+import { extractLeadsWithGrok } from "../ai/grokExtraction.service";
 import { createLeadSchema } from "../../validators/lead.validator";
 import {
   CsvValidationResult,
   FailedImportRow,
   LeadImportData,
+  LeadImportMode,
+  ParseImportFileOptions,
   ValidatedLeadRow,
 } from "./types";
 import { prisma } from "../../lib/prisma";
 
-/**
- * Maximum rows allowed in a single import.
- */
 const MAX_IMPORT_ROWS = 5000;
 
-/**
- * Parse uploaded file (CSV, XLSX, XLS, PDF, PPT, images).
- */
 export async function parseImportFile(
-  file: Express.Multer.File
+  file: Express.Multer.File,
+  options?: ParseImportFileOptions
 ): Promise<{
   rows: LeadCSVRow[];
   normalizedRows: NormalizedLeadRow[];
 }> {
-  const extension = file.originalname.split(".").pop()?.toLowerCase() || "";
-  const mime = (file.mimetype || "").toLowerCase();
+  const detected = detectFileType(file.buffer, file.originalname, file.mimetype);
+  const defaultSource =
+    detected.type === "pdf"
+      ? "PDF Import"
+      : detected.type === "docx"
+      ? "Word Import"
+      : detected.type === "xlsx" || detected.type === "xls"
+      ? "Excel Import"
+      : "CSV Import";
+
+  const rawMode = (options?.mode || process.env.LEAD_IMPORT_MODE || "parser").toLowerCase();
+  const mode: LeadImportMode = rawMode === "automatic" ? "auto" : (rawMode as LeadImportMode);
+
   let rows: LeadCSVRow[] = [];
 
-  if (["csv", "xlsx", "xls"].includes(extension)) {
-    rows = await parseSpreadsheet(
-      file.buffer,
-      file.originalname,
-      file.mimetype
+  if (mode === "ai") {
+    rows = await extractLeadsWithGrok(file, detected.type, defaultSource);
+    if (rows.length === 0) {
+      throw AppError.badRequest(
+        "Grok AI extraction completed but could not find any readable lead records in this document."
+      );
+    }
+  } else if (mode === "auto") {
+    let parserRows: LeadCSVRow[] = [];
+    let parserError: any = null;
+
+    try {
+      if (["csv", "xlsx", "xls"].includes(detected.type)) {
+        parserRows = await parseSpreadsheet(file.buffer, file.originalname, file.mimetype);
+      } else {
+        parserRows = await extractLeadsFromUnstructuredFile(file);
+      }
+    } catch (err: any) {
+      parserError = err;
+    }
+
+    const usableParserRows = parserRows.filter(
+      (r) => Boolean((r.name && r.name !== "Unknown Lead") && (r.email || r.phone))
     );
-  } else if (
-    ["pdf", "docx", "txt", "ppt", "pptx", "png", "jpg", "jpeg"].includes(
-      extension
-    ) ||
-    mime === "application/pdf"
-  ) {
-    rows = await extractLeadsFromUnstructuredFile(file);
+
+    if (!parserError && usableParserRows.length > 0) {
+      rows = usableParserRows;
+    } else {
+      if (!process.env.XAI_API_KEY) {
+        if (parserError) throw parserError;
+        throw AppError.badRequest(
+          "Parser found no readable lead records, and Grok AI extraction is unavailable because XAI_API_KEY is not configured."
+        );
+      }
+
+      try {
+        rows = await extractLeadsWithGrok(file, detected.type, defaultSource);
+        if (rows.length === 0) {
+          if (parserError) throw parserError;
+          throw AppError.badRequest(
+            "Both parser and Grok AI extraction were unable to retrieve valid lead records from this document."
+          );
+        }
+      } catch (aiErr: any) {
+        if (parserError && !(aiErr instanceof AppError)) throw parserError;
+        throw aiErr;
+      }
+    }
   } else {
-    throw AppError.badRequest("Unsupported file type.");
+    if (["csv", "xlsx", "xls"].includes(detected.type)) {
+      rows = await parseSpreadsheet(file.buffer, file.originalname, file.mimetype);
+    } else {
+      rows = await extractLeadsFromUnstructuredFile(file);
+    }
   }
 
   if (rows.length === 0) {
@@ -77,9 +126,6 @@ export async function parseImportFile(
   };
 }
 
-/**
- * Shared validation context.
- */
 interface ValidationContext {
   assignees: Set<string>;
   existingEmails: Set<string>;
@@ -89,9 +135,6 @@ interface ValidationContext {
   orgCountry: CountryCode;
 }
 
-/**
- * Loads only data required for validation.
- */
 async function buildValidationContext(
   organizationId: string,
   rows: NormalizedLeadRow[]
@@ -104,7 +147,6 @@ async function buildValidationContext(
     });
     orgCountry = resolveOrganizationCountryCode(org?.country);
   } catch {
-    // If organization lookup fails, fallback to default 'IN'
   }
 
   const rawEmails = rows
@@ -123,7 +165,6 @@ async function buildValidationContext(
     .map((p) => normalizePhone(p, orgCountry) ?? normalizeImportPhone(p) ?? p.trim())
     .filter((value): value is string => Boolean(value));
 
-  // Search using both variations to ensure matches across un-migrated or mixed case DB records
   const emailSearchList = Array.from(new Set([...rawEmails, ...normalizedEmails]));
   const phoneSearchList = Array.from(new Set([...rawPhones, ...normalizedPhones]));
 
@@ -192,9 +233,6 @@ async function buildValidationContext(
   };
 }
 
-/**
- * Duplicate Email Validation (Case-insensitive)
- */
 function validateDuplicateEmail(
   email: string | null,
   context: ValidationContext
@@ -220,9 +258,6 @@ function validateDuplicateEmail(
   return null;
 }
 
-/**
- * Duplicate Phone Validation (Normalized format)
- */
 function validateDuplicatePhone(
   phone: string | null,
   context: ValidationContext
@@ -252,9 +287,6 @@ function validateDuplicatePhone(
   return null;
 }
 
-/**
- * Assignee Validation
- */
 function validateAssignee(
   assignedToId: string | null,
   context: ValidationContext
@@ -270,9 +302,6 @@ function validateAssignee(
   return null;
 }
 
-/**
- * Validate Parsed Spreadsheet Rows
- */
 export async function validateRows(
   organizationId: string,
   rows: LeadCSVRow[],
@@ -289,9 +318,8 @@ export async function validateRows(
   for (let index = 0; index < normalizedRows.length; index++) {
     const normalizedRow = normalizedRows[index];
     const originalRow = rows[index];
-    const csvRow = index + 2; // Row number in spreadsheet (header is row 1)
+    const csvRow = index + 2;
 
-    // Zod validation with createLeadSchema
     const parsed = createLeadSchema.safeParse({
       ...normalizedRow,
       status: normalizeImportStatus(normalizedRow.status),
@@ -308,7 +336,6 @@ export async function validateRows(
       continue;
     }
 
-    // Email duplicate validation
     const emailError = validateDuplicateEmail(
       normalizedRow.email,
       context
@@ -322,7 +349,6 @@ export async function validateRows(
       continue;
     }
 
-    // Phone duplicate validation
     const phoneError = validateDuplicatePhone(
       normalizedRow.phone,
       context
@@ -336,7 +362,6 @@ export async function validateRows(
       continue;
     }
 
-    // Assignee validation
     const assigneeError = validateAssignee(
       normalizedRow.assignedToId,
       context
@@ -357,7 +382,6 @@ export async function validateRows(
       ? (normalizePhone(normalizedRow.phone, context.orgCountry) ?? normalizeImportPhone(normalizedRow.phone) ?? normalizedRow.phone.trim())
       : null;
 
-    // Valid lead domain entity preserving all central schema fields
     const lead: LeadImportData = {
       name: normalizedRow.name!,
       email: normalizedRow.email ? normalizedRow.email.toLowerCase().trim() : null,
