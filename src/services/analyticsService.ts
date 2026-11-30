@@ -153,7 +153,7 @@ export function computeConversionScores(deals: Deal[]) {
 export function computeRevenueDrivers(
   revenue: Revenue[],
   marketing: MarketingSpend[],
-  expenses: Expense[]
+  expenses: Array<Expense | { amount: number }>
 ) {
   const totalRevenue = revenue.reduce((sum, r) => sum + (r.amount || 0), 0);
   const totalMarketing = marketing.reduce((sum, m) => sum + (m.amount || 0), 0);

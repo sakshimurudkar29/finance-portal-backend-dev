@@ -1,6 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
 import * as XLSX from "xlsx";
+import crypto from "crypto";
 import { prisma } from "../lib/prisma";
 import { normalizeDealStage } from "../lib/dealStage";
 import { simulateIngestionRun } from "../services/ingestionService";
@@ -10,6 +11,7 @@ import { generateDataSenseReport, type DataSenseReport } from "../services/dataS
 import { AppError, ErrorCode } from "../shared/error";
 import { processWebhookLead } from "../services/lead/webhookLeadIngestion.service";
 import { WebhookLeadSource } from "../services/lead/webhookSourceMapper.service";
+import { ingestExternalExpense } from "../services/finance/expenseCoordinator.service";
 
 export const ingestionRouter = Router();
 
@@ -256,10 +258,16 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res, next) =>
       const dataSenseReport = generateDataSenseReport(rows, analysis);
       lastUploadAnalysisByOrganization.set(organizationId, { ...analysis, dataSenseReport });
 
+      const batchHash = anyReq.file?.buffer
+        ? crypto.createHash("sha256").update(anyReq.file.buffer).digest("hex").slice(0, 16)
+        : null;
+
       let revenueCount = 0;
       let dealCount = 0;
       let expenseCount = 0;
       let marketingCount = 0;
+      let duplicatesSkipped = 0;
+      let rowIndex = 0;
 
       for (const row of rows) {
         const lowerKeys = Object.fromEntries(
@@ -271,6 +279,7 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res, next) =>
         const dateValue = lowerKeys["date"] ?? lowerKeys["transaction_date"];
         const amountValue = Number(lowerKeys["amount"] ?? lowerKeys["value"] ?? 0);
         const currency = (lowerKeys["currency"] as string) ?? "USD";
+        const rawExternalId = (lowerKeys["external_id"] ?? lowerKeys["externalid"] ?? lowerKeys["tx_id"] ?? lowerKeys["transaction_id"] ?? lowerKeys["reference"] ?? lowerKeys["id"] ?? lowerKeys["receipt_no"] ?? null) as string | null;
 
         if (type === "revenue" || (!type && dateValue && amountValue > 0)) {
           await prisma.revenue.create({
@@ -284,21 +293,28 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res, next) =>
             },
           });
           revenueCount += 1;
+          rowIndex += 1;
           continue;
         }
 
         if (type === "expense") {
-          await prisma.expense.create({
-            data: {
-              organizationId,
-              sourceSystem: (lowerKeys["source"] as string) ?? "UPLOAD",
-              date: dateValue ? new Date(dateValue) : new Date(),
-              amount: amountValue,
-              currency,
-              category: (lowerKeys["category"] as string) ?? null,
-            },
+          const result = await ingestExternalExpense({
+            organizationId,
+            sourceSystem: (lowerKeys["source"] as string) ?? "UPLOAD",
+            date: dateValue ? new Date(dateValue) : new Date(),
+            amount: amountValue,
+            currency,
+            category: (lowerKeys["category"] as string) ?? null,
+            externalId: rawExternalId ? String(rawExternalId).trim() : null,
+            batchHash,
+            rowIndex,
           });
-          expenseCount += 1;
+          if (result.isDuplicate) {
+            duplicatesSkipped += 1;
+          } else {
+            expenseCount += 1;
+          }
+          rowIndex += 1;
           continue;
         }
 
@@ -343,6 +359,7 @@ ingestionRouter.post("/upload", upload.single("file"), async (req, res, next) =>
         expenseCount,
         marketingCount,
         dealCount,
+        duplicatesSkipped,
         analysis: lastUploadAnalysisByOrganization.get(organizationId),
       });
     } catch {

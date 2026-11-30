@@ -160,10 +160,183 @@ describe("Payments API", () => {
     expect(response.headers["content-type"]).toContain("text/csv");
   });
 
+  it("rejects payment order creation when amount exceeds invoice balance", async () => {
+    mockPrisma.invoice.findFirst.mockResolvedValue({
+      ...invoice,
+      totalAmount: 100,
+      payments: [],
+    });
+    const res = await request(app)
+      .post("/payments/create-order")
+      .set(auth)
+      .send({ invoiceId: invoice.id, amount: 101 })
+      .expect(400);
+    expect(res.body.message).toContain("exceeds outstanding balance");
+  });
+
+  it("processes a refund request via POST /payments/refund", async () => {
+    const paidPayment = {
+      ...payment,
+      status: "PAID",
+      amount: 150,
+      invoice: { ...invoice, totalAmount: 150, paidAmount: 150, balanceDue: 0, status: "PAID" },
+    };
+    mockPrisma.payment.findUnique.mockResolvedValue(paidPayment);
+    mockPrisma.payment.findFirst.mockResolvedValue(paidPayment);
+    mockPrisma.payment.update.mockResolvedValue({ ...payment, status: "REFUNDED" });
+    mockPrisma.payment.findMany.mockResolvedValue([]);
+    mockPrisma.invoice.update.mockResolvedValue({ ...invoice, status: "SENT", paidAmount: 0, balanceDue: 150 });
+
+    const res = await request(app)
+      .post("/payments/refund")
+      .set(auth)
+      .send({ paymentId: payment.id, amount: 150, reason: "Customer return" })
+      .expect(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.message).toBe("Refund processed successfully.");
+  });
+
+  it("rejects a refund request exceeding payment amount", async () => {
+    const paidPayment = {
+      ...payment,
+      status: "PAID",
+      amount: 150,
+      invoice: { ...invoice, totalAmount: 150, paidAmount: 150, balanceDue: 0, status: "PAID" },
+    };
+    mockPrisma.payment.findUnique.mockResolvedValue(paidPayment);
+    mockPrisma.payment.findFirst.mockResolvedValue(paidPayment);
+    const res = await request(app)
+      .post("/payments/refund")
+      .set(auth)
+      .send({ paymentId: payment.id, amount: 151 })
+      .expect(400);
+    expect(res.body.message).toContain("cannot exceed the refundable payment amount");
+  });
+
   it("lists payments and retrieves one payment", async () => {
     mockPrisma.payment.findMany.mockResolvedValue([{ ...payment, invoice: { id: invoice.id, clientName: "Client" } }]);
     await request(app).get("/payments").set(auth).expect(200);
     mockPrisma.payment.findFirst.mockResolvedValue({ ...payment, invoice: { ...invoice, items: [] }, events: [] });
     await request(app).get(`/payments/${payment.id}`).set(auth).expect(200);
+  });
+
+  it("handles refund.created followed by refund.processed webhook events idempotently", async () => {
+    const paidPayment = {
+      ...payment,
+      id: "pay-ref-test",
+      razorpayPaymentId: "pay_rzp_123",
+      status: "PAID",
+      amount: 100,
+      invoice: { ...invoice, totalAmount: 100, paidAmount: 100, balanceDue: 0, status: "PAID" },
+    };
+    mockPrisma.payment.findFirst.mockResolvedValue(paidPayment);
+    mockPrisma.payment.findUnique.mockResolvedValue(paidPayment);
+    mockPrisma.payment.findMany.mockResolvedValue([paidPayment]);
+    mockPrisma.payment.update.mockResolvedValue({ ...paidPayment, status: "REFUNDED" });
+    mockPrisma.invoice.update.mockResolvedValue({ ...invoice, status: "SENT", paidAmount: 0, balanceDue: 100 });
+    mockPrisma.paymentEvent.findMany.mockResolvedValue([]);
+    mockPrisma.paymentWebhookEvent.create.mockResolvedValue({ id: "whe-1" });
+    mockPrisma.paymentWebhookEvent.update.mockResolvedValue({ id: "whe-1" });
+
+    const refundBody1 = JSON.stringify({
+      event: "refund.created",
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_test_wh_123",
+            payment_id: "pay_rzp_123",
+            amount: 10000,
+            notes: { reason: "Customer requested return" },
+          },
+        },
+      },
+    });
+    const sig1 = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET!).update(refundBody1).digest("hex");
+
+    const res1 = await request(app)
+      .post("/payments/webhook")
+      .set("Content-Type", "application/json")
+      .set("X-Razorpay-Signature", sig1)
+      .set("X-Razorpay-Event-Id", "evt-wh-ref-1")
+      .send(refundBody1)
+      .expect(200);
+    expect(res1.body.success).toBe(true);
+
+    // Duplicate event: refund.processed with the same refund entity ID
+    mockPrisma.paymentEvent.findMany.mockResolvedValue([
+      {
+        id: "evt-prior-1",
+        paymentId: "pay-ref-test",
+        metadata: { refundId: "rfnd_test_wh_123", refundAmount: 100 },
+      },
+    ]);
+
+    const refundBody2 = JSON.stringify({
+      event: "refund.processed",
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_test_wh_123",
+            payment_id: "pay_rzp_123",
+            amount: 10000,
+            notes: { reason: "Customer requested return" },
+          },
+        },
+      },
+    });
+    const sig2 = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET!).update(refundBody2).digest("hex");
+
+    const res2 = await request(app)
+      .post("/payments/webhook")
+      .set("Content-Type", "application/json")
+      .set("X-Razorpay-Signature", sig2)
+      .set("X-Razorpay-Event-Id", "evt-wh-ref-2")
+      .send(refundBody2)
+      .expect(200);
+    expect(res2.body.success).toBe(true);
+  });
+
+  it("handles POST /payments/refund with duplicate refundId idempotently", async () => {
+    const paidPayment = {
+      ...payment,
+      id: "pay-api-idemp",
+      status: "PAID",
+      amount: 200,
+      invoice: { ...invoice, totalAmount: 200, paidAmount: 200, balanceDue: 0, status: "PAID" },
+    };
+    mockPrisma.payment.findUnique.mockResolvedValue(paidPayment);
+    mockPrisma.payment.findFirst.mockResolvedValue(paidPayment);
+    mockPrisma.payment.update.mockResolvedValue({ ...paidPayment, status: "PAID" });
+    mockPrisma.payment.findMany.mockResolvedValue([paidPayment]);
+    mockPrisma.paymentEvent.findMany.mockResolvedValue([]);
+    mockPrisma.invoice.update.mockResolvedValue({ ...invoice, status: "PARTIALLY_PAID", paidAmount: 100, balanceDue: 100 });
+
+    // Call 1: First refund
+    const res1 = await request(app)
+      .post("/payments/refund")
+      .set(auth)
+      .send({ paymentId: paidPayment.id, amount: 100, refundId: "rfnd_custom_idemp_key" })
+      .expect(200);
+    expect(res1.body.success).toBe(true);
+    expect(res1.body.message).toBe("Refund processed successfully.");
+    expect(res1.body.data.alreadyProcessed).toBe(false);
+
+    // Call 2: Duplicate call with the same refundId
+    mockPrisma.paymentEvent.findMany.mockResolvedValue([
+      {
+        id: "evt-prior-idemp",
+        paymentId: paidPayment.id,
+        metadata: { refundId: "rfnd_custom_idemp_key", refundAmount: 100, cumulativeRefundedAmount: 100, remainingRefundableAmount: 100 },
+      },
+    ]);
+
+    const res2 = await request(app)
+      .post("/payments/refund")
+      .set(auth)
+      .send({ paymentId: paidPayment.id, amount: 100, refundId: "rfnd_custom_idemp_key" })
+      .expect(200);
+    expect(res2.body.success).toBe(true);
+    expect(res2.body.message).toBe("Refund already processed.");
+    expect(res2.body.data.alreadyProcessed).toBe(true);
   });
 });

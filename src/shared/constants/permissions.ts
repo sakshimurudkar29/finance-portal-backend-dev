@@ -129,6 +129,17 @@ export const PERMISSIONS = {
 
   AI_COPILOT_ACCESS: "ai_copilot.access",
 
+  // ── General Ledger Permissions (Stage 9B) ──
+  LEDGER_ACCOUNTS_VIEW: "ledger:accounts:view",
+  LEDGER_ACCOUNTS_CREATE: "ledger:accounts:create",
+  LEDGER_ACCOUNTS_UPDATE: "ledger:accounts:update",
+  LEDGER_ACCOUNTS_MANAGE: "ledger:accounts:manage",
+  LEDGER_PERIODS_VIEW: "ledger:periods:view",
+  LEDGER_PERIODS_CREATE: "ledger:periods:create",
+  LEDGER_PERIODS_CLOSE: "ledger:periods:close",
+  LEDGER_PERIODS_REOPEN: "ledger:periods:reopen",
+  LEDGER_SETTINGS_VIEW: "ledger:settings:view",
+  LEDGER_SETTINGS_UPDATE: "ledger:settings:update",
 } as const;
 
 export type PermissionKey =

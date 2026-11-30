@@ -9,13 +9,15 @@ import { logger } from "../../shared/logger";
 export async function generatePayslip(
   employeeId: string,
   month: number,
-  year: number
+  year: number,
+  organizationId?: string
 ) {
   console.log("Received employeeId:", employeeId);
 
-  const employee = await prisma.employee.findUnique({
+  const employee = await prisma.employee.findFirst({
     where: {
       id: employeeId,
+      ...(organizationId ? { organizationId } : {}),
     },
     include: {
       user: true,
@@ -373,8 +375,9 @@ export async function generatePayslip(
 }
 
 
-export async function getAllPayslips() {
+export async function getAllPayslips(organizationId?: string) {
   return prisma.payslip.findMany({
+    where: organizationId ? { employee: { organizationId } } : undefined,
     include: {
       employee: {
         include: {
@@ -388,10 +391,11 @@ export async function getAllPayslips() {
   });
 }
 
-export async function getPayslipById(id: string) {
-  const payslip = await prisma.payslip.findUnique({
+export async function getPayslipById(id: string, organizationId?: string) {
+  const payslip = await prisma.payslip.findFirst({
     where: {
       id,
+      ...(organizationId ? { employee: { organizationId } } : {}),
     },
     include: {
       employee: {
@@ -409,10 +413,11 @@ export async function getPayslipById(id: string) {
   return payslip;
 }
 
-export async function deletePayslip(id: string) {
-  const payslip = await prisma.payslip.findUnique({
+export async function deletePayslip(id: string, organizationId?: string) {
+  const payslip = await prisma.payslip.findFirst({
     where: {
       id,
+      ...(organizationId ? { employee: { organizationId } } : {}),
     },
   });
 
@@ -430,11 +435,70 @@ export async function deletePayslip(id: string) {
 
   await prisma.payslip.delete({
     where: {
-      id,
+      id: payslip.id,
     },
   });
 
   return {
     message: "Payslip deleted successfully.",
   };
+}
+
+export async function getEmployeeSelfPayslips(userId: string, organizationId: string) {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      userId,
+      organizationId,
+    },
+  });
+
+  if (!employee) {
+    throw new Error("Employee profile not found for this user.");
+  }
+
+  return prisma.payslip.findMany({
+    where: {
+      employeeId: employee.id,
+      employee: {
+        organizationId,
+      },
+    },
+    orderBy: [
+      { year: "desc" },
+      { month: "desc" },
+    ],
+  });
+}
+
+export async function getEmployeeSelfPayslipById(
+  payslipId: string,
+  userId: string,
+  organizationId: string
+) {
+  const employee = await prisma.employee.findFirst({
+    where: {
+      userId,
+      organizationId,
+    },
+  });
+
+  if (!employee) {
+    throw new Error("Employee profile not found for this user.");
+  }
+
+  const payslip = await prisma.payslip.findFirst({
+    where: {
+      id: payslipId,
+      employeeId: employee.id,
+      employee: {
+        organizationId,
+      },
+    },
+  });
+
+  if (!payslip) {
+    throw new Error("Payslip not found.");
+  }
+
+  return payslip;
 }

@@ -403,6 +403,12 @@ model Organization {
   playbookRecommendations  SalesPlaybookRecommendation[] @relation("OrgPlaybookRecommendations")
   quotes                   Quote[]                       @relation("OrgQuotes")
   quoteESignEnvelopes      QuoteESignEnvelope[]          @relation("OrgQuoteESignEnvelopes")
+
+  // ── General Ledger Foundation (Stage 9B) ──
+  accounts                 Account[]
+  fiscalYears              FiscalYear[]
+  accountingPeriods        AccountingPeriod[]
+  generalLedgerSetting     GeneralLedgerSetting?
 }
 
 model Company {
@@ -606,6 +612,10 @@ model User {
   decidedNbaProposals   DealNbaProposal[]
   otpTokens             OtpToken[]
   reviewedActivityManualReviews ActivityManualReview[] @relation("ActivityManualReviewsReviewedBy")
+
+  // ── General Ledger Period Controls (Stage 9B) ──
+  closedAccountingPeriods AccountingPeriod[] @relation("PeriodClosedBy")
+  lockedAccountingPeriods AccountingPeriod[] @relation("PeriodLockedBy")
 
   @@index([organizationId])
 }
@@ -1429,6 +1439,25 @@ enum InvoiceStatus {
   SENT
   PAID
   OVERDUE
+  PARTIALLY_PAID
+}
+
+enum TaxStatus {
+  UNVERIFIED
+  VERIFIED
+  EXEMPT
+}
+
+enum ReconciliationStatus {
+  RECONCILED
+  PENDING_AUDIT
+  DISCREPANCY
+  MULTIPLE_AUDIT_ISSUES
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
 }
 
 enum PaymentStatus {
@@ -1457,23 +1486,41 @@ enum PaymentEventSource {
 }
 
 model Invoice {
-  id             String        @id @default(cuid())
-  organizationId String
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  clientId       String?
-  client         Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  clientName     String
-  dueDate        DateTime
-  status         InvoiceStatus
-  dealId         String?
-  deal           Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  items          InvoiceItem[]
-  payments       Payment[]
+  id                   String               @id @default(cuid())
+  organizationId       String
+  organization         Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientId             String?
+  client               Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName           String
+  dueDate              DateTime
+  status               InvoiceStatus
+  dealId               String?
+  deal                 Deal?                @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  items                InvoiceItem[]
+  payments             Payment[]
+
+  // Stage 3B Financial Fields
+  subtotal             Decimal              @default(0.00) @db.Decimal(15, 2)
+  discountAmount       Decimal              @default(0.00) @db.Decimal(15, 2)
+  discountType         DiscountType?
+  discountValue        Decimal?             @db.Decimal(15, 2)
+  taxRate              Decimal?             @db.Decimal(5, 2)
+  taxAmount            Decimal?             @db.Decimal(15, 2)
+  totalAmount          Decimal?             @db.Decimal(15, 2)
+  candidateTotalAmount Decimal?             @db.Decimal(15, 2)
+  paidAmount           Decimal              @default(0.00) @db.Decimal(15, 2)
+  balanceDue           Decimal?             @db.Decimal(15, 2)
+  taxStatus            TaxStatus            @default(UNVERIFIED)
+  reconciliationStatus ReconciliationStatus @default(PENDING_AUDIT)
+  reconciliationNotes  String?
+  isLegacyRecord       Boolean              @default(false)
 
   @@index([clientId])
   @@index([organizationId])
+  @@index([taxStatus])
+  @@index([reconciliationStatus])
 }
 
 model InvoiceItem {
@@ -1482,7 +1529,11 @@ model InvoiceItem {
   invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   description String
   quantity    Int
-  price       Float
+  price       Decimal  @default(0.0000) @db.Decimal(15, 4)
+  discount    Decimal  @default(0.00) @db.Decimal(5, 2)
+  taxRate     Decimal? @db.Decimal(5, 2)
+  taxAmount   Decimal? @db.Decimal(15, 2)
+  total       Decimal? @db.Decimal(15, 2)
   createdAt   DateTime @default(now())
 
   @@index([invoiceId])
@@ -3310,6 +3361,8 @@ enum PermissionModule {
   MESSAGES
   COMMUNICATION
   AI_COPILOT
+  CUSTOMERS
+  INTEGRATIONS
 }
 
 enum PermissionAction {
@@ -3323,6 +3376,8 @@ enum PermissionAction {
   APPROVE
   MANAGE
   ACCESS
+  INITIATE
+  SEND
 }
 
 model Permission {
@@ -5630,4 +5685,136 @@ model ActivityManualReview {
 //
 //   @@index([organizationId, status])
 // }
+
+// ============================================================================
+// STAGE 9B: GENERAL LEDGER FOUNDATION (COA, FISCAL YEAR, PERIODS, SETTINGS)
+// ============================================================================
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum AccountingPeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+enum RevenueRecognitionPolicy {
+  RECOGNIZE_ON_INVOICE
+  RECOGNIZE_ON_FULFILLMENT
+  PROGRESSIVE_PERCENTAGE
+}
+
+model Account {
+  id              String        @id @default(cuid())
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  accountCode     String
+  accountName     String
+  accountType     AccountType
+  accountSubType  String
+  
+  parentAccountId String?
+  parentAccount   Account?      @relation("AccountHierarchy", fields: [organizationId, parentAccountId], references: [organizationId, id], onDelete: Restrict)
+  childAccounts   Account[]     @relation("AccountHierarchy")
+
+  normalBalance   NormalBalance
+  description     String?
+  
+  isSystemAccount Boolean       @default(false)
+  isActive        Boolean       @default(true)
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, accountCode])
+  @@index([organizationId, accountType])
+  @@index([organizationId, isActive])
+  @@index([parentAccountId])
+}
+
+model FiscalYear {
+  id              String             @id @default(cuid())
+  organizationId  String
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name            String
+  startDate       DateTime           @db.Date
+  endDate         DateTime           @db.Date
+  isClosed        Boolean            @default(false)
+
+  periods         AccountingPeriod[]
+
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, name])
+  @@index([organizationId, startDate, endDate])
+}
+
+model AccountingPeriod {
+  id              String                 @id @default(cuid())
+  organizationId  String
+  organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  fiscalYearId    String
+  fiscalYear      FiscalYear             @relation(fields: [organizationId, fiscalYearId], references: [organizationId, id], onDelete: Cascade)
+
+  periodNumber    Int
+  name            String
+  startDate       DateTime               @db.Date
+  endDate         DateTime               @db.Date
+  status          AccountingPeriodStatus @default(OPEN)
+
+  closedAt        DateTime?
+  closedById      String?
+  closedBy        User?                  @relation("PeriodClosedBy", fields: [closedById], references: [id])
+
+  lockedAt        DateTime?
+  lockedById      String?
+  lockedBy        User?                  @relation("PeriodLockedBy", fields: [lockedById], references: [id])
+
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, fiscalYearId, periodNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, startDate, endDate])
+}
+
+model GeneralLedgerSetting {
+  id                       String                   @id @default(cuid())
+  organizationId           String                   @unique
+  organization             Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  baseCurrency             String                   @default("INR")
+  fiscalYearStartMonth     Int                      @default(4)
+  revenueRecognitionPolicy RevenueRecognitionPolicy @default(RECOGNIZE_ON_INVOICE)
+  gstOnAdvancesEnabled     Boolean                  @default(false)
+  
+  autoPostInvoices         Boolean                  @default(true)
+  autoPostPayments         Boolean                  @default(true)
+  autoPostExpenses         Boolean                  @default(true)
+
+  requireMakerChecker      Boolean                  @default(false)
+  makerCheckerThreshold    Decimal?                 @db.Decimal(15, 2)
+
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+}
+
 

@@ -45,6 +45,8 @@ const MODULE_MAP: Record<string, PermissionModule> = {
   messages: PermissionModule.MESSAGES,
   communication: PermissionModule.COMMUNICATION,
   ai_copilot: PermissionModule.AI_COPILOT,
+  customers: PermissionModule.CUSTOMERS,
+  integrations: PermissionModule.INTEGRATIONS,
 };
 
 const ACTION_MAP: Record<string, PermissionAction> = {
@@ -58,6 +60,8 @@ const ACTION_MAP: Record<string, PermissionAction> = {
   approve: PermissionAction.APPROVE,
   manage: PermissionAction.MANAGE,
   access: PermissionAction.ACCESS,
+  initiate: PermissionAction.INITIATE,
+  send: PermissionAction.SEND,
 };
 
 function getModule(permission: string): PermissionModule {

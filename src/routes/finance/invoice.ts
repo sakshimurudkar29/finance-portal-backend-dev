@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
+import { PaymentMethod, PaymentStatus, Prisma } from "@prisma/client";
+import crypto from "crypto";
 import { prisma } from "../../lib/prisma";
 import PDFDocument from "pdfkit";
 import { AppError } from "../../shared/error";
@@ -7,12 +9,27 @@ import {
   calculateInvoiceTotals,
   updateInvoiceStatus,
 } from "../../services/finance/invoiceService";
+import { recordManualPayment } from "../../services/finance/paymentCoordinator.service";
+import {
+  recordInvoiceAudit,
+  validateInvoiceStatusTransition,
+  getInvoiceAuditHistory,
+} from "../../services/finance/invoiceAudit.service";
 import { buildActivity } from "../../lib/activityLogger";
 import { resolveInvoiceEntity } from "../../services/activityHelper.service";
 import { FinanceNotificationAdapter } from "../../services/notification/adapters/financeNotification.adapter";
 import { logger } from "../../shared/logger";
+import { requirePermission } from "../../middleware/requirePermission";
+import { PERMISSIONS } from "../../shared/constants/permissions";
 
 export const invoiceRouter = Router();
+
+const settlementEvidenceSchema = z.object({
+  method: z.enum(["CASH", "BANK_TRANSFER", "CHEQUE", "OTHER"]),
+  reference: z.string().min(1, "Settlement reference is required when creating a PAID invoice"),
+  paidAt: z.string().optional(),
+  notes: z.string().optional(),
+});
 
 const createInvoiceSchema = z.object({
   clientId: z.string().optional(),
@@ -24,8 +41,23 @@ const createInvoiceSchema = z.object({
       description: z.string(),
       quantity: z.number(),
       price: z.number(),
+      taxRate: z.number().optional().nullable(),
+      discount: z.number().optional().nullable(),
     })
   ),
+  taxRate: z.number().optional().nullable(),
+  discountType: z.enum(["PERCENTAGE", "FIXED"]).optional().nullable(),
+  discountValue: z.number().optional().nullable(),
+  settlement: settlementEvidenceSchema.optional(),
+});
+
+const recordPaymentSchema = z.object({
+  amount: z.number().positive("Payment amount must be greater than 0"),
+  method: z.enum(["CASH", "BANK_TRANSFER", "CHEQUE", "OTHER"]).optional().default("CASH"),
+  reference: z.string().optional(),
+  idempotencyKey: z.string().optional(),
+  paidAt: z.string().optional(),
+  notes: z.string().optional(),
 });
 
 const updateInvoiceSchema = z.object({
@@ -117,7 +149,7 @@ async function logInvoiceActivity(
  *       404:
  *         description: Invoice not found
  */
-invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
+invoiceRouter.patch("/update-invoice/:id", requirePermission(PERMISSIONS.INVOICES_UPDATE), async (req, res, next) => {
   try {
     const input = updateInvoiceSchema.parse(req.body);
 
@@ -130,6 +162,9 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
         id: req.params.id,
         organizationId: req.user!.organizationId!,
       },
+      include: {
+        payments: true,
+      },
     });
 
     if (!invoice) {
@@ -138,20 +173,88 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
       });
     }
 
-    const updatedInvoice = await prisma.invoice.update({
-      where: {
-        id: req.params.id,
-      },
-      data: {
-        ...(input.clientId && { clientId: input.clientId }),
-        ...(input.clientName && { clientName: input.clientName }),
-        ...(input.dueDate && { dueDate: new Date(input.dueDate) }),
-        ...(input.status && { status: input.status }),
-      },
-      include: {
-        items: true,
-      },
-    });
+    // Protect status transitions against invalid or contradictory mutations
+    validateInvoiceStatusTransition(invoice, input.status);
+
+    const executeUpdate = async (tx: Prisma.TransactionClient) => {
+      const updated = await tx.invoice.update({
+        where: {
+          id: req.params.id,
+        },
+        data: {
+          ...(input.clientId && { clientId: input.clientId }),
+          ...(input.clientName && { clientName: input.clientName }),
+          ...(input.dueDate && { dueDate: new Date(input.dueDate) }),
+          ...(input.status && { status: input.status }),
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      // Track field changes for audit metadata
+      const changes: Record<string, { from: any; to: any }> = {};
+      if (input.clientName !== undefined && input.clientName !== invoice.clientName) {
+        changes.clientName = { from: invoice.clientName, to: input.clientName };
+      }
+      if (input.clientId !== undefined && input.clientId !== invoice.clientId) {
+        changes.clientId = { from: invoice.clientId, to: input.clientId };
+      }
+      if (input.dueDate !== undefined && new Date(input.dueDate).getTime() !== new Date(invoice.dueDate).getTime()) {
+        changes.dueDate = { from: invoice.dueDate, to: new Date(input.dueDate) };
+      }
+      if (input.status !== undefined && input.status !== invoice.status) {
+        changes.status = { from: invoice.status, to: input.status };
+      }
+
+      // Record immutable INVOICE_UPDATED audit log within transaction
+      await recordInvoiceAudit({
+        organizationId: req.user!.organizationId!,
+        actorId: req.user!.userId,
+        invoiceId: invoice.id,
+        action: "INVOICE_UPDATED",
+        metadata: {
+          changes,
+          previousValues: {
+            clientName: invoice.clientName,
+            dueDate: invoice.dueDate,
+            status: invoice.status,
+          },
+          newValues: {
+            clientName: updated.clientName,
+            dueDate: updated.dueDate,
+            status: updated.status,
+          },
+          paidAmount: Number(invoice.paidAmount ?? 0),
+          balanceDue: invoice.balanceDue !== null ? Number(invoice.balanceDue) : null,
+        },
+        tx,
+      });
+
+      // Record immutable INVOICE_STATUS_CHANGED audit log if status changed
+      if (input.status && input.status !== invoice.status) {
+        await recordInvoiceAudit({
+          organizationId: req.user!.organizationId!,
+          actorId: req.user!.userId,
+          invoiceId: invoice.id,
+          action: "INVOICE_STATUS_CHANGED",
+          metadata: {
+            fromStatus: invoice.status,
+            toStatus: input.status,
+            paidAmount: Number(invoice.paidAmount ?? 0),
+            balanceDue: invoice.balanceDue !== null ? Number(invoice.balanceDue) : null,
+          },
+          tx,
+        });
+      }
+
+      return updated;
+    };
+
+    const updatedInvoice =
+      typeof (prisma as any).$transaction === "function"
+        ? await (prisma as any).$transaction(executeUpdate)
+        : await executeUpdate(prisma as any);
 
     // Log timeline activity for invoice update
     if (input.status && input.status !== invoice.status) {
@@ -169,7 +272,7 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
     if (updatedInvoice.status === "OVERDUE" && invoice.status !== "OVERDUE") {
       try {
         const totalAmount = (updatedInvoice.items || []).reduce(
-          (sum, item) => sum + item.quantity * item.price,
+          (sum: number, item: any) => sum + item.quantity * Number(item.price),
           0
         );
         await FinanceNotificationAdapter.notifyInvoiceOverdue({
@@ -237,7 +340,7 @@ invoiceRouter.patch("/update-invoice/:id", async (req, res, next) => {
  *       201:
  *         description: Invoice created successfully
  */
-invoiceRouter.post("/create", async (req, res, next) => {
+invoiceRouter.post("/create", requirePermission(PERMISSIONS.INVOICES_CREATE), async (req, res, next) => {
   try {
     const input = createInvoiceSchema.parse(req.body);
 
@@ -247,21 +350,149 @@ invoiceRouter.post("/create", async (req, res, next) => {
       await validateClient(input.clientId, organizationId);
     }
 
-    const invoice = await prisma.invoice.create({
-      data: {
-        organizationId,
-        clientId: input.clientId,
-        clientName: input.clientName,
-        dueDate: new Date(input.dueDate),
-        status: input.status,
-        items: {
-          create: input.items,
-        },
-      },
-      include: {
-        items: true,
-      },
+    const totals = calculateInvoiceTotals({
+      items: input.items.map((item) => ({
+        description: item.description,
+        quantity: item.quantity,
+        price: item.price,
+        taxRate: item.taxRate,
+        discount: item.discount,
+      })),
+      taxRate: input.taxRate,
+      discountType: input.discountType as any,
+      discountValue: input.discountValue,
     });
+
+    // Strict financial integrity guard on direct PAID creation:
+    // Disallow synthetic payment fabrication without documented settlement evidence.
+    if (input.status === "PAID") {
+      if (
+        !input.settlement ||
+        !input.settlement.method ||
+        !input.settlement.reference ||
+        !input.settlement.reference.trim()
+      ) {
+        throw AppError.badRequest(
+          "Direct creation of an invoice with status PAID without documented settlement evidence is prohibited. Please provide settlement details (method and reference) or create the invoice as DRAFT or SENT and record payment via POST /finance/invoices/:id/record-payment."
+        );
+      }
+    }
+
+    const executeCreate = async (tx: Prisma.TransactionClient) => {
+      const isInitiallyPaid = input.status === "PAID";
+      const effectiveTotalDecimal =
+        totals.grandTotalDecimal ?? totals.subtotalDecimal ?? new Prisma.Decimal(0);
+      const initialPaidAmount = isInitiallyPaid
+        ? effectiveTotalDecimal
+        : new Prisma.Decimal(0);
+      const initialBalanceDue = isInitiallyPaid
+        ? new Prisma.Decimal(0)
+        : totals.grandTotalDecimal;
+
+      const createdInvoice = await tx.invoice.create({
+        data: {
+          organizationId,
+          clientId: input.clientId,
+          clientName: input.clientName,
+          dueDate: new Date(input.dueDate),
+          status: input.status,
+          subtotal: totals.subtotalDecimal,
+          discountAmount: totals.discountAmountDecimal,
+          discountType: input.discountType as any,
+          discountValue: input.discountValue !== undefined && input.discountValue !== null ? new Prisma.Decimal(input.discountValue) : null,
+          taxRate: totals.taxRateDecimal,
+          taxAmount: totals.taxAmountDecimal,
+          totalAmount: totals.grandTotalDecimal,
+          candidateTotalAmount: totals.candidateTotalDecimal,
+          paidAmount: initialPaidAmount,
+          balanceDue: initialBalanceDue,
+          taxStatus: totals.taxStatus as any,
+          reconciliationStatus: totals.reconciliationStatus as any,
+          reconciliationNotes: totals.reconciliationNotes,
+          isLegacyRecord: false,
+          items: {
+            create: totals.lineItems.map((li, idx) => ({
+              description: input.items[idx].description,
+              quantity: input.items[idx].quantity,
+              price: li.unitPrice,
+              discount: li.discountPercentage,
+              taxRate: li.taxRate,
+              taxAmount: li.taxAmount,
+              total: li.totalAmount,
+            })),
+          },
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      // If created with status PAID, create legitimate payment record with documented settlement evidence
+      if (isInitiallyPaid && typeof (tx as any).payment?.create === "function") {
+        const uniqueSuffix = crypto.randomBytes(4).toString("hex");
+        const initialPaymentAmount = Number(effectiveTotalDecimal);
+        const payment = await (tx as any).payment.create({
+          data: {
+            invoiceId: createdInvoice.id,
+            razorpayOrderId: `manual_order_${Date.now()}_${uniqueSuffix}`,
+            amount: initialPaymentAmount,
+            currency: "INR",
+            method: PaymentMethod.RAZORPAY,
+            status: PaymentStatus.PAID,
+            lastCheckedAt: new Date(),
+          },
+        });
+
+        // Record immutable INVOICE_PAYMENT_RECORDED audit log with documented settlement evidence
+        await recordInvoiceAudit({
+          organizationId,
+          actorId: req.user!.userId,
+          invoiceId: createdInvoice.id,
+          action: "INVOICE_PAYMENT_RECORDED",
+          metadata: {
+            paymentId: payment.id,
+            amount: initialPaymentAmount,
+            method: input.settlement!.method,
+            reference: input.settlement!.reference,
+            paidAt: input.settlement!.paidAt || new Date().toISOString(),
+            notes: input.settlement!.notes || "Documented settlement recorded at invoice creation",
+            recordedBy: req.user!.userId,
+            invoiceStatus: "PAID",
+            balanceDueAfter: 0,
+            amountPaidAfter: initialPaymentAmount,
+          },
+          tx,
+        });
+      }
+
+      // Record immutable INVOICE_CREATED audit log within transaction
+      await recordInvoiceAudit({
+        organizationId,
+        actorId: req.user!.userId,
+        invoiceId: createdInvoice.id,
+        action: "INVOICE_CREATED",
+        metadata: {
+          clientName: createdInvoice.clientName,
+          dueDate: createdInvoice.dueDate,
+          status: createdInvoice.status,
+          subtotal: totals.subtotal,
+          discountAmount: totals.discountAmount,
+          taxAmount: totals.taxAmount,
+          totalAmount: totals.grandTotal ?? totals.subtotal,
+          paidAmount: Number(createdInvoice.paidAmount ?? 0),
+          balanceDue: createdInvoice.balanceDue !== null ? Number(createdInvoice.balanceDue) : null,
+          itemCount: input.items.length,
+        },
+        tx,
+      });
+
+      return createdInvoice;
+    };
+
+    const invoice =
+      typeof (prisma as any).$transaction === "function"
+        ? await (prisma as any).$transaction(executeCreate)
+        : await executeCreate(prisma as any);
 
     // Log timeline activity for invoice creation
     await logInvoiceActivity(
@@ -275,8 +506,8 @@ invoiceRouter.post("/create", async (req, res, next) => {
 
     // Notify via Finance adapter
     try {
-      const totalAmount = input.items.reduce(
-        (sum, item) => sum + (item.quantity * item.price),
+      const totalAmount = totals.grandTotal ?? input.items.reduce(
+        (sum, item) => sum + (item.quantity * Number(item.price)),
         0
       );
       await FinanceNotificationAdapter.notifyInvoiceCreated({
@@ -301,6 +532,189 @@ invoiceRouter.post("/create", async (req, res, next) => {
 
 /**
  * @openapi
+ * /finance/invoices/{id}/record-payment:
+ *   post:
+ *     tags:
+ *       - Finance
+ *     summary: Record an offline manual payment (Cash, Bank Transfer, Cheque, Other)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: Invoice ID
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - amount
+ *             properties:
+ *               amount:
+ *                 type: number
+ *                 description: Payment amount
+ *               method:
+ *                 type: string
+ *                 enum: [CASH, BANK_TRANSFER, CHEQUE, OTHER]
+ *               reference:
+ *                 type: string
+ *                 description: External reference, cheque number, or transaction ID
+ *               paidAt:
+ *                 type: string
+ *                 description: ISO date of payment
+ *               notes:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Payment recorded and invoice balance updated successfully
+ *       400:
+ *         description: Invalid amount, overpayment, or invoice already paid
+ *       404:
+ *         description: Invoice not found
+ */
+invoiceRouter.post("/:id/record-payment", requirePermission(PERMISSIONS.INVOICES_UPDATE), async (req, res, next) => {
+  try {
+    const input = recordPaymentSchema.parse(req.body);
+
+    const idempotencyHeader = req.get("Idempotency-Key") || (req.headers["x-idempotency-key"] as string | undefined);
+    const idempotencyKey = idempotencyHeader?.trim() || input.idempotencyKey?.trim() || undefined;
+
+    const settlement = await recordManualPayment({
+      invoiceId: req.params.id,
+      organizationId: req.user!.organizationId!,
+      amount: input.amount,
+      method: input.method,
+      reference: input.reference,
+      idempotencyKey,
+      paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
+      notes: input.notes,
+      userId: req.user?.userId,
+    });
+
+    // Log timeline activity and notify ONLY for newly recorded settlements (prevent duplicate notifications)
+    if (!settlement.alreadySettled) {
+      await logInvoiceActivity(
+        req.params.id,
+        req.user!.organizationId!,
+        req.user!.userId,
+        "PAYMENT_RECORDED",
+        `Manual payment of ₹${input.amount} recorded via ${input.method}`,
+        { amount: input.amount, method: input.method, reference: input.reference, paymentId: settlement.payment.id }
+      );
+
+      // Notify via Finance adapter
+      try {
+        await FinanceNotificationAdapter.notifyPaymentReceived({
+          organizationId: req.user!.organizationId!,
+          paymentId: settlement.payment.id,
+          invoiceId: req.params.id,
+          amount: input.amount,
+          currency: "INR",
+          actorId: req.user?.userId,
+        });
+      } catch (notifErr: any) {
+        logger.error({ err: notifErr?.message, paymentId: settlement.payment.id }, "Failed to dispatch payment received notification");
+      }
+    }
+
+    const message = settlement.alreadySettled
+      ? "Payment was already recorded (idempotent replay)."
+      : (settlement.isFullyPaid ? "Payment recorded. Invoice is now fully paid." : "Payment recorded. Outstanding balance updated.");
+
+    return res.status(200).json({
+      success: true,
+      message,
+      data: {
+        payment: settlement.payment,
+        invoice: settlement.invoice,
+        amountPaid: settlement.amountPaid,
+        balanceDue: settlement.balanceDue,
+        invoiceStatus: settlement.invoiceStatus,
+        isFullyPaid: settlement.isFullyPaid,
+        isPartiallyPaid: settlement.isPartiallyPaid,
+        alreadySettled: settlement.alreadySettled,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /finance/invoices/history/{id}:
+ *   get:
+ *     tags:
+ *       - Finance
+ *     summary: Get immutable audit history for an invoice
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Audit history fetched successfully
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Permission denied
+ *       404:
+ *         description: Invoice not found
+ */
+invoiceRouter.get("/history/:id", requirePermission(PERMISSIONS.INVOICES_VIEW), async (req, res, next) => {
+  try {
+    const history = await getInvoiceAuditHistory(req.params.id, req.user!.organizationId!);
+    return res.json({ success: true, data: history });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /finance/invoices/{id}/history:
+ *   get:
+ *     tags:
+ *       - Finance
+ *     summary: Get immutable audit history for an invoice (REST alias)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Audit history fetched successfully
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Permission denied
+ *       404:
+ *         description: Invoice not found
+ */
+invoiceRouter.get("/:id/history", requirePermission(PERMISSIONS.INVOICES_VIEW), async (req, res, next) => {
+  try {
+    const history = await getInvoiceAuditHistory(req.params.id, req.user!.organizationId!);
+    return res.json({ success: true, data: history });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
  * /finance/invoices/get-invoices:
  *   get:
  *     tags:
@@ -312,12 +726,23 @@ invoiceRouter.post("/create", async (req, res, next) => {
  *       200:
  *         description: Invoices fetched successfully
  */
-invoiceRouter.get("/get-invoices", async (req, res, next) => {
+invoiceRouter.get("/get-invoices", requirePermission(PERMISSIONS.INVOICES_VIEW), async (req, res, next) => {
   try {
+    const { reconciliationStatus, status } = req.query;
+    const where: any = {
+      organizationId: req.user!.organizationId!,
+    };
+
+    if (reconciliationStatus && typeof reconciliationStatus === "string") {
+      where.reconciliationStatus = reconciliationStatus;
+    }
+
+    if (status && typeof status === "string") {
+      where.status = status;
+    }
+
     const invoices = await prisma.invoice.findMany({
-      where: {
-        organizationId: req.user!.organizationId!,
-      },
+      where,
       include: {
         items: true,
       },
@@ -353,7 +778,7 @@ invoiceRouter.get("/get-invoices", async (req, res, next) => {
  *       404:
  *         description: Invoice not found
  */
-invoiceRouter.get("/get-invoice/:id", async (req, res, next) => {
+invoiceRouter.get("/get-invoice/:id", requirePermission(PERMISSIONS.INVOICES_VIEW), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
       where: {
@@ -398,7 +823,7 @@ invoiceRouter.get("/get-invoice/:id", async (req, res, next) => {
  *       404:
  *         description: Invoice not found
  */
-invoiceRouter.get("/:id/pdf", async (req, res, next) => {
+invoiceRouter.get("/:id/pdf", requirePermission(PERMISSIONS.INVOICES_VIEW), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
       where: {
@@ -564,7 +989,8 @@ const subtotal = totals.subtotal;
 doc.fillColor("black");
 
 invoice.items.forEach((item, index) => {
-  const amount = item.quantity * item.price;
+  const itemPrice = Number(item.price);
+  const amount = item.quantity * itemPrice;
 
       if (index % 2 === 0) {
        doc.save();
@@ -585,7 +1011,7 @@ doc.fillColor("black");
   align: "center",
   lineBreak: false,
 });
-      doc.text(formatCurrency(item.price), 360, y + 7, {
+      doc.text(formatCurrency(itemPrice), 360, y + 7, {
   width: 80,
   align: "right",
   lineBreak: false,
@@ -602,8 +1028,10 @@ doc.fillColor("black");
     // TOTALS
     // ===========================
 
-  const tax = totals.tax;
-const grandTotal = totals.grandTotal;
+    const isVerified = totals.isTaxFullyVerified && totals.grandTotal !== null;
+    const taxLabel = totals.taxStatus === "EXEMPT"
+      ? "Tax (Exempt 0%)"
+      : (totals.taxRate !== null ? `Tax (${totals.taxRate}%)` : "Tax");
 
     y += 20;
 
@@ -621,24 +1049,39 @@ const grandTotal = totals.grandTotal;
 
     y += 20;
 
-    doc.text("Tax (18%)", 340, y);
-    doc.text(formatCurrency(tax), 450, y, {
-      width: 90,
-      align: "right",
-    });
+    if (isVerified) {
+      doc.text(taxLabel, 340, y);
+      doc.text(formatCurrency(totals.tax ?? 0), 450, y, {
+        width: 90,
+        align: "right",
+      });
+    } else {
+      doc.text("Tax", 340, y);
+      doc.text("UNVERIFIED", 450, y, {
+        width: 90,
+        align: "right",
+      });
+    }
 
     y += 30;
 
-    doc.rect(330, y - 5, 220, 30).fill("#1f4e79");
+    doc.rect(330, y - 5, 220, 30).fill(isVerified ? "#1f4e79" : "#7f8c8d");
 
     doc.fillColor("white").font("Helvetica-Bold").fontSize(14);
 
-    doc.text("Grand Total", 340, y + 4);
-
-    doc.text(formatCurrency(grandTotal), 430, y + 4, {
-      width: 110,
-      align: "right",
-    });
+    if (isVerified) {
+      doc.text("Grand Total", 340, y + 4);
+      doc.text(formatCurrency(totals.grandTotal!), 430, y + 4, {
+        width: 110,
+        align: "right",
+      });
+    } else {
+      doc.text("Total", 340, y + 4);
+      doc.text("PENDING AUDIT", 430, y + 4, {
+        width: 110,
+        align: "right",
+      });
+    }
 
     doc.fillColor("black");
 

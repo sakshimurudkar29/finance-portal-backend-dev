@@ -1,6 +1,6 @@
-import { Router } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import crypto from "crypto";
-import { PaymentEventSource, PaymentStatus } from "@prisma/client";
+import { PaymentEventSource, PaymentMethod, PaymentStatus } from "@prisma/client";
 import {
   createOrder,
   IdempotencyConflictError,
@@ -10,8 +10,16 @@ import {
 import { prisma } from "../lib/prisma";
 import { reconcilePayment } from "../services/payment/paymentReconciliation.service";
 import { requireAuth, requireOrganization, requireRole } from "../middleware/auth";
+import { requirePermission } from "../middleware/requirePermission";
+import { PERMISSIONS } from "../shared/constants/permissions";
 import { recordPaymentEvent } from "../services/payment/paymentAudit.service";
 import { changePaymentStatus } from "../services/payment/paymentState.service";
+import {
+  settlePayment,
+  processRefund,
+  validatePaymentAmount,
+} from "../services/finance/paymentCoordinator.service";
+import { AppError } from "../shared/error";
 import { razorpay } from "../lib/razorpay";
 import { paymentRateLimiter } from "../middleware/paymentRateLimit";
 import { config } from "../shared/config";
@@ -20,8 +28,24 @@ import { buildActivity } from "../lib/activityLogger";
 import { resolveInvoiceEntity } from "../services/activityHelper.service";
 import { FinanceNotificationAdapter } from "../services/notification/adapters/financeNotification.adapter";
 import { logger } from "../shared/logger";
+import { scrubSensitiveMetadata } from "../shared/utils/metadataScrubber";
 
 export const paymentRouter = Router();
+
+// Granular RBAC middleware with ADMIN/CEO role fallback for 100% backward compatibility
+const requirePaymentManage = (req: Request, res: Response, next: NextFunction) => {
+  if (req.user?.role === "ADMIN" || req.user?.role === "CEO") {
+    return next();
+  }
+  return requirePermission(PERMISSIONS.INVOICES_UPDATE)(req, res, next);
+};
+
+const requirePaymentView = (req: Request, res: Response, next: NextFunction) => {
+  if (req.user?.role === "ADMIN" || req.user?.role === "CEO") {
+    return next();
+  }
+  return requirePermission(PERMISSIONS.INVOICES_VIEW)(req, res, next);
+};
 
 const PAYMENT_EXPIRY_MS = config.payments.expiryMs;
 
@@ -48,7 +72,7 @@ async function logPaymentActivity(
       });
     }
   } catch (e) {
-    console.error("Failed to log payment activity:", e);
+    logger.warn({ err: e }, "Failed to log payment activity");
   }
 }
 
@@ -100,7 +124,7 @@ paymentRouter.get("/health", requireAuth, requireOrganization, requireRole(["ADM
  *       200:
  *         description: Payment events in chronological order
  */
-paymentRouter.get("/:paymentId/history", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/:paymentId/history", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   const payment = await prisma.payment.findFirst({ where: { id: req.params.paymentId, invoice: { organizationId: req.user!.organizationId! } }, select: { id: true } });
   if (!payment) return res.status(404).json({ success: false, message: "Payment not found." });
   const events = await prisma.paymentEvent.findMany({ where: { paymentId: payment.id }, orderBy: { createdAt: "asc" } });
@@ -143,7 +167,7 @@ paymentRouter.get("/:paymentId/history", requireAuth, requireOrganization, requi
  *       409:
  *         description: The idempotency key was already used for a different request
  */
-paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), paymentRateLimiter, async (req, res) => {
+paymentRouter.post("/create-order", requireAuth, requireOrganization, requirePaymentManage, paymentRateLimiter, async (req, res) => {
   const { invoiceId, amount } = req.body;
   const headerIdempotencyKey = req.get("Idempotency-Key")?.trim();
   const bodyIdempotencyKey = typeof req.body.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : undefined;
@@ -165,6 +189,11 @@ paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRol
       id: invoiceId,
       organizationId: req.user!.organizationId!,
     },
+    include: {
+      payments: {
+        where: { status: "PAID" },
+      },
+    },
   });
 
   if (!invoice) {
@@ -181,6 +210,24 @@ paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRol
     });
   }
 
+  // Overpayment Guard: Enforce amount <= balanceDue
+  if (invoice.totalAmount !== null && invoice.totalAmount !== undefined) {
+    const existingPaid = (invoice.payments || []).reduce((sum, p) => sum + p.amount, 0);
+    const effectiveBalance = Math.max(0, Number(invoice.totalAmount) - existingPaid);
+    if (effectiveBalance <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invoice has already been paid in full or has zero balance due.",
+      });
+    }
+    if (amount > effectiveBalance) {
+      return res.status(400).json({
+        success: false,
+        message: `Requested payment amount (${amount}) exceeds outstanding balance of ${effectiveBalance.toFixed(2)}. Overpayment is not permitted.`,
+      });
+    }
+  }
+
   try {
     const order = await createOrder(amount, invoiceId, idempotencyKey);
     return res.json({ success: true, data: order });
@@ -188,7 +235,7 @@ paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRol
     if (error instanceof IdempotencyConflictError) {
       return res.status(409).json({ success: false, message: error.message });
     }
-    console.error(error);
+    logger.error({ requestId: res.locals?.requestId, err: error }, "Failed to create payment order.");
     return res.status(500).json({ success: false, message: "Unable to create payment order." });
   }
 });
@@ -255,7 +302,7 @@ paymentRouter.post("/create-order", requireAuth, requireOrganization, requireRol
  *       500:
  *         description: Unexpected payment verification error
  */
-paymentRouter.post("/verify", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.post("/verify", requireAuth, requireOrganization, requirePaymentManage, async (req, res) => {
   try {
     const { invoiceId, orderId, paymentId, signature } = req.body;
 
@@ -265,16 +312,16 @@ paymentRouter.post("/verify", requireAuth, requireOrganization, requireRole(["AD
         message: "invoiceId, orderId, paymentId and signature are required",
       });
     }
-     const existingPayment = await prisma.payment.findFirst({
-  where: { razorpayOrderId: orderId, invoice: { organizationId: req.user!.organizationId! } },
-});
+    const existingPayment = await prisma.payment.findFirst({
+      where: { razorpayOrderId: orderId, invoice: { organizationId: req.user!.organizationId! } },
+    });
 
-if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
-  return res.status(404).json({
-    success: false,
-    message: "Payment record not found.",
-  });
-}
+    if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment record not found.",
+      });
+    }
 
     const payment = verifyPayment(orderId, paymentId, signature);
 
@@ -296,62 +343,52 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
       });
     }
 
-    const updatedPayment = await prisma.payment.update({
-      where: {
-        razorpayOrderId: orderId,
-      },
-      data: {
-  razorpayPaymentId: paymentId,
-  signature,
-  status: "PAID",
-  paidAt: new Date(),
-  paymentAttempts: {
-    increment: 1,
-  },
-  lastCheckedAt: new Date(),
-},
+    const settlement = await settlePayment({
+      paymentId: existingPayment.id,
+      organizationId: req.user!.organizationId!,
+      razorpayPaymentId: paymentId,
+      signature,
+      paidAt: new Date(),
+      source: PaymentEventSource.VERIFY,
+      message: "Payment verified successfully",
     });
-
-    await prisma.invoice.update({
-      where: {
-        id: invoiceId,
-      },
-      data: {
-        status: "PAID",
-      },
-    });
-    await recordPaymentEvent({ paymentId: updatedPayment.id, previousStatus: existingPayment.status, status: PaymentStatus.PAID, source: PaymentEventSource.VERIFY, message: "Payment verified successfully" });
 
     // Log timeline activity for payment verification
     await logPaymentActivity(
       invoiceId,
       req.user!.organizationId!,
       "PAYMENT_VERIFIED",
-      `Payment of ${existingPayment.amount} ${existingPayment.currency} verified successfully`,
-      { amount: existingPayment.amount, currency: existingPayment.currency, razorpayPaymentId: paymentId }
+      `Payment of ${settlement.payment.amount} ${settlement.payment.currency} verified successfully`,
+      { amount: settlement.payment.amount, currency: settlement.payment.currency, razorpayPaymentId: paymentId }
     );
 
     // Notify via Finance adapter
     try {
       await FinanceNotificationAdapter.notifyPaymentReceived({
         organizationId: req.user!.organizationId!,
-        paymentId: updatedPayment.id,
+        paymentId: settlement.payment.id,
         invoiceId,
-        amount: existingPayment.amount,
-        currency: existingPayment.currency,
+        amount: settlement.payment.amount,
+        currency: settlement.payment.currency,
         actorId: req.user?.userId,
       });
     } catch (notifErr: any) {
-      logger.error({ err: notifErr?.message, paymentId: updatedPayment.id }, "Failed to dispatch payment received notification");
+      logger.error({ err: notifErr?.message, paymentId: settlement.payment.id }, "Failed to dispatch payment received notification");
     }
 
     return res.json({
       success: true,
-      message: "Payment verified successfully.",
-      invoiceStatus: "PAID",
-      data: updatedPayment,
+      message: settlement.alreadySettled ? "Payment already verified." : "Payment verified successfully.",
+      invoiceStatus: settlement.invoiceStatus,
+      data: settlement.payment,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
     return res.status(500).json({
       success: false,
       message: "Payment verification failed.",
@@ -380,7 +417,7 @@ if (!existingPayment || existingPayment.invoiceId !== invoiceId) {
  *       200:
  *         description: Payment status
  */
-paymentRouter.get("/:paymentId/status", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/:paymentId/status", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   try {
     const { paymentId } = req.params;
 
@@ -416,7 +453,7 @@ paymentRouter.get("/:paymentId/status", requireAuth, requireOrganization, requir
       razorpayStatus,
     });
   } catch (error) {
-    console.error(error);
+    logger.error({ requestId: res.locals?.requestId, err: error }, "Failed to fetch payment status.");
 
     return res.status(500).json({
       success: false,
@@ -527,31 +564,56 @@ paymentRouter.post("/webhook", async (req, res) => {
         });
       }
 
-      const updatedPayment = await prisma.payment.update({
-        where: {
+      const paymentToSettle = (typeof (prisma.payment as any).findUnique === "function"
+        ? await prisma.payment.findUnique({ where: { razorpayOrderId: entity.order_id }, include: { invoice: true } })
+        : null) || (typeof (prisma.payment as any).findFirst === "function"
+        ? await prisma.payment.findFirst({ where: { razorpayOrderId: entity.order_id }, include: { invoice: true } })
+        : null);
+
+      if (!paymentToSettle) {
+        logger.warn(
+          { orderId: entity.order_id, razorpayPaymentId: entity.id, invoiceId },
+          "Payment captured webhook received for unregistered order ID. Mutation rejected to preserve financial integrity."
+        );
+        return res.status(404).json({
+          success: false,
+          message: "Payment order not found. Cannot mark invoice PAID without verified settlement evidence.",
+        });
+      }
+
+      // Validate invoice reference consistency
+      if (paymentToSettle.invoiceId !== invoiceId) {
+        logger.warn(
+          {
+            orderId: entity.order_id,
+            registeredInvoiceId: paymentToSettle.invoiceId,
+            webhookInvoiceId: invoiceId,
+          },
+          "Payment captured webhook invoiceId mismatch with registered payment order."
+        );
+        return res.status(409).json({
+          success: false,
+          message: "Payment order is assigned to a different invoice.",
+        });
+      }
+
+      // Settle payment atomically via Payment Coordinator, recalculating balances and preventing overpayment
+      const settlement = await settlePayment({
+        paymentId: paymentToSettle.id,
+        organizationId: paymentToSettle.invoice?.organizationId,
+        razorpayPaymentId: entity.id,
+        method: entity.method === "card" ? PaymentMethod.CARD : PaymentMethod.RAZORPAY,
+        paidAt: entity.created_at ? new Date(entity.created_at * 1000) : new Date(),
+        source: PaymentEventSource.WEBHOOK,
+        message: "Payment captured via webhook",
+        metadata: scrubSensitiveMetadata({
           razorpayOrderId: entity.order_id,
-        },
-        data: {
           razorpayPaymentId: entity.id,
-          status: "PAID",
-          webhookReceived: true,
-          paidAt: new Date(entity.created_at * 1000),
-          lastCheckedAt: new Date(),
-          method:
-            entity.method === "card"
-              ? "CARD"
-              : "RAZORPAY",
-        },
+          amountPaise: entity.amount,
+        }),
       });
 
-      await prisma.invoice.update({
-        where: {
-          id: invoiceId,
-        },
-        data: {
-          status: "PAID",
-        },
-      });
+      const updatedPayment = settlement.payment;
 
       // Log timeline activity for webhook payment capture
       try {
@@ -586,7 +648,30 @@ paymentRouter.post("/webhook", async (req, res) => {
           }
         }
       } catch (e) {
-        console.error("Failed to log webhook payment capture activity:", e);
+        logger.warn({ err: e }, "Failed to log webhook payment capture activity");
+      }
+    }
+
+    if ((event === "refund.processed" || event === "refund.created") && payload?.payload?.refund?.entity) {
+      const refundEntity = payload.payload.refund.entity;
+      const rzpPaymentId = refundEntity.payment_id;
+      const refundAmountINR = refundEntity.amount ? refundEntity.amount / 100 : undefined;
+      const paymentRecord = await prisma.payment.findFirst({
+        where: { razorpayPaymentId: rzpPaymentId },
+      });
+      if (paymentRecord) {
+        await processRefund({
+          paymentId: paymentRecord.id,
+          amount: refundAmountINR,
+          reason: refundEntity.notes?.reason || "Refund processed via webhook",
+          source: PaymentEventSource.WEBHOOK,
+          refundId: refundEntity.id,
+          metadata: {
+            razorpayRefundId: refundEntity.id,
+            webhookEvent: event,
+            webhookEventId,
+          },
+        });
       }
     }
 
@@ -595,15 +680,48 @@ paymentRouter.post("/webhook", async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid payment failure payload." });
       }
 
+      const existingPayment = (typeof (prisma.payment as any).findUnique === "function"
+        ? await prisma.payment.findUnique({ where: { razorpayOrderId: entity.order_id } })
+        : null) || (typeof (prisma.payment as any).findFirst === "function"
+        ? await prisma.payment.findFirst({ where: { razorpayOrderId: entity.order_id } })
+        : null);
+
+      if (!existingPayment) {
+        logger.warn({ orderId: entity.order_id }, "Payment failed webhook received for unknown payment record.");
+        return res.status(404).json({ success: false, message: "Payment record not found." });
+      }
+
+      const failureReason = entity.error_description || "Payment failed at Razorpay";
+
       const failedPayment = await prisma.payment.update({
         where: {
-          razorpayOrderId: entity.order_id,
+          id: existingPayment.id,
         },
         data: {
-          razorpayPaymentId: entity.id,
+          razorpayPaymentId: entity.id || existingPayment.razorpayPaymentId,
           status: "FAILED",
+          failureReason,
+          lastCheckedAt: new Date(),
           webhookReceived: true,
         },
+      });
+
+      // Record immutable PaymentEvent in audit history
+      await recordPaymentEvent({
+        paymentId: failedPayment.id,
+        previousStatus: existingPayment.status,
+        status: PaymentStatus.FAILED,
+        source: PaymentEventSource.WEBHOOK,
+        message: failureReason,
+        metadata: scrubSensitiveMetadata({
+          razorpayPaymentId: entity.id,
+          razorpayOrderId: entity.order_id,
+          errorCode: entity.error_code,
+          errorDescription: entity.error_description,
+          errorSource: entity.error_source,
+          errorStep: entity.error_step,
+          errorReason: entity.error_reason,
+        }),
       });
 
       // Log timeline activity for webhook payment failure
@@ -640,7 +758,7 @@ paymentRouter.post("/webhook", async (req, res) => {
           }
         }
       } catch (e) {
-        console.error("Failed to log webhook payment failure activity:", e);
+        logger.warn({ err: e }, "Failed to log webhook payment failure activity");
       }
     }
 
@@ -681,7 +799,7 @@ paymentRouter.post("/webhook", async (req, res) => {
  *       200:
  *         description: Payment status fetched successfully
  */
-paymentRouter.get("/status/:orderId", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/status/:orderId", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   try {
     const payment = await prisma.payment.findFirst({
       where: { razorpayOrderId: req.params.orderId, invoice: { organizationId: req.user!.organizationId! } },
@@ -711,7 +829,7 @@ paymentRouter.get("/status/:orderId", requireAuth, requireOrganization, requireR
       },
     });
   } catch (error) {
-    console.error(error);
+    logger.error({ requestId: res.locals?.requestId, err: error }, "Unable to fetch payment status.");
 
     return res.status(500).json({
       success: false,
@@ -724,7 +842,7 @@ paymentRouter.post(
   "/reconcile/:invoiceId",
   requireAuth,
   requireOrganization,
-  requireRole(["ADMIN", "CEO"]),
+  requirePaymentManage,
   async (req, res) => {
     try {
       const invoice = await prisma.invoice.findFirst({
@@ -739,10 +857,15 @@ paymentRouter.post(
         return res.status(404).json({ success: false, message: "Invoice not found." });
       }
 
-      const result = await reconcilePayment(invoice.id);
+      const result = await reconcilePayment(
+        invoice.id,
+        req.user!.organizationId!,
+        undefined,
+        { confirmGhostReset: Boolean((req.body as any)?.confirmGhostReset) }
+      );
       return res.json({ success: true, data: result });
     } catch (error) {
-      console.error(error);
+      logger.error({ requestId: res.locals?.requestId, err: error }, "Unable to reconcile payment.");
       return res.status(500).json({ success: false, message: "Unable to reconcile payment." });
     }
   }
@@ -764,7 +887,7 @@ paymentRouter.get(
   "/analytics",
   requireAuth,
   requireOrganization,
-  requireRole(["ADMIN", "CEO"]),
+  requirePaymentView,
   async (req, res) => {
     try {
       const where = { invoice: { organizationId: req.user!.organizationId! } };
@@ -799,7 +922,7 @@ paymentRouter.get(
         },
       });
     } catch (error) {
-      console.error(error);
+      logger.error({ requestId: res.locals?.requestId, err: error }, "Unable to calculate payment analytics.");
       return res.status(500).json({ success: false, message: "Unable to calculate payment analytics." });
     }
   }
@@ -824,7 +947,7 @@ paymentRouter.get(
  *       200:
  *         description: Payment order created successfully
  */
-paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), paymentRateLimiter, async (req, res) => {
+paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requirePaymentManage, paymentRateLimiter, async (req, res) => {
   try {
     const invoiceWithItems = await prisma.invoice.findFirst({
       where: {
@@ -850,10 +973,14 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
       });
     }
 
-    const totalAmount = invoiceWithItems.items.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0
-    );
+    const retryAmount = (invoiceWithItems.balanceDue !== null && invoiceWithItems.balanceDue !== undefined && Number(invoiceWithItems.balanceDue) > 0)
+      ? Number(invoiceWithItems.balanceDue)
+      : (invoiceWithItems.totalAmount !== null && invoiceWithItems.totalAmount !== undefined && Number(invoiceWithItems.totalAmount) > 0)
+        ? Number(invoiceWithItems.totalAmount)
+        : invoiceWithItems.items.reduce(
+            (sum, item) => sum + Number(item.price) * item.quantity,
+            0
+          );
 
     const existingPayment = await prisma.payment.findFirst({
       where: {
@@ -893,7 +1020,7 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
       }
     }
 
-    const order = await createOrder(totalAmount, invoiceWithItems.id);
+    const order = await createOrder(retryAmount, invoiceWithItems.id);
     const retryPayment = await prisma.payment.findUnique({
       where: { razorpayOrderId: order.orderId },
       select: { id: true },
@@ -908,7 +1035,7 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
       req.user!.organizationId!,
       "PAYMENT_RETRY",
       "Payment retry initiated for invoice",
-      { amount: totalAmount }
+      { amount: retryAmount }
     );
 
     return res.json({
@@ -917,7 +1044,7 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
       data: order,
     });
   } catch (error) {
-    console.error(error);
+    logger.error({ requestId: res.locals?.requestId, err: error }, "Unable to retry payment.");
 
     return res.status(500).json({
       success: false,
@@ -926,19 +1053,61 @@ paymentRouter.post("/retry/:invoiceId", requireAuth, requireOrganization, requir
   }
 });
 
-paymentRouter.get("/dashboard", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/dashboard", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   try {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfWeek = new Date(startOfDay); startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const where = { invoice: { organizationId: req.user!.organizationId! } };
-    const [payments, recent] = await Promise.all([
-      prisma.payment.findMany({ where, select: { amount: true, status: true, paidAt: true, createdAt: true, paymentAttempts: true, failureReason: true } }),
+    const [payments, recent, discrepancyCount] = await Promise.all([
+      prisma.payment.findMany({
+        where,
+        select: {
+          id: true,
+          amount: true,
+          status: true,
+          paidAt: true,
+          createdAt: true,
+          paymentAttempts: true,
+          failureReason: true,
+          events: {
+            select: { metadata: true, status: true },
+          },
+        },
+      }),
       prisma.payment.findMany({ where, orderBy: { createdAt: "desc" }, take: 10, include: { invoice: { select: { id: true, clientName: true } } } }),
+      typeof (prisma.invoice as any)?.count === "function"
+        ? prisma.invoice.count({
+            where: {
+              organizationId: req.user!.organizationId!,
+              reconciliationStatus: "DISCREPANCY",
+            },
+          })
+        : Promise.resolve(0),
     ]);
+
+    const getNetPaidAmount = (p: any): number => {
+      if (p.status === PaymentStatus.REFUNDED) return 0;
+      if (p.status !== PaymentStatus.PAID) return 0;
+      const originalAmount = Number(p.amount || 0);
+      let totalRefunded = 0;
+      if (Array.isArray(p.events)) {
+        for (const evt of p.events) {
+          const meta = evt.metadata as Record<string, any> | null;
+          if (meta && meta.refundAmount !== undefined && meta.refundAmount !== null) {
+            totalRefunded += Number(meta.refundAmount);
+          }
+        }
+      }
+      return Math.max(0, originalAmount - totalRefunded);
+    };
+
     const paid = payments.filter((p) => p.status === PaymentStatus.PAID);
-    const revenueSince = (date: Date) => paid.filter((p) => p.paidAt && p.paidAt >= date).reduce((sum, p) => sum + p.amount, 0);
+    const revenueSince = (date: Date) =>
+      paid
+        .filter((p) => p.paidAt && p.paidAt >= date)
+        .reduce((sum, p) => sum + getNetPaidAmount(p), 0);
     const failureReasons = new Map<string, number>();
     payments.filter((p) => p.status === PaymentStatus.FAILED).forEach((p) => failureReasons.set(p.failureReason || "Unknown", (failureReasons.get(p.failureReason || "Unknown") || 0) + 1));
     const averageCompletionTime = paid.length ? paid.reduce((sum, p) => sum + (p.paidAt!.getTime() - p.createdAt.getTime()), 0) / paid.length : 0;
@@ -950,19 +1119,23 @@ paymentRouter.get("/dashboard", requireAuth, requireOrganization, requireRole(["
       successfulPayments: paid.length, successRate: payments.length ? (paid.length / payments.length) * 100 : 0,
       recoveryRate: paid.length ? (paid.filter((p) => p.paymentAttempts > 1).length / paid.length) * 100 : 0,
       averageCompletionTime, recentPayments: recent,
+      reconciliationDiscrepanciesCount: discrepancyCount,
       topFailedReasons: [...failureReasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })),
     }});
-  } catch (error) { console.error(error); return res.status(500).json({ success: false, message: "Unable to build payment dashboard." }); }
+  } catch (error) {
+    logger.error({ requestId: res.locals.requestId, err: error }, "Unable to build payment dashboard.");
+    return res.status(500).json({ success: false, message: "Unable to build payment dashboard." });
+  }
 });
 
-paymentRouter.get("/export", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/export", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   const payments = await prisma.payment.findMany({ where: { invoice: { organizationId: req.user!.organizationId! } }, include: { invoice: { select: { id: true, clientName: true } } }, orderBy: { createdAt: "desc" } });
   const q = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
   const csv = ["Invoice,Customer,Amount,Status,Method,Paid At,Retry Count,Failure Reason", ...payments.map((p) => [p.invoice.id, p.invoice.clientName, p.amount, p.status, p.method, p.paidAt?.toISOString(), p.paymentAttempts, p.failureReason].map(q).join(","))].join("\n");
   res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", "attachment; filename=payments.csv"); return res.send(csv);
 });
 
-paymentRouter.get("/", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+paymentRouter.get("/", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   const { invoiceId, paymentId, status, method, customer, from, to, minAmount, maxAmount, retries } = req.query;
   const where: any = { invoice: { organizationId: req.user!.organizationId!, ...(invoiceId ? { id: String(invoiceId) } : {}), ...(customer ? { clientName: { contains: String(customer), mode: "insensitive" } } : {}) } };
   if (paymentId) where.id = String(paymentId); if (status) where.status = String(status); if (method) where.method = String(method);
@@ -973,7 +1146,72 @@ paymentRouter.get("/", requireAuth, requireOrganization, requireRole(["ADMIN", "
   return res.json({ success: true, data: payments });
 });
 
-paymentRouter.get("/:id", requireAuth, requireOrganization, requireRole(["ADMIN", "CEO"]), async (req, res) => {
+/**
+ * @openapi
+ * /payments/refund:
+ *   post:
+ *     tags:
+ *       - Payments
+ *     summary: Process a payment refund (full or partial)
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - paymentId
+ *             properties:
+ *               paymentId:
+ *                 type: string
+ *               amount:
+ *                 type: number
+ *                 description: Refund amount. If omitted, the full payment amount is refunded.
+ *               reason:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Refund processed successfully
+ *       400:
+ *         description: Invalid refund amount or payment not settled
+ *       404:
+ *         description: Payment not found
+ */
+paymentRouter.post("/refund", requireAuth, requireOrganization, requirePaymentManage, async (req, res) => {
+  try {
+    const { paymentId, amount, reason, refundId } = req.body;
+    if (!paymentId) {
+      return res.status(400).json({ success: false, message: "paymentId is required." });
+    }
+    if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)) {
+      return res.status(400).json({ success: false, message: "Refund amount must be a positive number." });
+    }
+
+    const result = await processRefund({
+      paymentId,
+      organizationId: req.user!.organizationId!,
+      amount,
+      reason,
+      source: PaymentEventSource.API,
+      refundId: typeof refundId === "string" ? refundId.trim() : undefined,
+    });
+
+    return res.json({
+      success: true,
+      message: result.alreadyProcessed ? "Refund already processed." : "Refund processed successfully.",
+      data: result,
+    });
+  } catch (error: any) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: "Failed to process refund." });
+  }
+});
+
+paymentRouter.get("/:id", requireAuth, requireOrganization, requirePaymentView, async (req, res) => {
   const payment = await prisma.payment.findFirst({ where: { id: req.params.id, invoice: { organizationId: req.user!.organizationId! } }, include: { invoice: { include: { items: true } }, events: { orderBy: { createdAt: "asc" } } } });
   if (!payment) return res.status(404).json({ success: false, message: "Payment not found." });
   return res.json({ success: true, data: payment });

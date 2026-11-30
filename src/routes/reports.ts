@@ -2,6 +2,10 @@ import { Router, Request, Response } from "express";
 import { prisma } from "../lib/prisma";
 import { generateCSV } from "../utils/csv";
 import PDFDocument from "pdfkit";
+import { requirePermission } from "../middleware/requirePermission";
+import { PERMISSIONS } from "../shared/constants/permissions";
+import { reconcilePnLExpenses } from "../services/finance/expenseCoordinator.service";
+import { logger } from "../shared/logger";
 
 export const reportsRouter = Router();
 
@@ -17,6 +21,8 @@ interface ReportRequest {
  *   post:
  *     summary: Generate CSV or PDF reports
  *     tags: [Reports]
+ *     security:
+ *       - bearerAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -42,13 +48,19 @@ interface ReportRequest {
  *         description: Report generated successfully
  *       400:
  *         description: Invalid request
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
  *       500:
  *         description: Internal server error
  */
 reportsRouter.post(
   "/generate",
+  requirePermission(PERMISSIONS.REPORTS_EXPORT),
   async (req: Request, res: Response): Promise<void> => {
     try {
+      const organizationId = req.user!.organizationId!;
       const { entity, format } = req.body as ReportRequest;
 
       const allowedEntities = [
@@ -75,7 +87,9 @@ reportsRouter.post(
 
       // LEADS CSV REPORT
       if (entity === "leads" && format === "csv") {
-        const leads = await prisma.lead.findMany();
+        const leads = await prisma.lead.findMany({
+          where: { organizationId },
+        });
 
         const formatted = leads.map((lead) => ({
           id: lead.id,
@@ -108,7 +122,9 @@ reportsRouter.post(
 
       // LEADS PDF REPORT
 if (entity === "leads" && format === "pdf") {
-  const leads = await prisma.lead.findMany();
+  const leads = await prisma.lead.findMany({
+    where: { organizationId },
+  });
 
   const doc = new PDFDocument();
 
@@ -144,6 +160,7 @@ if (entity === "leads" && format === "pdf") {
 // DEALS PDF REPORT
 if (entity === "deals" && format === "pdf") {
   const deals = await prisma.deal.findMany({
+    where: { organizationId },
     include: {
       contact: true,
       company: true,
@@ -182,7 +199,9 @@ if (entity === "deals" && format === "pdf") {
 
 // INVOICES PDF REPORT
 if (entity === "invoices" && format === "pdf") {
-  const invoices = await prisma.invoice.findMany();
+  const invoices = await prisma.invoice.findMany({
+    where: { organizationId },
+  });
 
   const doc = new PDFDocument();
 
@@ -201,8 +220,9 @@ if (entity === "invoices" && format === "pdf") {
   doc.moveDown();
 
   invoices.forEach((invoice, index) => {
+    const dueStr = invoice.dueDate ? new Date(invoice.dueDate).toDateString() : "N/A";
     doc.fontSize(12).text(
-      `${index + 1}. ${invoice.clientName} | ${invoice.status} | Due: ${invoice.dueDate.toDateString()}`
+      `${index + 1}. ${invoice.clientName} | ${invoice.status} | Total: ₹${invoice.totalAmount ?? 0} | Paid: ₹${invoice.paidAmount ?? 0} | Balance: ₹${invoice.balanceDue ?? 0} | Due: ${dueStr}`
     );
 
     doc.moveDown(0.5);
@@ -215,7 +235,20 @@ if (entity === "invoices" && format === "pdf") {
 
 // EXPENSES PDF REPORT
 if (entity === "expenses" && format === "pdf") {
-  const expenses = await prisma.expense.findMany();
+  const pnl = await reconcilePnLExpenses(organizationId);
+  const externalRows = pnl.externalExpenses.map((expense) => ({
+    sourceSystem: expense.sourceSystem || "EXTERNAL",
+    amount: expense.amount,
+    currency: expense.currency || "INR",
+    category: expense.category || "N/A",
+  }));
+  const internalRows = pnl.validInternalExpenses.map((expense) => ({
+    sourceSystem: "INTERNAL_CLAIM",
+    amount: expense.amount,
+    currency: "INR",
+    category: expense.category || "N/A",
+  }));
+  const allExpenses = [...externalRows, ...internalRows];
 
   const doc = new PDFDocument();
 
@@ -233,13 +266,13 @@ if (entity === "expenses" && format === "pdf") {
 
   doc.moveDown();
 
-  if (expenses.length === 0) {
+  if (allExpenses.length === 0) {
     doc.fontSize(12).text("No expense records found.");
   }
 
-  expenses.forEach((expense, index) => {
+  allExpenses.forEach((expense, index) => {
     doc.fontSize(12).text(
-      `${index + 1}. ${expense.sourceSystem} | ${expense.amount} ${expense.currency} | ${expense.category || "N/A"}`
+      `${index + 1}. ${expense.sourceSystem} | ${expense.amount} ${expense.currency} | ${expense.category}`
     );
 
     doc.moveDown(0.5);
@@ -252,7 +285,11 @@ if (entity === "expenses" && format === "pdf") {
 
 // ATTENDANCE PDF REPORT
 if (entity === "attendance" && format === "pdf") {
-  const attendance = await prisma.attendance.findMany();
+  const attendance = await prisma.attendance.findMany({
+    where: {
+      employee: { organizationId },
+    },
+  });
 
   const doc = new PDFDocument();
 
@@ -304,6 +341,7 @@ if (entity === "attendance" && format === "pdf") {
       // DEALS CSV REPORT
       if (entity === "deals" && format === "csv") {
         const deals = await prisma.deal.findMany({
+          where: { organizationId },
           include: {
             contact: true,
             company: true,
@@ -342,19 +380,28 @@ if (entity === "attendance" && format === "pdf") {
 
       // INVOICES CSV REPORT
       if (entity === "invoices" && format === "csv") {
-        const invoices = await prisma.invoice.findMany();
+        const invoices = await prisma.invoice.findMany({
+          where: { organizationId },
+        });
 
         const formatted = invoices.map((invoice) => ({
           id: invoice.id,
           clientName: invoice.clientName,
           status: invoice.status,
+          subtotal: invoice.subtotal ?? 0,
+          taxAmount: invoice.taxAmount ?? 0,
+          discountAmount: invoice.discountAmount ?? 0,
+          totalAmount: invoice.totalAmount ?? 0,
+          paidAmount: invoice.paidAmount ?? 0,
+          balanceDue: invoice.balanceDue ?? 0,
+          currency: "INR",
           dueDate: invoice.dueDate?.toISOString() || "",
           createdAt: invoice.createdAt?.toISOString() || "",
         }));
 
         if (formatted.length === 0) {
           const emptyCSV =
-            "id,clientName,status,dueDate,createdAt\n";
+            "id,clientName,status,subtotal,taxAmount,discountAmount,totalAmount,paidAmount,balanceDue,currency,dueDate,createdAt\n";
 
           res.header("Content-Type", "text/csv");
           res.attachment(`invoices-${Date.now()}.csv`);
@@ -372,17 +419,26 @@ if (entity === "attendance" && format === "pdf") {
 
       // EXPENSES CSV REPORT
       if (entity === "expenses" && format === "csv") {
-        const expenses = await prisma.expense.findMany();
-
-        const formatted = expenses.map((expense) => ({
+        const pnl = await reconcilePnLExpenses(organizationId);
+        const externalRows = pnl.externalExpenses.map((expense) => ({
           id: expense.id,
-          sourceSystem: expense.sourceSystem,
+          sourceSystem: expense.sourceSystem || "EXTERNAL",
           amount: expense.amount,
-          currency: expense.currency,
+          currency: expense.currency || "INR",
           category: expense.category || "",
-          date: expense.date?.toISOString() || "",
-          createdAt: expense.createdAt?.toISOString() || "",
+          date: expense.date ? new Date(expense.date).toISOString() : "",
+          createdAt: expense.createdAt ? new Date(expense.createdAt).toISOString() : "",
         }));
+        const internalRows = pnl.validInternalExpenses.map((expense) => ({
+          id: expense.id,
+          sourceSystem: "INTERNAL_CLAIM",
+          amount: expense.amount,
+          currency: "INR",
+          category: expense.category || "",
+          date: expense.expenseDate ? new Date(expense.expenseDate).toISOString() : "",
+          createdAt: expense.createdAt ? new Date(expense.createdAt).toISOString() : "",
+        }));
+        const formatted = [...externalRows, ...internalRows];
 
         if (formatted.length === 0) {
           const emptyCSV =
@@ -405,6 +461,9 @@ if (entity === "attendance" && format === "pdf") {
       // ATTENDANCE CSV REPORT
       if (entity === "attendance" && format === "csv") {
         const attendance = await prisma.attendance.findMany({
+          where: {
+            employee: { organizationId },
+          },
           include: {
             employee: true,
           },
@@ -443,12 +502,18 @@ if (entity === "attendance" && format === "pdf") {
         message: `${entity} ${format} report not implemented yet`,
       });
     } catch (error) {
-      console.error("REPORT ERROR:");
-      console.error(error);
+      logger.error(
+        {
+          requestId: (res.locals as any)?.requestId,
+          err: error,
+          entity: req.body?.entity,
+          format: req.body?.format,
+        },
+        "Failed to generate report"
+      );
 
       res.status(500).json({
         error: "Failed to generate report",
-        details: String(error),
       });
     }
   }

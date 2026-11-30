@@ -18,9 +18,12 @@ import {
   fetchDashboardAttentionItems,
   fetchDashboardActivityFeed,
   fetchDashboardModulesMetadata,
+  fetchDashboardKpiStats,
 } from "../services/dashboardDataService";
+import { logger } from "../shared/logger";
 import { generateMorningBriefing, generateWeeklyBriefing } from "../services/ai/dashboardBriefingService";
 import { generateDashboardAnomalies } from "../services/ai/dashboardAnomalyService";
+import { reconcilePnLExpenses } from "../services/finance/expenseCoordinator.service";
 
 export const dashboardRouter = Router();
 
@@ -44,17 +47,21 @@ dashboardRouter.get(
   async (req, res, next) => {
     try {
       const organizationId = req.user!.organizationId!;
-      const [revenue, deals, marketing, expenses, inventory] = await Promise.all([
+      const [revenue, deals, marketing, expenses, inventory, pnlExpenses] = await Promise.all([
         prisma.revenue.findMany({ where: { organizationId }, orderBy: { date: "asc" } }),
         prisma.deal.findMany({ where: { organizationId } }),
         prisma.marketingSpend.findMany({ where: { organizationId } }),
         prisma.expense.findMany({ where: { organizationId } }),
         prisma.inventory.findMany({ where: { organizationId } }),
+        reconcilePnLExpenses(organizationId).catch(() => null),
       ]);
 
       const forecast = buildRevenueForecast(revenue, 90);
       const demand = computeDemandTrends(inventory, revenue);
-      const drivers = computeRevenueDrivers(revenue, marketing, expenses);
+      const unifiedExpenses = pnlExpenses?.validInternalExpenses?.length
+        ? [...expenses, ...pnlExpenses.validInternalExpenses]
+        : expenses;
+      const drivers = computeRevenueDrivers(revenue, marketing, unifiedExpenses);
 
       return res.json({
         revenueForecast: forecast,
@@ -102,6 +109,7 @@ dashboardRouter.get(
         pendingProposals,
         pendingAgentApprovals,
         pendingLeaves,
+        pnlExpenses,
       ] = await Promise.all([
         prisma.revenue.findMany({ where: { organizationId } }),
         prisma.marketingSpend.findMany({ where: { organizationId } }),
@@ -110,10 +118,14 @@ dashboardRouter.get(
         prisma.crmUpdateProposal.count({ where: { organizationId, status: "PENDING" } }),
         prisma.agentApprovalRequest.count({ where: { organizationId, status: "PENDING" } }),
         prisma.leaveRequest.count({ where: { employee: { organizationId }, status: "PENDING" } }),
+        reconcilePnLExpenses(organizationId).catch(() => null),
       ]);
       const totalPendingApprovals =
         pendingQuotes + pendingProposals + pendingAgentApprovals + pendingLeaves;
-      const drivers = computeRevenueDrivers(revenue, marketing, expenses);
+      const unifiedExpenses = pnlExpenses?.validInternalExpenses?.length
+        ? [...expenses, ...pnlExpenses.validInternalExpenses]
+        : expenses;
+      const drivers = computeRevenueDrivers(revenue, marketing, unifiedExpenses);
 
       return res.json({
         marginTrends: {
@@ -121,7 +133,7 @@ dashboardRouter.get(
           marginPct: drivers.totals.marginPct,
         },
         expensesSummary: {
-          totalExpenses: drivers.totals.totalExpenses,
+          totalExpenses: pnlExpenses ? pnlExpenses.totalExpenses : drivers.totals.totalExpenses,
         },
         marketingPerformance: drivers.channels,
         approvalWorkflows: {
@@ -192,7 +204,7 @@ dashboardRouter.get(
  *         description: Missing dashboard.view permission
  */
 dashboardRouter.get(
-  "/operations",
+  ["/operations", "/ops"],
   requirePermission("dashboard.view"),
   async (req, res, next) => {
     try {
@@ -917,6 +929,97 @@ dashboardRouter.get(
         pendingApprovals,
       });
     } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/dashboard/kpi-stats:
+ *   get:
+ *     tags: [Dashboard]
+ *     summary: Get consolidated dashboard KPI statistics (six Key Metrics)
+ *     description: Returns the six active numerical statistics displayed on the dashboard's Key Metrics section (leadsCount, totalDealValue, revenue, overdueTasks, emailsSent, callsToday).
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: timezone
+ *         schema:
+ *           type: string
+ *         description: Optional IANA timezone identifier (e.g. Asia/Kolkata, America/New_York)
+ *       - in: query
+ *         name: timezoneOffset
+ *         schema:
+ *           type: integer
+ *         description: Optional client timezone offset in minutes (from Date.getTimezoneOffset())
+ *     responses:
+ *       200:
+ *         description: Dashboard KPI statistics fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Dashboard KPI statistics fetched successfully"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     leadsCount:
+ *                       type: number
+ *                       example: 125
+ *                     totalDealValue:
+ *                       type: number
+ *                       example: 450000
+ *                     revenue:
+ *                       type: number
+ *                       example: 320000
+ *                     overdueTasks:
+ *                       type: number
+ *                       example: 8
+ *                     emailsSent:
+ *                       type: number
+ *                       example: 340
+ *                     callsToday:
+ *                       type: number
+ *                       example: 14
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Organization required or insufficient dashboard.view permissions
+ */
+dashboardRouter.get(
+  "/kpi-stats",
+  requireAuth,
+  requireOrganization,
+  requirePermission("dashboard.view"),
+  async (req, res, next) => {
+    try {
+      const organizationId = req.user!.organizationId!;
+      const timezone = (req.query.timezone as string) || (req.headers["x-timezone"] as string) || undefined;
+      const timezoneOffsetMinutes =
+        req.query.timezoneOffset !== undefined && req.query.timezoneOffset !== ""
+          ? Number(req.query.timezoneOffset)
+          : undefined;
+
+      const data = await fetchDashboardKpiStats(organizationId, {
+        timezone,
+        timezoneOffsetMinutes,
+      });
+
+      return res.json({
+        success: true,
+        message: "Dashboard KPI statistics fetched successfully",
+        data,
+      });
+    } catch (err) {
+      logger.error({ err, organizationId: req.user?.organizationId }, "Failed to fetch dashboard KPI statistics");
       return next(err);
     }
   }

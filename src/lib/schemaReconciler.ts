@@ -100,6 +100,96 @@ const RECONCILIATION_STATEMENTS: string[] = [
   // );`,
   // `CREATE UNIQUE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_key" ON "WhatsAppWebSession"("organizationId");`,
   // `CREATE INDEX IF NOT EXISTS "WhatsAppWebSession_organizationId_status_idx" ON "WhatsAppWebSession"("organizationId", "status");`,
+  `DO $$ BEGIN
+    CREATE TYPE "QuoteStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SENT', 'VIEWED', 'SIGNED', 'DECLINED', 'EXPIRED');
+  EXCEPTION
+    WHEN duplicate_object THEN null;
+  END $$;`,
+  `DO $$ BEGIN
+    CREATE TYPE "ESignEnvelopeStatus" AS ENUM ('SENT', 'DELIVERED', 'SIGNED', 'DECLINED', 'VOIDED', 'EXPIRED');
+  EXCEPTION
+    WHEN duplicate_object THEN null;
+  END $$;`,
+  `CREATE TABLE IF NOT EXISTS "Quote" (
+    "id" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
+    "dealId" TEXT,
+    "contactId" TEXT,
+    "quoteNumber" TEXT NOT NULL,
+    "version" INTEGER NOT NULL DEFAULT 1,
+    "status" "QuoteStatus" NOT NULL DEFAULT 'DRAFT',
+    "currency" TEXT NOT NULL DEFAULT 'USD',
+    "subtotal" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "discountPercentage" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "discountAmount" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "taxAmount" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "totalAmount" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "termsAndConditions" TEXT,
+    "validUntil" TIMESTAMP(3),
+    "requiresApproval" BOOLEAN NOT NULL DEFAULT false,
+    "approvedById" TEXT,
+    "approvedAt" TIMESTAMP(3),
+    "rejectionReason" TEXT,
+    "templateId" TEXT,
+    "documentId" TEXT,
+    "documentUrl" TEXT,
+    "documentStorageKey" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "Quote_pkey" PRIMARY KEY ("id")
+  );`,
+  `CREATE TABLE IF NOT EXISTS "QuoteItem" (
+    "id" TEXT NOT NULL,
+    "quoteId" TEXT NOT NULL,
+    "productId" TEXT,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "quantity" DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    "unitPrice" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "totalPrice" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "QuoteItem_pkey" PRIMARY KEY ("id")
+  );`,
+  `CREATE TABLE IF NOT EXISTS "QuoteESignEnvelope" (
+    "id" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
+    "quoteId" TEXT NOT NULL,
+    "externalEnvelopeId" TEXT,
+    "provider" TEXT NOT NULL DEFAULT 'INTERNAL_ESIGN',
+    "status" "ESignEnvelopeStatus" NOT NULL DEFAULT 'SENT',
+    "signers" JSONB NOT NULL DEFAULT '[]'::jsonb,
+    "webhookEvents" JSONB,
+    "lastWebhookEventId" TEXT,
+    "signedDocumentUrl" TEXT,
+    "signedDocumentStorageKey" TEXT,
+    "completedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "QuoteESignEnvelope_pkey" PRIMARY KEY ("id")
+  );`,
+  `CREATE INDEX IF NOT EXISTS "Quote_organizationId_idx" ON "Quote"("organizationId");`,
+  `CREATE INDEX IF NOT EXISTS "Quote_dealId_idx" ON "Quote"("dealId");`,
+  `CREATE INDEX IF NOT EXISTS "Quote_status_idx" ON "Quote"("status");`,
+  `CREATE INDEX IF NOT EXISTS "QuoteItem_quoteId_idx" ON "QuoteItem"("quoteId");`,
+  `CREATE INDEX IF NOT EXISTS "QuoteESignEnvelope_quoteId_idx" ON "QuoteESignEnvelope"("quoteId");`,
+  `CREATE INDEX IF NOT EXISTS "QuoteESignEnvelope_organizationId_idx" ON "QuoteESignEnvelope"("organizationId");`,
+  `DO $$ BEGIN
+    CREATE TYPE "ProposalApprovalRequirement" AS ENUM ('AUTO_APPLY', 'REQUIRES_APPROVAL', 'BLOCKED');
+  EXCEPTION
+    WHEN duplicate_object THEN null;
+  END $$;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "field" TEXT;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "currentValue" JSONB;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "proposedValue" JSONB;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "confidence" DOUBLE PRECISION;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "riskCategory" TEXT;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "approvalRequirement" "ProposalApprovalRequirement" DEFAULT 'REQUIRES_APPROVAL';`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "rejectionReason" TEXT;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "appliedById" TEXT;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "appliedAt" TIMESTAMP(3);`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "triggeringSignal" TEXT;`,
+  `ALTER TABLE "CrmUpdateProposal" ADD COLUMN IF NOT EXISTS "source" TEXT;`,
 ];
 
 let reconciliationPromise: Promise<void> | null = null;

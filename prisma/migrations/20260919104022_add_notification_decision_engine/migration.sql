@@ -706,16 +706,16 @@ ALTER TABLE "AgentMemory" ADD CONSTRAINT "AgentMemory_customerId_fkey" FOREIGN K
 ALTER TABLE "AgentMemory" ADD CONSTRAINT "AgentMemory_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- RenameIndex
-ALTER INDEX "CustomerScoreSnapshot_organizationId_customerId_calculatedAt_id" RENAME TO "CustomerScoreSnapshot_organizationId_customerId_calculatedA_idx";
+ALTER INDEX IF EXISTS "CustomerScoreSnapshot_organizationId_customerId_calculatedAt_id" RENAME TO "CustomerScoreSnapshot_organizationId_customerId_calculatedA_idx";
 
 -- RenameIndex
-ALTER INDEX "DealWinProbabilitySnapshot_organizationId_predictionTimestamp_i" RENAME TO "DealWinProbabilitySnapshot_organizationId_predictionTimesta_idx";
+ALTER INDEX IF EXISTS "DealWinProbabilitySnapshot_organizationId_predictionTimestamp_i" RENAME TO "DealWinProbabilitySnapshot_organizationId_predictionTimesta_idx";
 
 -- RenameIndex
-ALTER INDEX "IntegrationMapping_organizationId_integrationId_sourceEntity_ta" RENAME TO "IntegrationMapping_organizationId_integrationId_sourceEntit_key";
+ALTER INDEX IF EXISTS "IntegrationMapping_organizationId_integrationId_sourceEntity_ta" RENAME TO "IntegrationMapping_organizationId_integrationId_sourceEntit_key";
 
 -- RenameIndex
-ALTER INDEX "OrganizationExchangeRate_organizationId_sourceCurrency_targe_ke" RENAME TO "OrganizationExchangeRate_organizationId_sourceCurrency_targ_key";
+ALTER INDEX IF EXISTS "OrganizationExchangeRate_organizationId_sourceCurrency_targe_ke" RENAME TO "OrganizationExchangeRate_organizationId_sourceCurrency_targ_key";
 
 -- RenameIndex
-ALTER INDEX "SyncCursor_organizationId_integrationId_entityType_cursorKey_ke" RENAME TO "SyncCursor_organizationId_integrationId_entityType_cursorKe_key";
+ALTER INDEX IF EXISTS "SyncCursor_organizationId_integrationId_entityType_cursorKey_ke" RENAME TO "SyncCursor_organizationId_integrationId_entityType_cursorKe_key";

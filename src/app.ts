@@ -14,6 +14,7 @@ import { invoiceRouter } from "./routes/finance/invoice";
 import { paymentRouter } from "./routes/payment";
 import { runPaymentRecoveryJob } from "./services/payment/paymentRecovery.service";
 import { expenseRouter } from "./routes/finance/expense";
+import { ledgerRouter as financeLedgerRouter } from "./routes/finance/ledger";
 import { crmRouter } from "./routes/crm";
 import { knowledgeBaseRouter } from "./routes/knowledgeBase";
 import { clientPortalRouter } from "./routes/clientPortal";
@@ -371,7 +372,7 @@ app.use("/api/leads", requireAuth, requireOrganization, leadsRouter);
 app.use("/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/api/lead-intelligence", requireAuth, requireOrganization, leadIntelligenceRouter);
 app.use("/assignment-rules", requireAuth, requireOrganization, assignmentRuleRouter);
-app.use("/reports", reportsRouter);
+app.use("/reports", requireAuth, requireOrganization, reportsRouter);
 app.use("/hr/shifts", shiftRouter);
 app.use("/chat", requireAuth, requireOrganization, chatRouter);
 app.use("/uploads", requireAuth, requireOrganization, uploadsRouter);
@@ -526,7 +527,13 @@ app.use(
   documentRouter
 );
 
-app.use("/finance/reports", reportingRouter);
+app.use("/finance/reports", requireAuth, requireOrganization, reportingRouter);
+app.use(
+  "/finance/ledger",
+  requireAuth,
+  requireOrganization,
+  financeLedgerRouter
+);
 
 app.use('/tasks', requireAuth, requireOrganization, taskRouter)
 app.use('/api/v1/tasks', requireAuth, requireOrganization, taskRouter)

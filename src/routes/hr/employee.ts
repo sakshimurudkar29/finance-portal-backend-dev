@@ -14,10 +14,13 @@ const createEmployeeSchema = z.object({
   designation: z.string(),
   department: z.string(),
   joinDate: z.string(),
-  salary: z.number(),
+  salary: z.number().optional().default(0),
 });
 
 const updateEmployeeSchema = z.object({
+  name: z.string().optional(),
+  email: z.string().email().optional(),
+  designation: z.string().optional(),
   department: z.string().optional(),
   joinDate: z.string().optional(),
   salary: z.number().optional(),
@@ -73,7 +76,7 @@ const updateEmployeeSchema = z.object({
  *         description: Email already exists
  */
 // POST /hr/employees/create
-employeeRouter.post("/create", async (req, res, next) => {
+employeeRouter.post(["/create", "/"], async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
 const input = createEmployeeSchema.parse(req.body);
@@ -147,7 +150,7 @@ return res.status(201).json(employee);
  *         description: Employees fetched successfully
  */
 // GET /hr/employees/get-employees
-employeeRouter.get("/get-employees", async (req, res, next) => {
+employeeRouter.get(["/get-employees", "/"], async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
 
@@ -189,7 +192,7 @@ employeeRouter.get("/get-employees", async (req, res, next) => {
  *         description: Employee not found
  */
 // GET /hr/employees/get-employee/:id
-employeeRouter.get("/get-employee/:id", async (req, res, next) => {
+employeeRouter.get(["/get-employee/:id", "/:id"], async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
     const { id } = req.params;
@@ -251,7 +254,7 @@ employeeRouter.get("/get-employee/:id", async (req, res, next) => {
  *         description: Employee not found
  */
 // PATCH /hr/employees/update-employee/:id
-employeeRouter.patch("/update-employee/:id", async (req, res, next) => {
+employeeRouter.patch(["/update-employee/:id", "/:id"], async (req, res, next) => {
   try {
     const organizationId = req.user!.organizationId!;
     const { id } = req.params;
@@ -342,6 +345,56 @@ employeeRouter.get("/export", async (req, res, next) => {
     res.attachment(`employees-${Date.now()}.csv`);
 
     return res.send(csv);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * @openapi
+ * /hr/employees/delete-employee/{id}:
+ *   delete:
+ *     tags: [HR]
+ *     summary: Delete employee
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Employee deleted successfully
+ *       404:
+ *         description: Employee not found
+ */
+employeeRouter.delete(["/delete-employee/:id", "/:id"], async (req, res, next) => {
+  try {
+    const organizationId = req.user!.organizationId!;
+    const { id } = req.params;
+
+    const employee = await prisma.employee.findFirst({
+      where: {
+        id,
+        organizationId,
+      },
+    });
+
+    if (!employee) {
+      return res.status(404).json({
+        message: "Employee not found",
+      });
+    }
+
+    await prisma.employee.delete({
+      where: { id },
+    });
+
+    return res.status(200).json({
+      message: "Employee deleted successfully",
+    });
   } catch (err) {
     return next(err);
   }

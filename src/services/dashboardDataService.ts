@@ -37,6 +37,7 @@ export async function fetchOvernightDashboardContext(user: AuthPayload, days: nu
     revenueRows,
     marketingRows,
     expenseRows,
+    financeExpenseRows,
     overdueTasks,
     overdueInvoices,
     recentActivities,
@@ -80,6 +81,16 @@ export async function fetchOvernightDashboardContext(user: AuthPayload, days: nu
     prisma.revenue.findMany({ where: { organizationId } }),
     prisma.marketingSpend.findMany({ where: { organizationId } }),
     prisma.expense.findMany({ where: { organizationId } }),
+    (prisma.financeExpense
+      ? prisma.financeExpense.findMany({
+          where: {
+            organizationId,
+            status: { in: ["APPROVED", "REIMBURSED"] },
+          },
+          select: { amount: true },
+        })
+      : Promise.resolve([])
+    ).catch(() => []),
     prisma.task.findMany({
       where: {
         organizationId,
@@ -95,11 +106,11 @@ export async function fetchOvernightDashboardContext(user: AuthPayload, days: nu
         organizationId,
         OR: [
           { status: "OVERDUE" },
-          { dueDate: { lt: today }, status: { not: "PAID" } }
+          { dueDate: { lt: today }, status: { in: ["SENT", "PARTIALLY_PAID", "OVERDUE"] } }
         ]
       },
       take: 5,
-      select: { clientName: true, dueDate: true, status: true, items: { select: { price: true, quantity: true } } }
+      select: { clientName: true, dueDate: true, status: true, balanceDue: true, totalAmount: true, items: { select: { price: true, quantity: true } } }
     }),
     prisma.activity.findMany({
       where: { organizationId, createdAt: { gte: fortyEightHoursAgo } },
@@ -115,11 +126,19 @@ export async function fetchOvernightDashboardContext(user: AuthPayload, days: nu
     prisma.inventory.count({ where: { organizationId, quantity: { lte: 10 } } }).catch(() => 0)
   ]);
 
-  const drivers = computeRevenueDrivers(revenueRows, marketingRows, expenseRows);
+  const unifiedExpenses = [
+    ...(expenseRows || []),
+    ...((financeExpenseRows || []).map((e: any) => ({ amount: Number(e.amount || 0) }))),
+  ];
+  const drivers = computeRevenueDrivers(revenueRows, marketingRows, unifiedExpenses);
 
-  const overdueInvoicesSummary = overdueInvoices.map((inv) => ({
+  const overdueInvoicesSummary = overdueInvoices.map((inv: any) => ({
     clientName: inv.clientName,
-    amount: inv.items.reduce((s, item) => s + ((item.price || 0) * (item.quantity || 1)), 0),
+    amount: (inv.balanceDue !== null && inv.balanceDue !== undefined)
+      ? Number(inv.balanceDue)
+      : (inv.totalAmount !== null && inv.totalAmount !== undefined)
+        ? Number(inv.totalAmount)
+        : (inv.items || []).reduce((s: number, item: any) => s + (Number(item.price || 0) * (item.quantity || 1)), 0),
     dueDate: inv.dueDate?.toISOString().split("T")[0],
   }));
 
@@ -211,6 +230,8 @@ export async function fetchMetricComparisons(organizationId: string, role?: stri
     paidInvoicesCount,
     currentExpensesRows,
     previousExpensesRows,
+    currentInternalExpensesRows,
+    previousInternalExpensesRows,
     totalActiveTasksCount,
     totalSkusCount,
     understockedSkusCount,
@@ -234,10 +255,18 @@ export async function fetchMetricComparisons(organizationId: string, role?: stri
     prisma.task.count({ where: { organizationId, status: { not: "DONE" }, dueDate: { lt: now } } }).catch(() => 0),
     prisma.employee.count({ where: { organizationId } }).catch(() => 0),
     prisma.invoice.count({ where: { organizationId } }).catch(() => 0),
-    prisma.invoice.count({ where: { organizationId, OR: [{ status: "OVERDUE" }, { dueDate: { lt: now }, status: { not: "PAID" } }] } }).catch(() => 0),
+    prisma.invoice.count({ where: { organizationId, OR: [{ status: "OVERDUE" }, { dueDate: { lt: now }, status: { in: ["SENT", "PARTIALLY_PAID", "OVERDUE"] } }] } }).catch(() => 0),
     prisma.invoice.count({ where: { organizationId, status: "PAID" } }).catch(() => 0),
     prisma.expense.findMany({ where: { organizationId, date: { gte: sevenDaysAgo } } }).catch(() => []),
     prisma.expense.findMany({ where: { organizationId, date: { gte: fourteenDaysAgo, lt: sevenDaysAgo } } }).catch(() => []),
+    (prisma.financeExpense
+      ? prisma.financeExpense.findMany({ where: { organizationId, status: { in: ["APPROVED", "REIMBURSED"] }, expenseDate: { gte: sevenDaysAgo } } })
+      : Promise.resolve([])
+    ).catch(() => []),
+    (prisma.financeExpense
+      ? prisma.financeExpense.findMany({ where: { organizationId, status: { in: ["APPROVED", "REIMBURSED"] }, expenseDate: { gte: fourteenDaysAgo, lt: sevenDaysAgo } } })
+      : Promise.resolve([])
+    ).catch(() => []),
     prisma.task.count({ where: { organizationId, status: { not: "DONE" } } }).catch(() => 0),
     prisma.inventory.count({ where: { organizationId } }).catch(() => 0),
     prisma.inventory.count({ where: { organizationId, quantity: { lte: 10 } } }).catch(() => 0),
@@ -253,8 +282,10 @@ export async function fetchMetricComparisons(organizationId: string, role?: stri
   const currentRevenue = currentRevenueRows.reduce((acc, r) => acc + (r.amount || 0), 0);
   const previousRevenue = previousRevenueRows.reduce((acc, r) => acc + (r.amount || 0), 0);
 
-  const currentExpenses = currentExpensesRows.reduce((acc, r) => acc + (r.amount || 0), 0);
-  const previousExpenses = previousExpensesRows.reduce((acc, r) => acc + (r.amount || 0), 0);
+  const currentExpenses = currentExpensesRows.reduce((acc, r) => acc + (r.amount || 0), 0) +
+    (currentInternalExpensesRows || []).reduce((acc: number, r: any) => acc + (r.amount || 0), 0);
+  const previousExpenses = previousExpensesRows.reduce((acc, r) => acc + (r.amount || 0), 0) +
+    (previousInternalExpensesRows || []).reduce((acc: number, r: any) => acc + (r.amount || 0), 0);
 
   const currentMarketingSpend = currentMarketingRows.reduce((acc, r) => acc + (r.amount || 0), 0);
   const previousMarketingSpend = previousMarketingRows.reduce((acc, r) => acc + (r.amount || 0), 0);
@@ -1453,5 +1484,124 @@ export async function fetchDashboardHubOverview(user: AuthPayload) {
       deepLink: n.deepLink || (n.entityType && n.entityId ? buildEntityDeepLink(n.entityType, n.entityId) : null),
     })),
     modules,
+  };
+}
+
+// ============================================================================
+// Consolidated Dashboard KPI Statistics (Six Active Metrics)
+// ============================================================================
+
+export interface DashboardKpiStats {
+  leadsCount: number;
+  totalDealValue: number;
+  revenue: number;
+  overdueTasks: number;
+  emailsSent: number;
+  callsToday: number;
+}
+
+/**
+ * Calculates start of current day respecting optional timezone or timezone offset.
+ * Falls back to server local midnight.
+ */
+export function calculateStartOfDay(timezone?: string, timezoneOffsetMinutes?: number): Date {
+  const now = new Date();
+
+  // If offset in minutes passed (e.g. from client Date.getTimezoneOffset(), UTC - Local)
+  if (typeof timezoneOffsetMinutes === "number" && !isNaN(timezoneOffsetMinutes)) {
+    const localTimeMs = now.getTime() - timezoneOffsetMinutes * 60 * 1000;
+    const localDate = new Date(localTimeMs);
+    const localMidnightMs = Date.UTC(localDate.getUTCFullYear(), localDate.getUTCMonth(), localDate.getUTCDate());
+    return new Date(localMidnightMs + timezoneOffsetMinutes * 60 * 1000);
+  }
+
+  // If IANA timezone name passed (e.g. 'America/New_York', 'Asia/Kolkata', 'UTC')
+  if (timezone && typeof timezone === "string") {
+    try {
+      const f = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      const [y, m, d] = f.format(now).split("-").map(Number);
+      const approx = new Date(Date.UTC(y, m - 1, d, 0, 0, 0));
+      const [h, min, s] = new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone,
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+        hour12: false,
+      })
+        .format(approx)
+        .split(":")
+        .map(Number);
+      const pastMidnightMs = ((h % 24) * 3600 + min * 60 + (s || 0)) * 1000;
+      return new Date(approx.getTime() - pastMidnightMs);
+    } catch {
+      // invalid timezone string, fall through to default
+    }
+  }
+
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  return todayStart;
+}
+
+/**
+ * Fetches the six consolidated Dashboard KPI statistics for an organization:
+ * 1. leadsCount - total leads
+ * 2. totalDealValue - total pipeline deal sum
+ * 3. revenue - total revenue recorded
+ * 4. overdueTasks - incomplete tasks due before todayStart
+ * 5. emailsSent - total emails recorded
+ * 6. callsToday - total calls logged on or after todayStart
+ */
+export async function fetchDashboardKpiStats(
+  organizationId: string,
+  options?: {
+    timezone?: string;
+    timezoneOffsetMinutes?: number;
+  }
+): Promise<DashboardKpiStats> {
+  const todayStart = calculateStartOfDay(options?.timezone, options?.timezoneOffsetMinutes);
+
+  const [
+    leadsCount,
+    dealValueAgg,
+    revenueAgg,
+    overdueTasks,
+    emailsSent,
+    callsToday,
+  ] = await Promise.all([
+    prisma.lead.count({ where: { organizationId } }),
+    prisma.deal.aggregate({
+      where: { organizationId },
+      _sum: { amount: true },
+    }),
+    prisma.revenue.aggregate({
+      where: { organizationId },
+      _sum: { amount: true },
+    }),
+    prisma.task.count({
+      where: {
+        organizationId,
+        status: { not: "DONE" },
+        dueDate: { lt: todayStart },
+      },
+    }),
+    prisma.email.count({ where: { organizationId } }),
+    prisma.call.count({
+      where: { organizationId, createdAt: { gte: todayStart } },
+    }),
+  ]);
+
+  return {
+    leadsCount: typeof leadsCount === "number" ? leadsCount : 0,
+    totalDealValue: Number(dealValueAgg?._sum?.amount ?? 0),
+    revenue: Number(revenueAgg?._sum?.amount ?? 0),
+    overdueTasks: typeof overdueTasks === "number" ? overdueTasks : 0,
+    emailsSent: typeof emailsSent === "number" ? emailsSent : 0,
+    callsToday: typeof callsToday === "number" ? callsToday : 0,
   };
 }

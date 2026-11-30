@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
+import crypto from "crypto";
 import { prisma } from "../lib/prisma";
 import { detectColumns, analyzeRows } from "./fileAnalysisService";
 import { LeadStatus, LeadActivityType } from "@prisma/client";
@@ -12,6 +13,7 @@ import { validateRows } from "./import/csvValidation.service";
 import { persistLeadBatch } from "./import/leadPersistence.service";
 import { logLeadImportBatch } from "./import/activity.service";
 import { resolveHeaderToField } from "../config/leadImportSchema";
+import { ingestExternalExpense } from "./finance/expenseCoordinator.service";
 
 
 const LEAD_PATTERNS = /^(name|full.?name|first.?name|contact|phone|mobile|phone.?number|email|email.?address|company|company.?name|firm|city|location|source|lead.?source)$/i;
@@ -30,6 +32,7 @@ export interface ProcessResult {
   leadsCreated: number;
   rowsIngested: number;
   skippedRows: number;
+  conflictsSkipped?: number;
   summary: string;
 }
 
@@ -206,13 +209,23 @@ async function createLeadsFromRows(
   return createdLeads.length;
 }
 
+interface IngestAnalyticsResult {
+  ingested: number;
+  conflictsSkipped: number;
+}
+
 async function ingestAnalyticsRows(
   rows: RawRow[],
   organizationId: string,
-): Promise<number> {
+  buffer?: Buffer,
+): Promise<IngestAnalyticsResult> {
   let ingested = 0;
+  let conflictsSkipped = 0;
+  const batchHash = buffer ? crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 16) : null;
+  let rowIndex = 0;
 
   for (const row of rows) {
+    const currentRowIndex = rowIndex++;
     const lk = Object.fromEntries(
       Object.entries(row).map(([k, v]) => [k.toString().toLowerCase().trim(), v])
     );
@@ -250,17 +263,25 @@ async function ingestAnalyticsRows(
         (lk["expense"] !== null && lk["expense"] !== undefined) ||
         (lk["cost"] !== null && lk["cost"] !== undefined)
       ) {
-        await prisma.expense.create({
-          data: {
-            organizationId,
-            sourceSystem: (lk["source"] as string) ?? "UPLOAD",
-            date:         dateValue ? new Date(dateValue as string) : new Date(),
-            amount:       amountValue || Number(lk["expense"] ?? lk["cost"] ?? 0),
-            currency,
-            category:     (lk["category"] as string) ?? null,
-          },
+        const expenseAmount = amountValue || Number(lk["expense"] ?? lk["cost"] ?? 0);
+        const expenseDate = dateValue ? new Date(dateValue as string) : new Date();
+        const rawExternalId = (lk["external_id"] ?? lk["externalid"] ?? lk["tx_id"] ?? lk["transaction_id"] ?? lk["reference"] ?? lk["id"]) as string | undefined;
+
+        const result = await ingestExternalExpense({
+          organizationId,
+          amount: expenseAmount,
+          currency,
+          date: expenseDate,
+          category: (lk["category"] as string) ?? null,
+          sourceSystem: (lk["source"] as string) ?? "UPLOAD",
+          externalId: rawExternalId ? String(rawExternalId) : undefined,
+          batchHash: batchHash ?? undefined,
+          rowIndex: currentRowIndex,
         });
-        ingested++;
+
+        if (!result.isDuplicate) {
+          ingested++;
+        }
         continue;
       }
 
@@ -300,12 +321,25 @@ async function ingestAnalyticsRows(
         });
         ingested++;
       }
-    } catch (err) {
-      logger.warn({ err }, "Skipped analytics row during upload processing");
+    } catch (err: any) {
+      if (
+        err?.statusCode === 409 ||
+        err?.status === 409 ||
+        err?.name === "ConflictError" ||
+        err?.message?.includes("Conflicting financial data")
+      ) {
+        conflictsSkipped++;
+        logger.warn(
+          { err, rowIndex: currentRowIndex, organizationId },
+          "Conflict detected during analytics expense ingestion: duplicate external ID with mismatched payload"
+        );
+      } else {
+        logger.warn({ err, rowIndex: currentRowIndex }, "Skipped analytics row during upload processing");
+      }
     }
   }
 
-  return ingested;
+  return { ingested, conflictsSkipped };
 }
 
 
@@ -328,6 +362,7 @@ export async function processUploadedFile(opts: {
       leadsCreated: 0,
       rowsIngested: 0,
       skippedRows:  0,
+      conflictsSkipped: 0,
       summary:      "File contained no processable rows.",
     };
   }
@@ -337,13 +372,16 @@ export async function processUploadedFile(opts: {
 
   let leadsCreated = 0;
   let rowsIngested = 0;
+  let conflictsSkipped = 0;
 
   if (detectedType === "leads" || detectedType === "mixed") {
     leadsCreated = await createLeadsFromRows(rows, organizationId, uploadedById, fileUploadId);
   }
 
   if (detectedType === "analytics" || detectedType === "mixed") {
-    rowsIngested = await ingestAnalyticsRows(rows, organizationId);
+    const analyticsResult = await ingestAnalyticsRows(rows, organizationId, buffer);
+    rowsIngested = analyticsResult.ingested;
+    conflictsSkipped = analyticsResult.conflictsSkipped;
   }
   const detected = detectColumns(rows);
   const analysis  = analyzeRows(rows, detected);
@@ -355,6 +393,7 @@ export async function processUploadedFile(opts: {
   if (detectedType === "analytics") summaryParts.push(`Detected analytics data. Ingested ${rowsIngested} rows. ${analysis.summary}`);
   if (detectedType === "mixed")     summaryParts.push(`Detected mixed data. Created ${leadsCreated} leads and ingested ${rowsIngested} analytics rows.`);
   if (detectedType === "unknown")   summaryParts.push("File was saved but column types could not be determined. Please check the column headers.");
+  if (conflictsSkipped > 0)         summaryParts.push(`Skipped ${conflictsSkipped} conflicting expense rows with mismatched financial payloads.`);
 
   return {
     detectedType,
@@ -362,6 +401,7 @@ export async function processUploadedFile(opts: {
     leadsCreated,
     rowsIngested,
     skippedRows:  Math.max(0, skippedRows),
+    conflictsSkipped,
     summary:      summaryParts.join(" "),
   };
 }
